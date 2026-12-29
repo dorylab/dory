@@ -53,30 +53,33 @@ function SidebarHelpCommunityEntry() {
         <SidebarMenuItem>
             <Popover open={open} onOpenChange={setOpen}>
                 <Tooltip>
-                    <TooltipTrigger asChild>
-                        <PopoverTrigger asChild>
-                            <SidebarMenuButton
-                                ref={helpButton}
-                                type="button"
-                                aria-label={t('HelpCommunity')}
-                                className="w-full justify-start group-data-[collapsible=icon]:justify-center"
-                            >
-                                <IconHelp className="h-4 w-4 shrink-0" />
-                                <span>{t('HelpCommunity')}</span>
-                                <ExternalLink className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                            </SidebarMenuButton>
-                        </PopoverTrigger>
+                    <TooltipTrigger
+                        render={
+                            <PopoverTrigger
+                                render={
+                                    <SidebarMenuButton
+                                        ref={helpButton}
+                                        type="button"
+                                        aria-label={t('HelpCommunity')}
+                                        className="w-full justify-start group-data-[collapsible=icon]:justify-center"
+                                    />
+                                }
+                            />
+                        }
+                    >
+                        <IconHelp className="h-4 w-4 shrink-0" />
+                        <span>{t('HelpCommunity')}</span>
+                        <ExternalLink className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                     </TooltipTrigger>
                     <TooltipContent side="right" align="center" hidden={state !== 'collapsed' || isMobile}>
                         {t('HelpCommunity')}
                     </TooltipContent>
                 </Tooltip>
                 <PopoverContent
-                    onCloseAutoFocus={event => {
-                        if (openingAlbum.current) {
-                            event.preventDefault();
-                            openingAlbum.current = false;
-                        }
+                    finalFocus={() => {
+                        if (!openingAlbum.current) return true;
+                        openingAlbum.current = false;
+                        return false;
                     }}
                     side="right"
                     align="end"

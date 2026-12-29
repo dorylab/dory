@@ -10,7 +10,7 @@ import { useTranslations } from 'next-intl';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { ArrowLeft, AtSign, ChevronRight, X } from 'lucide-react';
 
-import { Popover, PopoverAnchor, PopoverContent } from '@/registry/new-york-v4/ui/popover';
+import { Popover, PopoverContent } from '@/registry/new-york-v4/ui/popover';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import { useChatReferences } from '@/lib/chat-context/use-references';
@@ -31,29 +31,31 @@ function MentionNodeView({ node, deleteNode, editor }: NodeViewProps) {
     return (
         <NodeViewWrapper as="span" contentEditable={false} className="inline" data-testid="mention-chip">
             <Tooltip>
-                <TooltipTrigger asChild>
-                    <span
-                        className={`mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 align-middle text-sm ${invalid ? 'border-destructive text-destructive' : ''}`}
+                <TooltipTrigger
+                    render={
+                        <span
+                            className={`mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 align-middle text-sm ${invalid ? 'border-destructive text-destructive' : ''}`}
+                        />
+                    }
+                >
+                    <ResourceIcon reference={reference} />
+                    <span className="max-w-64 truncate">{reference.title}</span>
+                    {reference.kind === 'report' && reference.revision && <span className="text-xs text-muted-foreground">v{reference.version ?? reference.revision}</span>}
+                    {invalid && <span className="text-xs">{t('Picker.OutOfScopeShort')}</span>}
+                    <button
+                        type="button"
+                        disabled={!editor.isEditable}
+                        aria-label={t('Remove', { name: reference.title })}
+                        className="shrink-0 rounded hover:bg-accent"
+                        onMouseDown={event => event.preventDefault()}
+                        onClick={() => {
+                            editor.view.dispatch(closeHistory(editor.state.tr));
+                            deleteNode();
+                            editor.commands.focus();
+                        }}
                     >
-                        <ResourceIcon reference={reference} />
-                        <span className="max-w-64 truncate">{reference.title}</span>
-                        {reference.kind === 'report' && reference.revision && <span className="text-xs text-muted-foreground">v{reference.version ?? reference.revision}</span>}
-                        {invalid && <span className="text-xs">{t('Picker.OutOfScopeShort')}</span>}
-                        <button
-                            type="button"
-                            disabled={!editor.isEditable}
-                            aria-label={t('Remove', { name: reference.title })}
-                            className="shrink-0 rounded hover:bg-accent"
-                            onMouseDown={event => event.preventDefault()}
-                            onClick={() => {
-                                editor.view.dispatch(closeHistory(editor.state.tr));
-                                deleteNode();
-                                editor.commands.focus();
-                            }}
-                        >
-                            <X className="size-3" />
-                        </button>
-                    </span>
+                        <X className="size-3" />
+                    </button>
                 </TooltipTrigger>
                 <TooltipContent>
                     {invalid
@@ -341,32 +343,33 @@ export function ResourceMentionEditor(props: Props) {
         <ScopeContext.Provider value={props.scope}>
             <Popover
                 open={Boolean(mention) && !props.disabled}
-                onOpenChange={open => {
+                onOpenChange={(open, details) => {
+                    if (!open && details.event.target instanceof globalThis.Node && root.current?.contains(details.event.target)) {
+                        details.cancel();
+                        return;
+                    }
                     if (!open) close();
                 }}
             >
-                <PopoverAnchor asChild>
-                    <div ref={root} className="relative">
-                        {!props.draft.text && (
-                            <div aria-hidden="true" className="pointer-events-none absolute left-4 right-4 top-4 text-sm text-muted-foreground">
-                                {t('Placeholder')}
-                            </div>
-                        )}
-                        <EditorContent editor={editor} />
-                    </div>
-                </PopoverAnchor>
+                <div ref={root} className="relative">
+                    {!props.draft.text && (
+                        <div aria-hidden="true" className="pointer-events-none absolute left-4 right-4 top-4 text-sm text-muted-foreground">
+                            {t('Placeholder')}
+                        </div>
+                    )}
+                    <EditorContent editor={editor} />
+                </div>
+
                 <PopoverContent
+                    anchor={root}
                     side="top"
                     align="start"
                     sideOffset={8}
                     collisionPadding={12}
                     className="flex w-[440px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl p-0"
-                    style={{ maxHeight: 'var(--radix-popover-content-available-height)' }}
-                    onOpenAutoFocus={event => event.preventDefault()}
-                    onCloseAutoFocus={event => event.preventDefault()}
-                    onInteractOutside={event => {
-                        if (event.target instanceof globalThis.Node && root.current?.contains(event.target)) event.preventDefault();
-                    }}
+                    style={{ maxHeight: 'var(--available-height)' }}
+                    initialFocus={false}
+                    finalFocus={false}
                 >
                     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2 text-xs text-muted-foreground">
                         {category ? (
@@ -416,23 +419,25 @@ export function ResourceMentionEditor(props: Props) {
                                     <div className="px-2 py-1.5 text-xs text-muted-foreground">{t(option.group === 'current' ? 'Picker.CurrentWork' : 'Picker.Recent')}</div>
                                 )}
                                 <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <button
-                                            type="button"
-                                            role="option"
-                                            id={`${id}-${index}`}
-                                            aria-selected={selected === index}
-                                            onMouseDown={event => event.preventDefault()}
-                                            onMouseMove={() => setActive(index)}
-                                            onClick={() => editor && choose(editor, option.reference)}
-                                            className={`flex min-h-12 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm ${selected === index ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
-                                        >
-                                            <ResourceIcon reference={option.reference} artifactType={option.artifactType} />
-                                            <span className="min-w-0 flex-1">
-                                                <span className="block truncate">{option.reference.title}</span>
-                                                <span className="block truncate text-xs text-muted-foreground">{option.detail}</span>
-                                            </span>
-                                        </button>
+                                    <TooltipTrigger
+                                        render={
+                                            <button
+                                                type="button"
+                                                role="option"
+                                                id={`${id}-${index}`}
+                                                aria-selected={selected === index}
+                                                onMouseDown={event => event.preventDefault()}
+                                                onMouseMove={() => setActive(index)}
+                                                onClick={() => editor && choose(editor, option.reference)}
+                                                className={`flex min-h-12 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm ${selected === index ? 'bg-accent text-accent-foreground' : 'hover:bg-accent'}`}
+                                            />
+                                        }
+                                    >
+                                        <ResourceIcon reference={option.reference} artifactType={option.artifactType} />
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate">{option.reference.title}</span>
+                                            <span className="block truncate text-xs text-muted-foreground">{option.detail}</span>
+                                        </span>
                                     </TooltipTrigger>
                                     <TooltipContent>
                                         {option.reference.title}

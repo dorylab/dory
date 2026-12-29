@@ -22,6 +22,7 @@ export function SettingsViewport({ children, modal }: { children: ReactNode; mod
     const router = useRouter();
     const t = useTranslations();
     const trigger = useRef<HTMLElement | null>(null);
+    const popup = useRef<HTMLDivElement>(null);
 
     // Next keeps unmatched slots mounted. Only show the slot for its own URL.
     const intercepted = slot && pathname === `/${organization}/settings/${slot}`;
@@ -37,15 +38,12 @@ export function SettingsViewport({ children, modal }: { children: ReactNode; mod
                         aria-describedby={undefined}
                         showCloseButton={false}
                         className="flex h-[min(680px,calc(100dvh-2rem))] w-[min(1080px,calc(100vw-2rem))] min-w-0 gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[1080px]"
-                        onOpenAutoFocus={event => {
-                            event.preventDefault();
+                        ref={popup}
+                        initialFocus={() => {
                             trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                            if (event.target instanceof HTMLElement) event.target.focus();
+                            return popup.current;
                         }}
-                        onCloseAutoFocus={event => {
-                            event.preventDefault();
-                            trigger.current?.focus({ preventScroll: true });
-                        }}
+                        finalFocus={trigger}
                         onKeyDown={event => {
                             if (event.metaKey || event.ctrlKey) event.stopPropagation();
                         }}
@@ -62,10 +60,8 @@ export function SettingsViewport({ children, modal }: { children: ReactNode; mod
                             >
                                 <Maximize2 />
                             </Button>
-                            <DialogClose asChild>
-                                <Button variant="ghost" size="icon-sm" aria-label={t('Common.close')}>
-                                    <X />
-                                </Button>
+                            <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label={t('Common.close')} />}>
+                                <X />
                             </DialogClose>
                         </div>
                     </DialogContent>

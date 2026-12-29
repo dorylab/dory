@@ -20,11 +20,11 @@ export function QuerySidebar({ view, onChange, includeKnowledge, children }: Que
     return (
         <div className="flex h-full min-h-0 w-full min-w-0 max-w-full flex-col gap-2 overflow-hidden px-2 pb-3 pt-1">
             <div className="w-full min-w-0 max-w-full px-1">
-                <Select value={view} onValueChange={value => onChange(value as SavedQueriesView)}>
+                <Select value={view} onValueChange={value => value !== null && onChange(value as SavedQueriesView)}>
                     <SelectTrigger size="sm" className="w-full min-w-0 max-w-full justify-between bg-background">
                         <SelectValue />
                     </SelectTrigger>
-                    <SelectContent align="start" className="w-[var(--radix-select-trigger-width)]">
+                    <SelectContent align="start" className="w-[var(--anchor-width)]">
                         <SelectItem value="my-queries">{t('MyQueries')}</SelectItem>
                         {includeKnowledge && <SelectItem value="knowledge-queries">{t('KnowledgeQueries')}</SelectItem>}
                         <SelectItem value="query-history">{t('QueryHistory')}</SelectItem>

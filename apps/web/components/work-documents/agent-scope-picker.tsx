@@ -171,17 +171,21 @@ export function AgentScopePicker({
     return (
         <PromptInputTools className="min-w-0 flex-wrap" aria-label={t('Label')} data-testid="agent-scope-picker">
             <Popover open={!disabled && open === 'knowledge'} onOpenChange={value => setOpen(value ? 'knowledge' : null)}>
-                <PopoverTrigger asChild>
-                    <PromptInputButton
-                        className={triggerClass}
-                        disabled={disabled}
-                        aria-label={t('Knowledge')}
-                        title={project ? knowledgeIds.map(id => models.find(model => model.id === id)?.name ?? p('MissingKnowledge')).join(', ') || knowledgeLabel : knowledgeLabel}
-                    >
-                        <Brain className="size-4 shrink-0" />
-                        <span className="max-w-40 truncate">{editingProject ? t('Knowledge') : knowledgeLabel}</span>
-                        <ChevronDown className="size-3 shrink-0" />
-                    </PromptInputButton>
+                <PopoverTrigger
+                    render={
+                        <PromptInputButton
+                            className={triggerClass}
+                            disabled={disabled}
+                            aria-label={t('Knowledge')}
+                            title={
+                                project ? knowledgeIds.map(id => models.find(model => model.id === id)?.name ?? p('MissingKnowledge')).join(', ') || knowledgeLabel : knowledgeLabel
+                            }
+                        />
+                    }
+                >
+                    <Brain className="size-4 shrink-0" />
+                    <span className="max-w-40 truncate">{editingProject ? t('Knowledge') : knowledgeLabel}</span>
+                    <ChevronDown className="size-3 shrink-0" />
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0">
                     <PromptInputCommand>
@@ -251,30 +255,32 @@ export function AgentScopePicker({
                     }
                 }}
             >
-                <PopoverTrigger asChild>
-                    <PromptInputButton
-                        className={triggerClass}
-                        disabled={disabled}
-                        aria-label={t('Sources')}
-                        title={
-                            project
-                                ? selectedIds
-                                      .map(id =>
-                                          [
-                                              connections.find(connection => connection.id === id)?.name ?? t('UnavailableSource', { id }),
-                                              getAnalysisDatabases(scope, id)?.join(', '),
-                                          ]
-                                              .filter(Boolean)
-                                              .join(' · '),
-                                      )
-                                      .join('\n') || sourceLabel
-                                : sourceLabel
-                        }
-                    >
-                        <Layers className="size-4 shrink-0" />
-                        <span className="max-w-60 truncate">{editingProject ? t('Sources') : sourceLabel}</span>
-                        <ChevronDown className="size-3 shrink-0" />
-                    </PromptInputButton>
+                <PopoverTrigger
+                    render={
+                        <PromptInputButton
+                            className={triggerClass}
+                            disabled={disabled}
+                            aria-label={t('Sources')}
+                            title={
+                                project
+                                    ? selectedIds
+                                          .map(id =>
+                                              [
+                                                  connections.find(connection => connection.id === id)?.name ?? t('UnavailableSource', { id }),
+                                                  getAnalysisDatabases(scope, id)?.join(', '),
+                                              ]
+                                                  .filter(Boolean)
+                                                  .join(' · '),
+                                          )
+                                          .join('\n') || sourceLabel
+                                    : sourceLabel
+                            }
+                        />
+                    }
+                >
+                    <Layers className="size-4 shrink-0" />
+                    <span className="max-w-60 truncate">{editingProject ? t('Sources') : sourceLabel}</span>
+                    <ChevronDown className="size-3 shrink-0" />
                 </PopoverTrigger>
                 <PopoverContent align="start" side="top" aria-label={t('Sources')} className="w-88 max-w-[calc(100vw-2rem)] overflow-hidden p-0">
                     <PromptInputCommand shouldFilter={false}>

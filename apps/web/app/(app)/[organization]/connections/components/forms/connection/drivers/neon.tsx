@@ -211,9 +211,15 @@ export function NeonConnectionFields({ form }: { form: UseFormReturn<any> }) {
                             </span>
                             <FieldHelp text="Paste the Neon PostgreSQL connection string. Username, password, host, port, database, and SSL are parsed automatically." />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="postgresql://user:password@ep-xxxx-pooler.us-east-1.aws.neon.tech/dbname?sslmode=require" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl
+                            render={
+                                <Input
+                                    placeholder="postgresql://user:password@ep-xxxx-pooler.us-east-1.aws.neon.tech/dbname?sslmode=require"
+                                    {...field}
+                                    value={field.value ?? ''}
+                                />
+                            }
+                        />
                         <FormMessage />
                     </FormItem>
                 )}

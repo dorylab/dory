@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useState, useEffect } from 'react';
 import { cn } from '@dory/web-utils';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import { RefreshCcw, Mail } from 'lucide-react';
@@ -92,9 +92,9 @@ export function VerifyEmailPanel(props: {
                         {t('VerifyEmail.EmailLinkNotWorkingSignIn')}
                     </Button>
                 ) : (
-                    <Button asChild variant="outline" className="w-full">
-                        <Link href={signInHref}>{t('VerifyEmail.EmailLinkNotWorkingSignIn')}</Link>
-                    </Button>
+                    <Link href={signInHref} className={cn(buttonVariants({ variant: 'outline' }), 'w-full')}>
+                        {t('VerifyEmail.EmailLinkNotWorkingSignIn')}
+                    </Link>
                 )}
 
                 <Button type="button" onClick={resend} disabled={resendLoading || cooldown > 0} className="inline-flex w-full items-center justify-center gap-2">

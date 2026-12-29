@@ -16,7 +16,7 @@ import { Explorer } from '@/components/app-workspace/plugin-explorer';
 import { AppFailure } from '@/components/app-workspace/session';
 import { useAppError } from '@/lib/apps/client';
 import { inspectCalls, mergeRequest, type DevRequest } from '@/lib/apps/development';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Authorization } from './authorization';
@@ -36,9 +36,9 @@ export function DevelopmentWorkspace(props: Props) {
         return (
             <div className="m-auto space-y-3 p-6 text-center">
                 <p className="text-sm text-muted-foreground">{t('ended')}</p>
-                <Button variant="outline" asChild>
-                    <Link href={'/' + encodeURIComponent(props.organization) + '/apps?tab=development'}>{center('title')}</Link>
-                </Button>
+                <Link href={'/' + encodeURIComponent(props.organization) + '/apps?tab=development'} className={buttonVariants({ variant: 'outline' })}>
+                    {center('title')}
+                </Link>
             </div>
         );
     }
@@ -124,7 +124,7 @@ function Preview({ organization, id, viewId, project, dev }: Props & { project: 
                     </Button>
                 )}
                 <div className="ml-auto flex items-center gap-1">
-                    <Select value={locale} onValueChange={setLocale}>
+                    <Select value={locale} onValueChange={value => value !== null && setLocale(value)}>
                         <SelectTrigger size="sm" aria-label={t('locale')} data-testid="dev-locale">
                             <SelectValue />
                         </SelectTrigger>

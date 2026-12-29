@@ -20,7 +20,7 @@
       "name": "accordion",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-accordion"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -38,12 +38,12 @@
                     "height": "0"
                   },
                   "to": {
-                    "height": "var(--radix-accordion-content-height)"
+                    "height": "var(--accordion-panel-height)"
                   }
                 },
                 "accordion-up": {
                   "from": {
-                    "height": "var(--radix-accordion-content-height)"
+                    "height": "var(--accordion-panel-height)"
                   },
                   "to": {
                     "height": "0"
@@ -73,7 +73,7 @@
       "name": "alert-dialog",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-alert-dialog"
+        "@base-ui/react"
       ],
       "registryDependencies": [
         "button"
@@ -88,9 +88,6 @@
     {
       "name": "aspect-ratio",
       "type": "registry:ui",
-      "dependencies": [
-        "@radix-ui/react-aspect-ratio"
-      ],
       "files": [
         {
           "path": "registry/new-york-v4/ui/aspect-ratio.tsx",
@@ -102,7 +99,7 @@
       "name": "avatar",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-avatar"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -115,7 +112,7 @@
       "name": "badge",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-slot"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -128,7 +125,7 @@
       "name": "breadcrumb",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-slot"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -138,10 +135,24 @@
       ]
     },
     {
+      "name": "bubble",
+      "type": "registry:ui",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "files": [
+        {
+          "path": "registry/new-york-v4/ui/bubble.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "button",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-slot"
+        "@base-ui/react",
+        "@dory/ui"
       ],
       "files": [
         {
@@ -151,10 +162,26 @@
       ]
     },
     {
+      "name": "button-group",
+      "type": "registry:ui",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "separator"
+      ],
+      "files": [
+        {
+          "path": "registry/new-york-v4/ui/button-group.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "calendar",
       "type": "registry:ui",
       "dependencies": [
-        "react-day-picker@8.10.1",
+        "react-day-picker",
         "date-fns"
       ],
       "registryDependencies": [
@@ -200,9 +227,6 @@
         "recharts",
         "lucide-react"
       ],
-      "registryDependencies": [
-        "card"
-      ],
       "files": [
         {
           "path": "registry/new-york-v4/ui/chart.tsx",
@@ -214,7 +238,7 @@
       "name": "checkbox",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-checkbox"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -224,10 +248,23 @@
       ]
     },
     {
+      "name": "code-block",
+      "type": "registry:ui",
+      "registryDependencies": [
+        "button"
+      ],
+      "files": [
+        {
+          "path": "registry/new-york-v4/ui/code-block.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "collapsible",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-collapsible"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -240,10 +277,11 @@
       "name": "command",
       "type": "registry:ui",
       "dependencies": [
-        "cmdk@1.0.0"
+        "cmdk"
       ],
       "registryDependencies": [
-        "dialog"
+        "dialog",
+        "input-group"
       ],
       "files": [
         {
@@ -256,7 +294,7 @@
       "name": "context-menu",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-context-menu"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -269,7 +307,10 @@
       "name": "dialog",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-dialog"
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "button"
       ],
       "files": [
         {
@@ -282,8 +323,7 @@
       "name": "drawer",
       "type": "registry:ui",
       "dependencies": [
-        "vaul",
-        "@radix-ui/react-dialog"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -296,7 +336,7 @@
       "name": "dropdown-menu",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-dropdown-menu"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -306,17 +346,25 @@
       ]
     },
     {
+      "name": "empty",
+      "type": "registry:ui",
+      "files": [
+        {
+          "path": "registry/new-york-v4/ui/empty.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "form",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-label",
-        "@radix-ui/react-slot",
+        "@base-ui/react",
         "@hookform/resolvers",
         "zod",
         "react-hook-form"
       ],
       "registryDependencies": [
-        "button",
         "label"
       ],
       "files": [
@@ -330,7 +378,7 @@
       "name": "hover-card",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-hover-card"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -342,9 +390,27 @@
     {
       "name": "input",
       "type": "registry:ui",
+      "dependencies": [
+        "@base-ui/react"
+      ],
       "files": [
         {
           "path": "registry/new-york-v4/ui/input.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "input-group",
+      "type": "registry:ui",
+      "registryDependencies": [
+        "button",
+        "input",
+        "textarea"
+      ],
+      "files": [
+        {
+          "path": "registry/new-york-v4/ui/input-group.tsx",
           "type": "registry:ui"
         }
       ]
@@ -363,11 +429,34 @@
       ]
     },
     {
-      "name": "label",
+      "name": "item",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-label"
+        "@base-ui/react"
       ],
+      "registryDependencies": [
+        "separator"
+      ],
+      "files": [
+        {
+          "path": "registry/new-york-v4/ui/item.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "kbd",
+      "type": "registry:ui",
+      "files": [
+        {
+          "path": "registry/new-york-v4/ui/kbd.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "label",
+      "type": "registry:ui",
       "files": [
         {
           "path": "registry/new-york-v4/ui/label.tsx",
@@ -379,7 +468,10 @@
       "name": "menubar",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-menubar"
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "dropdown-menu"
       ],
       "files": [
         {
@@ -389,10 +481,20 @@
       ]
     },
     {
+      "name": "message",
+      "type": "registry:ui",
+      "files": [
+        {
+          "path": "registry/new-york-v4/ui/message.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "navigation-menu",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-navigation-menu"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -418,7 +520,7 @@
       "name": "popover",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-popover"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -431,7 +533,7 @@
       "name": "progress",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-progress"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -444,7 +546,7 @@
       "name": "radio-group",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-radio-group"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -470,7 +572,7 @@
       "name": "scroll-area",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-scroll-area"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -483,7 +585,7 @@
       "name": "select",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-select"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -496,7 +598,7 @@
       "name": "separator",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-separator"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -509,7 +611,10 @@
       "name": "sheet",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-dialog"
+        "@base-ui/react"
+      ],
+      "registryDependencies": [
+        "button"
       ],
       "files": [
         {
@@ -522,18 +627,18 @@
       "name": "sidebar",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-slot",
+        "@base-ui/react",
         "class-variance-authority",
         "lucide-react"
       ],
       "registryDependencies": [
+        "use-mobile",
         "button",
+        "input",
         "separator",
         "sheet",
-        "tooltip",
-        "input",
-        "use-mobile",
-        "skeleton"
+        "skeleton",
+        "tooltip"
       ],
       "files": [
         {
@@ -598,7 +703,7 @@
       "name": "slider",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-slider"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -625,7 +730,7 @@
       "name": "switch",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-switch"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -648,7 +753,7 @@
       "name": "tabs",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-tabs"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -671,7 +776,7 @@
       "name": "toggle",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-toggle"
+        "@base-ui/react"
       ],
       "files": [
         {
@@ -684,7 +789,7 @@
       "name": "toggle-group",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-toggle-group"
+        "@base-ui/react"
       ],
       "registryDependencies": [
         "toggle"
@@ -700,11 +805,24 @@
       "name": "tooltip",
       "type": "registry:ui",
       "dependencies": [
-        "@radix-ui/react-tooltip"
+        "@base-ui/react"
       ],
       "files": [
         {
           "path": "registry/new-york-v4/ui/tooltip.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "trace",
+      "type": "registry:ui",
+      "registryDependencies": [
+        "collapsible"
+      ],
+      "files": [
+        {
+          "path": "registry/new-york-v4/ui/trace.tsx",
           "type": "registry:ui"
         }
       ]

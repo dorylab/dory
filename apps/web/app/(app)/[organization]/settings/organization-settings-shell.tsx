@@ -26,7 +26,7 @@ import {
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { hasCapability, type OrganizationCapability } from '@dory/shared/types/organization';
 import { cn } from '@dory/web-utils';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { SidebarTrigger } from '@/registry/new-york-v4/ui/sidebar';
@@ -150,7 +150,7 @@ export function OrganizationSettingsShell({ guest, showBilling, children }: { gu
                 {!modal && <SidebarTrigger />}
                 <Select
                     value={selected && navigation.includes(selected) ? selected.slug : ''}
-                    onValueChange={slug => (modal ? router.replace(href(slug), { scroll: false }) : router.push(href(slug)))}
+                    onValueChange={slug => slug !== null && (modal ? router.replace(href(slug), { scroll: false }) : router.push(href(slug)))}
                 >
                     <SelectTrigger aria-label={t('Title')} className="min-w-0 flex-1">
                         <SelectValue placeholder={t('Title')} />
@@ -182,12 +182,10 @@ export function OrganizationSettingsShell({ guest, showBilling, children }: { gu
                             {related.length > 0 && (
                                 <div className="flex gap-1">
                                     {related.map(item => (
-                                        <Button key={item.slug} variant="ghost" size="sm" asChild>
-                                            <Link href={href(item.slug)} replace={modal} scroll={!modal}>
-                                                <item.icon aria-hidden />
-                                                {label(item)}
-                                            </Link>
-                                        </Button>
+                                        <Link key={item.slug} href={href(item.slug)} replace={modal} scroll={!modal} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                                            <item.icon aria-hidden />
+                                            {label(item)}
+                                        </Link>
                                     ))}
                                 </div>
                             )}

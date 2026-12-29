@@ -348,7 +348,11 @@ export function DataAgent() {
             />
             <Popover
                 open={resourcesOpen}
-                onOpenChange={open => {
+                onOpenChange={(open, details) => {
+                    if (editingReport && (details.reason === 'outside-press' || details.reason === 'focus-out')) {
+                        details.cancel();
+                        return;
+                    }
                     // Closing the resource popover must not undo selecting a report.
                     if (open || resourcesOpen) void navigatePanel(open ? 'resources' : 'closed');
                 }}
@@ -378,18 +382,20 @@ export function DataAgent() {
                             ) : null}
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
-                            <PopoverTrigger asChild>
-                                <Button
-                                    ref={resourcesButton}
-                                    variant="ghost"
-                                    size="sm"
-                                    title={t('Resources.Title')}
-                                    aria-label={t('Resources.Title')}
-                                    aria-expanded={resourcesOpen}
-                                >
-                                    <ListTree className="size-5" />
-                                    <span className="hidden sm:inline">{workT('Outputs')}</span>
-                                </Button>
+                            <PopoverTrigger
+                                render={
+                                    <Button
+                                        ref={resourcesButton}
+                                        variant="ghost"
+                                        size="sm"
+                                        title={t('Resources.Title')}
+                                        aria-label={t('Resources.Title')}
+                                        aria-expanded={resourcesOpen}
+                                    />
+                                }
+                            >
+                                <ListTree className="size-5" />
+                                <span className="hidden sm:inline">{workT('Outputs')}</span>
                             </PopoverTrigger>
                             <Button
                                 variant="outline"
@@ -520,7 +526,6 @@ export function DataAgent() {
                         activeDocumentId={state.document}
                         open={resourcesOpen}
                         detailVisible={panel === 'query' || panel === 'artifact'}
-                        editing={editingReport}
                         reports={reports.data?.documents ?? []}
                         messages={liveMessages.length ? liveMessages : (history.data?.messages ?? [])}
                         busy={busy}

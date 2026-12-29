@@ -75,7 +75,11 @@ export function StoragePanel() {
                     {storageQuery.isLoading && !storageSettings ? (
                         <Skeleton className="h-8 w-40" />
                     ) : (
-                        <Select value={retentionDays} onValueChange={setRetentionDaysOverride} disabled={!canManageStorage || storageMutation.isPending}>
+                        <Select
+                            value={retentionDays}
+                            onValueChange={value => value !== null && setRetentionDaysOverride(value)}
+                            disabled={!canManageStorage || storageMutation.isPending}
+                        >
                             <SelectTrigger id="result-set-retention-days" className="h-8 w-40 justify-between">
                                 <SelectValue placeholder={t('ResultSets.SelectPlaceholder')} />
                             </SelectTrigger>
@@ -93,7 +97,11 @@ export function StoragePanel() {
                     {storageQuery.isLoading && !storageSettings ? (
                         <Skeleton className="h-8 w-40" />
                     ) : (
-                        <Select value={maxStorageBytes} onValueChange={setMaxStorageOverride} disabled={!canManageStorage || storageMutation.isPending}>
+                        <Select
+                            value={maxStorageBytes}
+                            onValueChange={value => value !== null && setMaxStorageOverride(value)}
+                            disabled={!canManageStorage || storageMutation.isPending}
+                        >
                             <SelectTrigger id="result-set-storage-limit" className="h-8 w-40 justify-between">
                                 <SelectValue placeholder={t('ResultSets.QuotaPlaceholder')} />
                             </SelectTrigger>

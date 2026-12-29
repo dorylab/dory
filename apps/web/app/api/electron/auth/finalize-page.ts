@@ -1,11 +1,8 @@
 import { getApiLocale, translateApi } from '@/app/api/utils/i18n';
 import { normalizeRequestedDesktopProtocolScheme } from '@/lib/auth/desktop-protocol';
+import { resolveTheme, THEME_COOKIE } from '@/lib/themes';
 import { getDesktopProtocolSchemeForServer } from '@dory/shared/runtime';
 import { NextResponse } from 'next/server';
-
-const DEFAULT_THEME = 'blue';
-const THEME_COOKIE = 'active_theme';
-const SUPPORTED_THEMES = new Set(['default', 'default-scaled', 'blue', 'blue-scaled', 'green', 'amber', 'liquid', 'liquid-scaled', 'mono-scaled']);
 
 export type FinalizePageCopy = {
     title: string;
@@ -55,11 +52,6 @@ function getCookieValue(req: Request, name: string) {
     }
 }
 
-function getActiveTheme(req: Request) {
-    const theme = getCookieValue(req, THEME_COOKIE) ?? DEFAULT_THEME;
-    return SUPPORTED_THEMES.has(theme) ? theme : DEFAULT_THEME;
-}
-
 function escapeHtml(value: string) {
     return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
@@ -76,7 +68,7 @@ function renderDoryLogo() {
 }
 
 export function createElectronAuthFinalizeResponse(req: Request, deepLinkUrl: string, copy: FinalizePageCopy) {
-    const theme = getActiveTheme(req);
+    const theme = resolveTheme(getCookieValue(req, THEME_COOKIE));
     const title = escapeHtml(copy.title);
     const description = escapeHtml(copy.description);
     const openApp = escapeHtml(copy.openApp);
@@ -114,7 +106,7 @@ export function createElectronAuthFinalizeResponse(req: Request, deepLinkUrl: st
               --secondary: oklch(0.97 0 0);
               --secondary-foreground: oklch(0.205 0 0);
               --muted: oklch(0.97 0 0);
-              --muted-foreground: oklch(0.556 0 0);
+              --muted-foreground: oklch(0.515 0 0);
               --accent: oklch(0.97 0 0);
               --accent-foreground: oklch(0.205 0 0);
               --border: oklch(0.922 0 0);
@@ -140,33 +132,29 @@ export function createElectronAuthFinalizeResponse(req: Request, deepLinkUrl: st
               --ring: oklch(0.556 0 0);
               --surface: oklch(0.2 0 0);
             }
-            body.theme-default,
-            body.theme-default-scaled,
-            body.theme-mono-scaled {
-              --primary: oklch(0.205 0 0);
-              --primary-foreground: oklch(0.985 0 0);
+            /* The standalone deep-link page has no application stylesheet. */
+            body {
+              --ring: var(--primary);
+              --primary-foreground: white;
             }
-            html.dark body.theme-default,
-            html.dark body.theme-default-scaled,
-            html.dark body.theme-mono-scaled {
-              --primary: oklch(0.922 0 0);
+            html.dark body {
+              --primary: oklch(0.707 0.165 254.624);
               --primary-foreground: oklch(0.205 0 0);
             }
-            body.theme-blue,
-            body.theme-blue-scaled,
-            body.theme-liquid,
-            body.theme-liquid-scaled {
-              --primary: oklch(0.546 0.245 262.881);
-              --primary-foreground: oklch(0.97 0.014 254.604);
+            body:is(.theme-default, .theme-default-scaled) { --primary: oklch(0.371 0 0); }
+            html.dark body:is(.theme-default, .theme-default-scaled) { --primary: oklch(0.87 0 0); }
+            body:is(.theme-green, .theme-green-scaled) { --primary: oklch(0.532 0.157 131.589); }
+            html.dark body:is(.theme-green, .theme-green-scaled) { --primary: oklch(0.841 0.238 128.85); }
+            body:is(.theme-amber, .theme-amber-scaled) { --primary: oklch(0.555 0.163 48.998); }
+            html.dark body:is(.theme-amber, .theme-amber-scaled) { --primary: oklch(0.828 0.189 84.429); }
+            body:is(.theme-liquid, .theme-liquid-scaled) { --primary: oklch(0.52 0.105 223.128); }
+            html.dark body:is(.theme-liquid, .theme-liquid-scaled) { --primary: oklch(0.789 0.154 211.53); }
+            @media (min-width: 1024px) {
+              body[class$="-scaled"] { --radius: 0.6rem; }
             }
-            body.theme-green {
-              --primary: oklch(0.648 0.2 131.684);
-              --primary-foreground: oklch(0.986 0.031 120.757);
-            }
-            body.theme-amber {
-              --primary: oklch(0.666 0.179 58.318);
-              --primary-foreground: oklch(0.987 0.022 95.277);
-            }
+            body.theme-mono-scaled { --primary: oklch(0.205 0 0); --radius: 0px; font-family: ui-monospace, monospace; }
+            html.dark body.theme-mono-scaled { --primary: oklch(0.97 0 0); }
+            body.theme-mono-scaled [data-slot='card'] { box-shadow: none; }
             * {
               box-sizing: border-box;
               border-color: var(--border);
@@ -202,7 +190,7 @@ export function createElectronAuthFinalizeResponse(req: Request, deepLinkUrl: st
               flex-direction: column;
               gap: 24px;
               border: 1px solid var(--border);
-              border-radius: calc(var(--radius) + 4px);
+              border-radius: calc(var(--radius) * 1.4);
               background: color-mix(in oklab, var(--card) 96%, var(--primary) 4%);
               padding: 28px;
               color: var(--card-foreground);
@@ -257,7 +245,7 @@ export function createElectronAuthFinalizeResponse(req: Request, deepLinkUrl: st
               justify-content: center;
               gap: 8px;
               border: 1px solid transparent;
-              border-radius: calc(var(--radius) - 2px);
+              border-radius: calc(var(--radius) * 0.8);
               padding: 9px 16px;
               font-size: 14px;
               font-weight: 500;
@@ -279,7 +267,7 @@ export function createElectronAuthFinalizeResponse(req: Request, deepLinkUrl: st
               color: var(--primary-foreground);
             }
             [data-variant='default']:hover {
-              background: color-mix(in oklab, var(--primary) 90%, var(--foreground) 10%);
+              background: color-mix(in oklab, var(--primary) 92%, var(--foreground));
             }
             [data-variant='outline'] {
               border-color: var(--input);

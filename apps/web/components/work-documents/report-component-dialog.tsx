@@ -184,6 +184,7 @@ export default function ReportComponentDialog({
     return (
         <>
             <Dialog
+                disablePointerDismissal
                 open
                 onOpenChange={open => {
                     if (!open) void close();
@@ -191,7 +192,6 @@ export default function ReportComponentDialog({
             >
                 <DialogContent
                     className="report-component-dialog flex h-[min(90dvh,880px)] w-[calc(100vw-2rem)] max-w-[1200px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1200px]"
-                    onInteractOutside={event => event.preventDefault()}
                     showCloseButton
                     data-testid="report-component-dialog"
                 >
@@ -229,7 +229,7 @@ export default function ReportComponentDialog({
                                     allLabel={t('SelectSource')}
                                     emptyText={artifacts.isLoading ? <DelayedLoader label={artifactText('Loading')} /> : undefined}
                                     triggerSize="default"
-                                    popoverClassName="w-(--radix-popover-trigger-width)"
+                                    popoverClassName="w-(--anchor-width)"
                                 />
                                 {canRefresh && !restrictSources && !initial.chartSpec && saved?.pluginSource?.replayable && source === initial.evidenceId && (
                                     <Button type="button" size="sm" variant="outline" className="mt-2" disabled={refresh.isPending} onClick={() => refresh.mutate()}>

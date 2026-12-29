@@ -318,30 +318,22 @@ function ReportBlockEditorSurface({ ref, content, documentId, displayEvidence, o
                         {t('Redo')}
                     </Button>
                     <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button type="button" size="sm" variant="ghost">
-                                {t('InsertBlock')}
-                            </Button>
-                        </DropdownMenuTrigger>
+                        <DropdownMenuTrigger render={<Button type="button" size="sm" variant="ghost" />}>{t('InsertBlock')}</DropdownMenuTrigger>
                         <DropdownMenuContent>
                             {items().map(item => (
-                                <DropdownMenuItem key={item.title} onSelect={item.onItemClick}>
+                                <DropdownMenuItem key={item.title} onClick={item.onItemClick}>
                                     {item.title}
                                 </DropdownMenuItem>
                             ))}
                         </DropdownMenuContent>
                     </DropdownMenu>
                     <DropdownMenu onOpenChange={open => open && setMenuTarget(evidenceTarget(editor.getTextCursorPosition().block))}>
-                        <DropdownMenuTrigger asChild>
-                            <Button type="button" size="sm" variant="ghost">
-                                {t('BlockActions')}
-                            </Button>
-                        </DropdownMenuTrigger>
+                        <DropdownMenuTrigger render={<Button type="button" size="sm" variant="ghost" />}>{t('BlockActions')}</DropdownMenuTrigger>
                         <DropdownMenuContent>
-                            {menuTarget && <DropdownMenuItem onSelect={() => manageEvidence(menuTarget)}>{evidenceT('Manage')}</DropdownMenuItem>}
-                            <DropdownMenuItem onSelect={() => editor.moveBlocksUp()}>{t('MoveUp')}</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => editor.moveBlocksDown()}>{t('MoveDown')}</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => editor.removeBlocks([editor.getTextCursorPosition().block])}>{t('Delete')}</DropdownMenuItem>
+                            {menuTarget && <DropdownMenuItem onClick={() => manageEvidence(menuTarget)}>{evidenceT('Manage')}</DropdownMenuItem>}
+                            <DropdownMenuItem onClick={() => editor.moveBlocksUp()}>{t('MoveUp')}</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => editor.moveBlocksDown()}>{t('MoveDown')}</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => editor.removeBlocks([editor.getTextCursorPosition().block])}>{t('Delete')}</DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>

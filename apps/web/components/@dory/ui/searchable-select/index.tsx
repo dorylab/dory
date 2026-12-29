@@ -103,31 +103,31 @@ export function SearchableSelect({
     return (
         <TooltipProvider>
             <Popover modal={modal} open={open} onOpenChange={handleOpenChange}>
-                <PopoverTrigger asChild>
-                    <button
-                        type="button"
-                        id={id}
-                        disabled={disabled}
-                        data-slot="select-trigger"
-                        data-size={triggerSize}
-                        role="combobox"
-                        aria-expanded={open}
-                        aria-controls={open ? popoverId : undefined}
-                        className={cn(selectTriggerVariants({ size: triggerSize }), 'w-full', className)}
-                    >
-                        <span className="flex min-w-0 items-center gap-2">
-                            {Icon ? <Icon className="h-4 w-4 shrink-0" /> : null}
+                <PopoverTrigger
+                    render={
+                        <button
+                            type="button"
+                            id={id}
+                            disabled={disabled}
+                            data-slot="select-trigger"
+                            data-size={triggerSize}
+                            role="combobox"
+                            aria-expanded={open}
+                            aria-controls={open ? popoverId : undefined}
+                            className={cn(selectTriggerVariants({ size: triggerSize }), 'w-full', className)}
+                        />
+                    }
+                >
+                    <span className="flex min-w-0 items-center gap-2">
+                        {Icon ? <Icon className="h-4 w-4 shrink-0" /> : null}
 
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <span className="max-w-55 truncate">{displayLabel}</span>
-                                </TooltipTrigger>
-                                <TooltipContent side="right">{displayLabel}</TooltipContent>
-                            </Tooltip>
-                        </span>
+                        <Tooltip>
+                            <TooltipTrigger render={<span className="max-w-55 truncate" />}>{displayLabel}</TooltipTrigger>
+                            <TooltipContent side="right">{displayLabel}</TooltipContent>
+                        </Tooltip>
+                    </span>
 
-                        <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
-                    </button>
+                    <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
                 </PopoverTrigger>
 
                 <PopoverContent id={popoverId} aria-label={resolvedSearchPlaceholder} align="start" className={cn('w-80 p-0', popoverClassName)}>
@@ -139,7 +139,7 @@ export function SearchableSelect({
                             onValueChange={search?.onChange ?? setQuery}
                             className="h-9"
                         />
-                        <CommandList aria-multiselectable={selection.multiple} className="max-h-[min(16rem,calc(var(--radix-popover-content-available-height)-2.25rem))]">
+                        <CommandList aria-multiselectable={selection.multiple} className="max-h-[min(16rem,calc(var(--available-height)-2.25rem))]">
                             <CommandEmpty>{resolvedEmptyText}</CommandEmpty>
                             <CommandGroup heading={groupLabel}>
                                 {enableAll && !selection.multiple && (
@@ -160,9 +160,7 @@ export function SearchableSelect({
                                     >
                                         {Icon ? <Icon className="h-4 w-4 shrink-0" /> : null}
                                         <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <span className="max-w-50 truncate text-sm">{opt.label}</span>
-                                            </TooltipTrigger>
+                                            <TooltipTrigger render={<span className="max-w-50 truncate text-sm" />}>{opt.label}</TooltipTrigger>
                                             <TooltipContent side="right">{opt.label}</TooltipContent>
                                         </Tooltip>
                                         <Check className={cn('ml-auto h-4 w-4', selected.includes(opt.value) ? 'opacity-100' : 'opacity-0')} />

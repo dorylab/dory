@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildElectronAuthDeepLinkUrl } from '../../app/api/electron/auth/finalize-page';
+import { buildElectronAuthDeepLinkUrl, createElectronAuthFinalizeResponse } from '../../app/api/electron/auth/finalize-page';
 
 async function withDesktopProtocolEnv<T>(env: { DORY_PROTOCOL_SCHEME?: string; DORY_DISTRIBUTION?: string }, fn: () => T | Promise<T>) {
     const previousProtocol = process.env.DORY_PROTOCOL_SCHEME;
@@ -84,4 +84,20 @@ test('electron auth finalize deep link ignores non-Dory requested protocols', as
         assert.equal(url.hostname, 'auth-complete');
         assert.equal(url.searchParams.get('ticket'), 'ticket-1');
     });
+});
+
+test('desktop sign-in completion uses the same compact palettes and rejects unknown theme classes', async () => {
+    const copy = { title: 'Dory', description: 'Signed in', openApp: 'Open', closePage: 'Close', hint: '' };
+    async function render(theme: string) {
+        const request = new Request('https://example.test/', { headers: { cookie: `active_theme=${encodeURIComponent(theme)}` } });
+        const response = createElectronAuthFinalizeResponse(request, 'dory://auth-complete', copy);
+        return response.text();
+    }
+
+    for (const name of ['green-scaled', 'amber-scaled', 'liquid-scaled', 'mono-scaled']) {
+        const html = await render(name);
+        assert.ok(html.includes(`<body class="theme-${name}">`));
+        assert.ok(html.includes(`.theme-${name}`));
+    }
+    assert.match(await render('green other-class'), /<body class="theme-blue">/);
 });

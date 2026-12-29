@@ -129,9 +129,7 @@ export function RoleDialog({ open, mode, onClose, onSubmit, isSubmitting, initia
                             render={({ field }) => (
                                 <FormItem>
                                     <FormLabel>{t('RoleDialog.NameLabel')}</FormLabel>
-                                    <FormControl>
-                                        <Input placeholder={t('RoleDialog.NamePlaceholder')} {...field} />
-                                    </FormControl>
+                                    <FormControl render={<Input placeholder={t('RoleDialog.NamePlaceholder')} {...field} />} />
                                     <FormMessage />
                                 </FormItem>
                             )}
@@ -167,26 +165,26 @@ export function RoleDialog({ open, mode, onClose, onSubmit, isSubmitting, initia
                                 render={({ field }) => (
                                     <FormItem>
                                         <FormLabel>{t('RoleDialog.ClusterLabel')}</FormLabel>
-                                        <FormControl>
-                                            <Select
-                                                onValueChange={value => field.onChange(value)}
-                                                value={field.value ?? ''}
-                                                disabled={isClustersLoading || availableClusters.length === 0}
-                                            >
-                                                <FormControl>
+                                        <Select
+                                            onValueChange={value => value !== null && field.onChange(value)}
+                                            value={field.value ?? ''}
+                                            disabled={isClustersLoading || availableClusters.length === 0}
+                                        >
+                                            <FormControl
+                                                render={
                                                     <SelectTrigger className="w-full">
                                                         <SelectValue placeholder={t('RoleDialog.ClusterPlaceholder')} />
                                                     </SelectTrigger>
-                                                </FormControl>
-                                                <SelectContent className="w-full">
-                                                    {availableClusters.map(cluster => (
-                                                        <SelectItem key={cluster} value={cluster}>
-                                                            {cluster}
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </FormControl>
+                                                }
+                                            />
+                                            <SelectContent className="w-full">
+                                                {availableClusters.map(cluster => (
+                                                    <SelectItem key={cluster} value={cluster}>
+                                                        {cluster}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
                                         <FormDescription>
                                             {isClustersLoading ? (
                                                 <DelayedLoader label={t('RoleDialog.ClusterLoading')} />

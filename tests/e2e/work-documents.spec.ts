@@ -956,8 +956,10 @@ test('global SQL tools show saved rows and Queries restore the exact source and 
 });
 
 async function selectReportVersion(page: Page, revision: number | 'latest') {
-    await page.getByRole('button', { name: 'Version history', exact: true }).click();
+    const history = page.getByRole('button', { name: 'Version history', exact: true });
+    await history.click();
     await page.getByRole('menuitemradio', { name: revision === 'latest' ? / · Current$/ : new RegExp(`· v${revision}(?: · Current)?$`) }).click();
+    await expect(history).toHaveAttribute('aria-expanded', 'false');
 }
 
 test('report versions keep exact snapshots for viewing, export, restore and reload', async ({ page, appErrors }, testInfo) => {

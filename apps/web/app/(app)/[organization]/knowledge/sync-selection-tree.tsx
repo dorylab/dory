@@ -64,13 +64,14 @@ function TreeRow(props: RowProps) {
     const [expanded, setExpanded] = useState(entry.id === '');
     const groupId = useId();
     const folder = entry.kind === 'folder';
-    const checked = folder && index.branches.has(entry.id) ? 'indeterminate' : index.included(entry.id, ancestors, entry.kind);
-    const toggle = () => props.onChange(toggleSelection(props.rules, entry, ancestors, checked !== true));
+    const indeterminate = folder && index.branches.has(entry.id);
+    const checked = !indeterminate && index.included(entry.id, ancestors, entry.kind);
+    const toggle = () => props.onChange(toggleSelection(props.rules, entry, ancestors, !checked));
     const Icon = folder ? (expanded ? FolderOpen : Folder) : FileText;
     return (
         <div>
             <div className="flex min-w-0 items-center gap-1 rounded-sm px-2 hover:bg-muted" style={{ paddingInlineStart: rowIndent(ancestors.length) }}>
-                <Checkbox aria-label={entry.name} checked={checked} onCheckedChange={toggle} disabled={props.disabled} />
+                <Checkbox aria-label={entry.name} checked={checked} indeterminate={indeterminate} onCheckedChange={toggle} disabled={props.disabled} />
                 <button
                     type="button"
                     disabled={props.disabled}

@@ -16,7 +16,7 @@ import { getAgentRunSummary, type AgentRunWorkLike } from '@/lib/agent-runs/summ
 import { buildAgentRunDetailPath } from '@/lib/agent-runs/workspace-url';
 import type { ChatTarget, ReportReference } from '@/lib/chat-context/link-target';
 import { workRequest } from '@/lib/work-documents/client';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { AgentArtifactPreview } from './agent-resource-preview';
 import { WorkAnswerMarkdown } from './work-answer-markdown';
@@ -40,12 +40,10 @@ function Unavailable({ retry }: { retry?: () => void }) {
 
 function OpenPage({ href, label }: { href: string; label: string }) {
     return (
-        <Button asChild size="sm" variant="outline">
-            <Link href={href} prefetch={false}>
-                {label}
-                <ArrowUpRight />
-            </Link>
-        </Button>
+        <Link href={href} prefetch={false} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+            {label}
+            <ArrowUpRight />
+        </Link>
     );
 }
 
@@ -175,29 +173,17 @@ export function ChatPreview({ target, title, onClose, onOpenReport }: Props) {
             }}
         >
             {target.kind === 'external' ? (
-                <DialogContent
-                    aria-describedby={undefined}
-                    onOpenAutoFocus={event => {
-                        // Keep the initial Escape keystroke in Dory, not in the cross-origin frame.
-                        if (openTab.current) {
-                            event.preventDefault();
-                            openTab.current.focus();
-                        }
-                    }}
-                    className="h-[85dvh] overflow-hidden p-0 sm:max-w-[90vw]"
-                >
+                <DialogContent aria-describedby={undefined} initialFocus={openTab} className="h-[85dvh] overflow-hidden p-0 sm:max-w-[90vw]">
                     <WebPreview key={target.url} defaultUrl={target.url} className="min-h-0 min-w-0 border-0">
                         <WebPreviewNavigation className="gap-3 pe-12">
                             <Globe className="size-4 shrink-0 text-muted-foreground" />
                             <DialogTitle className="min-w-0 flex-1 truncate text-sm" title={target.url}>
                                 {new URL(target.url).host}
                             </DialogTitle>
-                            <Button size="sm" variant="outline" asChild>
-                                <a ref={openTab} href={target.url} target="_blank" rel="noopener noreferrer">
-                                    <ExternalLink />
-                                    {t('Tab')}
-                                </a>
-                            </Button>
+                            <a ref={openTab} href={target.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                                <ExternalLink />
+                                {t('Tab')}
+                            </a>
                         </WebPreviewNavigation>
                         <WebPreviewBody sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" title={t('Website')} />
                     </WebPreview>

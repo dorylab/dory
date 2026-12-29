@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type RefObject } from 'react';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { Popover, PopoverAnchor, PopoverContent } from '@/registry/new-york-v4/ui/popover';
+import { Popover, PopoverContent } from '@/registry/new-york-v4/ui/popover';
 import { useTranslations } from 'next-intl';
 
 export function ReportSelectionPopover({ bodyRef, onAdd }: { bodyRef: RefObject<HTMLDivElement | null>; onAdd: (text: string) => void }) {
@@ -28,16 +28,15 @@ export function ReportSelectionPopover({ bodyRef, onAdd }: { bodyRef: RefObject<
     if (!selection) return null;
     return (
         <Popover open onOpenChange={open => !open && setSelection(null)}>
-            <PopoverAnchor virtualRef={{ current: selection.anchor }} />
             <PopoverContent
+                anchor={selection.anchor}
                 side="top"
                 sideOffset={6}
                 collisionPadding={8}
-                hideWhenDetached
                 aria-label={t('SaveKnowledgeDocument')}
-                className="w-auto p-1"
-                onOpenAutoFocus={event => event.preventDefault()}
-                onCloseAutoFocus={event => event.preventDefault()}
+                className="w-auto p-1 data-anchor-hidden:invisible"
+                initialFocus={false}
+                finalFocus={false}
             >
                 <Button variant="ghost" size="sm" onMouseDown={event => event.preventDefault()} onClick={() => onAdd(selection.text)}>
                     {t('SaveKnowledgeDocument')}

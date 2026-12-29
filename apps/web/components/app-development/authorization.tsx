@@ -26,7 +26,7 @@ function Picker({ id, label, value, options, onChange }: { id: string; label: st
     return (
         <div className="grid min-w-0 gap-1.5">
             <span className="text-xs font-medium">{label}</span>
-            <Select value={value ?? ''} onValueChange={onChange}>
+            <Select value={value ?? ''} onValueChange={value => value !== null && onChange(value)}>
                 <SelectTrigger data-testid={'dev-' + id} aria-label={label} size="sm" className="w-full">
                     <SelectValue placeholder="—" />
                 </SelectTrigger>
@@ -191,12 +191,13 @@ export function Authorization({ project, bridge, onApproved, onDismiss }: Props)
     const capabilities = manifest.type === 'connection' ? manifest.permissions : manifest.driver.capabilities;
     return (
         <Dialog
+            disablePointerDismissal
             open
             onOpenChange={open => {
                 if (!open) cancel();
             }}
         >
-            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" showCloseButton={!pending} onInteractOutside={event => event.preventDefault()}>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" showCloseButton={!pending}>
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <ShieldCheck className="size-5 text-primary" />

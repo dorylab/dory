@@ -115,9 +115,7 @@ export function PostgresConnectionFields({ form }: { form: UseFormReturn<any> })
                                 </span>
                                 <FieldHelp text="Use your PostgreSQL server hostname or IP address." />
                             </FormLabel>
-                            <FormControl>
-                                <Input placeholder="db.example.com" {...field} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder="db.example.com" {...field} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -142,9 +140,7 @@ export function PostgresConnectionFields({ form }: { form: UseFormReturn<any> })
                             <span>Default Database</span>
                             <FieldHelp text="Optional default PostgreSQL database to connect to." />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="postgres" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder="postgres" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}

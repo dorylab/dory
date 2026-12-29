@@ -126,9 +126,7 @@ export function SnowflakeConnectionFields({ form }: { form: UseFormReturn<FieldV
                             </span>
                             <FieldHelp text="Use the Snowflake account identifier, for example xy12345.us-east-1 or org-account." />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="xy12345.us-east-1" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder="xy12345.us-east-1" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}
@@ -141,9 +139,7 @@ export function SnowflakeConnectionFields({ form }: { form: UseFormReturn<FieldV
                     render={({ field }) => (
                         <FormItem className="space-y-2">
                             <FormLabel>Warehouse</FormLabel>
-                            <FormControl>
-                                <Input placeholder="COMPUTE_WH" {...field} value={field.value ?? ''} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder="COMPUTE_WH" {...field} value={field.value ?? ''} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -154,9 +150,7 @@ export function SnowflakeConnectionFields({ form }: { form: UseFormReturn<FieldV
                     render={({ field }) => (
                         <FormItem className="space-y-2">
                             <FormLabel>Default Database</FormLabel>
-                            <FormControl>
-                                <Input placeholder="ANALYTICS" {...field} value={field.value ?? ''} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder="ANALYTICS" {...field} value={field.value ?? ''} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -167,9 +161,7 @@ export function SnowflakeConnectionFields({ form }: { form: UseFormReturn<FieldV
                     render={({ field }) => (
                         <FormItem className="space-y-2">
                             <FormLabel>Default Schema</FormLabel>
-                            <FormControl>
-                                <Input placeholder="PUBLIC" {...field} value={field.value ?? ''} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder="PUBLIC" {...field} value={field.value ?? ''} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -182,12 +174,14 @@ export function SnowflakeConnectionFields({ form }: { form: UseFormReturn<FieldV
                 render={({ field }) => (
                     <FormItem className="space-y-2">
                         <FormLabel>Authentication</FormLabel>
-                        <Select value={field.value ?? 'password'} onValueChange={field.onChange}>
-                            <FormControl>
-                                <SelectTrigger className="w-full max-w-80">
-                                    <SelectValue />
-                                </SelectTrigger>
-                            </FormControl>
+                        <Select value={field.value ?? 'password'} onValueChange={value => value !== null && field.onChange(value)}>
+                            <FormControl
+                                render={
+                                    <SelectTrigger className="w-full max-w-80">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                }
+                            />
                             <SelectContent>
                                 <SelectItem value="password">Password</SelectItem>
                                 <SelectItem value="key_pair">Key pair</SelectItem>

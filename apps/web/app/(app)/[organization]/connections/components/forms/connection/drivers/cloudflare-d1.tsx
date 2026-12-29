@@ -104,9 +104,7 @@ export function CloudflareD1ConnectionFields({ form }: { form: UseFormReturn<any
                             </span>
                             <FieldHelp text="Cloudflare account identifier used in the D1 REST API path." />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="023e105f4ecef8ad9ca31a8372d0c353" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder="023e105f4ecef8ad9ca31a8372d0c353" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}
@@ -123,9 +121,7 @@ export function CloudflareD1ConnectionFields({ form }: { form: UseFormReturn<any
                             </span>
                             <FieldHelp text="D1 database UUID from the Cloudflare dashboard." />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}
@@ -142,9 +138,7 @@ export function CloudflareD1ConnectionFields({ form }: { form: UseFormReturn<any
                             </span>
                             <FieldHelp text="Stored as the connection secret. Leave blank when editing to keep the saved token." />
                         </FormLabel>
-                        <FormControl>
-                            <InputPassword type="password" autoComplete="new-password" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<InputPassword type="password" autoComplete="new-password" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}

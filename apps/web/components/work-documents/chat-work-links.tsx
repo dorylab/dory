@@ -4,7 +4,7 @@ import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import type { WorkDocumentSummary } from '@dory/shared/types/work-document';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { workRequest } from '@/lib/work-documents/client';
 export function ChatWorkLinks({ chatId, busy }: { chatId: string; busy: boolean }) {
     const { organization, connectionId } = useParams<{ organization: string; connectionId?: string }>();
@@ -17,15 +17,19 @@ export function ChatWorkLinks({ chatId, busy }: { chatId: string; busy: boolean 
     return (
         <div className="flex flex-wrap gap-2 px-2">
             {query.data?.documents.map(document => (
-                <Button key={document.id} variant="outline" size="sm" asChild>
-                    <Link href={`/${organization}/work?chat=${chatId}&document=${document.id}`}>
-                        {t('Reports')} · {document.title}
-                    </Link>
-                </Button>
+                <Link key={document.id} href={`/${organization}/work?chat=${chatId}&document=${document.id}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                    {t('Reports')} · {document.title}
+                </Link>
             ))}
-            <Button variant="ghost" size="sm" disabled={busy} asChild>
-                <Link href={`/${organization}/work?chat=${chatId}${connectionId ? `&sources=${connectionId}` : ''}`}>{t('CreateWork')}</Link>
-            </Button>
+            {busy ? (
+                <Button variant="ghost" size="sm" disabled>
+                    {t('CreateWork')}
+                </Button>
+            ) : (
+                <Link href={`/${organization}/work?chat=${chatId}${connectionId ? `&sources=${connectionId}` : ''}`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                    {t('CreateWork')}
+                </Link>
+            )}
         </div>
     );
 }

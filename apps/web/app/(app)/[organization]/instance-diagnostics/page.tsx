@@ -54,7 +54,7 @@ function DiagnosticsWorkspace({ organizationId }: { organizationId: string }) {
             ) : (
                 <div className="max-w-sm space-y-2">
                     <Label htmlFor="diagnostic-source">{t('Source')}</Label>
-                    <Select value={selected} onValueChange={setConnectionId} disabled={sources.isPending}>
+                    <Select value={selected} onValueChange={value => value !== null && setConnectionId(value)} disabled={sources.isPending}>
                         <SelectTrigger id="diagnostic-source" className="w-full">
                             <SelectValue placeholder={t('SelectSource')} />
                         </SelectTrigger>

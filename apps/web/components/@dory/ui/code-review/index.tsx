@@ -267,7 +267,7 @@ export function CodeReview({
                         type="button"
                         onClick={handleApply}
                         disabled={!!applyDisabled || applied || !onApply}
-                        className="rounded-lg bg-primary px-3 py-1.5 text-xs text-white hover:bg-primary/90 disabled:opacity-50"
+                        className="rounded-lg bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
                     >
                         {applied ? t('CodeReview.Applied') : t('CodeReview.Apply')}
                     </button>

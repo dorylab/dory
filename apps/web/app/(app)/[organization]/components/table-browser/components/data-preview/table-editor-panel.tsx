@@ -141,18 +141,25 @@ export function TableEditorPanel({
                                         </div>
                                         <div className="flex shrink-0 items-center">
                                             <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <Button variant="ghost" size="icon-sm" aria-label={t('JumpToCell')} onClick={() => onJumpToCell(row, change.column)}>
-                                                        <CornerDownLeft className="h-3.5 w-3.5" />
-                                                    </Button>
+                                                <TooltipTrigger
+                                                    render={<Button variant="ghost" size="icon-sm" aria-label={t('JumpToCell')} onClick={() => onJumpToCell(row, change.column)} />}
+                                                >
+                                                    <CornerDownLeft className="h-3.5 w-3.5" />
                                                 </TooltipTrigger>
                                                 <TooltipContent side="top">{t('JumpToCell')}</TooltipContent>
                                             </Tooltip>
                                             <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <Button variant="ghost" size="icon-sm" aria-label={t('RevertCell')} onClick={() => onRevertCell(row.rowKey, change.column)}>
-                                                        <RotateCcw className="h-3.5 w-3.5" />
-                                                    </Button>
+                                                <TooltipTrigger
+                                                    render={
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon-sm"
+                                                            aria-label={t('RevertCell')}
+                                                            onClick={() => onRevertCell(row.rowKey, change.column)}
+                                                        />
+                                                    }
+                                                >
+                                                    <RotateCcw className="h-3.5 w-3.5" />
                                                 </TooltipTrigger>
                                                 <TooltipContent side="top">{t('RevertCell')}</TooltipContent>
                                             </Tooltip>
@@ -191,10 +198,8 @@ export function TableEditorPanel({
                             {t('ClearAll')}
                         </Button>
                         <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button size="sm" onClick={onCommitAll} disabled={isCommitting}>
-                                    {isCommitting ? t('Committing') : t('CommitAll', { count: pendingCellCount })}
-                                </Button>
+                            <TooltipTrigger render={<Button size="sm" onClick={onCommitAll} disabled={isCommitting} />}>
+                                {isCommitting ? t('Committing') : t('CommitAll', { count: pendingCellCount })}
                             </TooltipTrigger>
                             <TooltipContent side="top">{atomicity === 'atomic' ? t('AtomicCommitHint') : t('BestEffortCommitHint')}</TooltipContent>
                         </Tooltip>

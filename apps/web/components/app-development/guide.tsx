@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { BookOpen, Check, Copy, ExternalLink, Sparkles, Terminal } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import snippets from './guide.json';
 
 function CopyButton({ text, label, primary = false }: { text: string; label: string; primary?: boolean }) {
@@ -45,12 +45,10 @@ export function DeveloperGuide() {
                 <div className="flex flex-wrap gap-2">
                     <CopyButton text={task} label={t('copyTask')} primary />
                     <CopyButton text={install} label={t('copyInstall')} />
-                    <Button asChild variant="ghost" size="sm">
-                        <a href={docs} target="_blank" rel="noreferrer">
-                            <BookOpen />
-                            {t('guide')}
-                        </a>
-                    </Button>
+                    <a href={docs} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                        <BookOpen />
+                        {t('guide')}
+                    </a>
                 </div>
             </section>
             <section className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 text-card-foreground">
@@ -64,12 +62,10 @@ export function DeveloperGuide() {
                 </pre>
                 <div className="flex flex-wrap gap-2">
                     <CopyButton text={create} label={t('copyCreate')} />
-                    <Button asChild variant="ghost" size="sm">
-                        <a href={docs + '/examples'} target="_blank" rel="noreferrer">
-                            {t('examples')}
-                            <ExternalLink />
-                        </a>
-                    </Button>
+                    <a href={docs + '/examples'} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                        {t('examples')}
+                        <ExternalLink />
+                    </a>
                 </div>
             </section>
         </div>

@@ -48,7 +48,7 @@ export function AddDataSourceToKnowledgeModelDialog({ open, onOpenChange, connec
                     <DialogDescription>{t('AddDataSourceDescription')}</DialogDescription>
                 </DialogHeader>
                 {available.length ? (
-                    <Select value={knowledgeModelId} onValueChange={setKnowledgeModelId}>
+                    <Select value={knowledgeModelId} onValueChange={value => value !== null && setKnowledgeModelId(value)}>
                         <SelectTrigger className="w-full">
                             <SelectValue />
                         </SelectTrigger>

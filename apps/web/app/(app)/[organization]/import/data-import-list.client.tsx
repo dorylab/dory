@@ -12,7 +12,7 @@ import type { ImportRunListItem, ImportRunListPage, ImportRunStatus } from '@dor
 import { DataTablePagination } from '@/components/@dory/ui/data-table-pagination';
 import { X_CONNECTION_ID_KEY } from '@/app/config/app';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/registry/new-york-v4/ui/table';
 
@@ -60,12 +60,10 @@ export function DataImportList({ organization, connectionId }: { organization: s
                         <h1 className="text-2xl font-semibold tracking-tight">{t('List.Title')}</h1>
                         <p className="mt-1 text-sm text-muted-foreground">{t('List.Description')}</p>
                     </div>
-                    <Button asChild>
-                        <Link href={`${listPath}/new`}>
-                            <Plus className="size-4" />
-                            {t('List.NewImport')}
-                        </Link>
-                    </Button>
+                    <Link href={`${listPath}/new`} className={buttonVariants()}>
+                        <Plus className="size-4" />
+                        {t('List.NewImport')}
+                    </Link>
                 </header>
 
                 <section className="overflow-hidden rounded-lg border bg-card">

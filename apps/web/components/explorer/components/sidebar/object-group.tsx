@@ -167,7 +167,7 @@ function ObjectItem({
                 'flex w-full items-center gap-2 truncate rounded px-2 py-1 text-left text-sm',
                 isSelected
                     ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                    : 'text-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground',
+                    : 'text-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground',
                 'cursor-pointer',
             )}
             onClick={() =>

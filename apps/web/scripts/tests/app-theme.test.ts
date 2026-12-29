@@ -6,9 +6,14 @@ import { readAppTheme, syncAppTheme } from '../../lib/apps/theme';
 import { DEFAULT_SQL_EDITOR_SETTINGS, sqlEditorSettingsAtom } from '../../shared/stores/sql-editor-settings.store';
 
 test('a live frame follows typography, scaled themes and editor preferences without receiving arbitrary CSS', t => {
-    const classes = new Set(['theme-scaled']);
+    const classes = new Set<string>();
     const tokens: Record<string, string> = {
         '--spacing': '.25rem',
+        '--control-spacing': '0.222222rem',
+        '--primary': '#445566',
+        '--sidebar-accent': '#dbeafe',
+        '--chart-3': '#2580ff',
+        '--ring': '#446688',
         '--text-sm': '.8rem',
         '--text-sm--line-height': 'calc(1.25 / .875)',
         '--font-mono': '"__fontMono_a07c2d", "__fontMono_Fallback_a07c2d"',
@@ -26,7 +31,7 @@ test('a live frame follows typography, scaled themes and editor preferences with
     const media = new EventTarget();
     let notify: (() => void) | undefined;
     const globals = {
-        document: { body: { classList: { contains: (key: string) => classes.has(key) } }, documentElement: { classList: { contains: () => false } } },
+        document: { body: {}, documentElement: { classList: { contains: (key: string) => classes.has(key) } } },
         getComputedStyle: () => style,
         matchMedia: () => media,
         localStorage: { getItem: () => null, setItem: () => {} },
@@ -63,12 +68,30 @@ test('a live frame follows typography, scaled themes and editor preferences with
     assert.ok(!('--private' in current()));
     notify?.();
     assert.equal(updates.length, 1);
-    classes.add('theme-mono-scaled');
+    assert.equal(current()['--sidebar-accent'], '#dbeafe');
+    assert.equal(current()['--chart-3'], '#2580ff');
+    tokens['--primary'] = '#747474';
+    tokens['--control-spacing'] = '.2rem';
+    tokens['--radius'] = '0px';
+    tokens['--app-shadow'] = 'none';
     style.fontSize = '20px';
     notify?.();
+    assert.equal(updates.length, 2);
+    assert.equal(updates.at(-1)?.theme, 'light');
+    assert.equal(current()['--primary'], '#747474');
+    assert.equal(current()['--control-spacing'], '.2rem');
     assert.equal(current()['--app-font-size'], '20px');
     assert.equal(current()['--radius'], '0px');
     assert.equal(current()['--app-shadow'], 'none');
+    classes.add('dark');
+    delete tokens['--control-spacing'];
+    delete tokens['--app-shadow'];
+    tokens['--ring'] = '#dceeff';
+    notify?.();
+    assert.equal(updates.at(-1)?.theme, 'dark');
+    assert.equal(current()['--ring'], '#dceeff');
+    assert.equal(current()['--app-shadow'], undefined);
+    assert.equal(current()['--control-spacing'], tokens['--spacing']);
     tokens['--text-sm'] = '.875rem';
     media.dispatchEvent(new Event('change'));
     assert.equal(current()['--text-sm'], '.875rem');

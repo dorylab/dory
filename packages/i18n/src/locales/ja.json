@@ -4407,7 +4407,7 @@
                 "LanguageLabel": "言語",
                 "LanguageDescription": "アプリの表示言語を選択します。",
                 "ThemeLabel": "カラーテーマ",
-                "ThemeDescription": "デフォルト / ブルー / グリーン / アンバー / …",
+                "ThemeDescription": "配色を選択します。コンパクトでは幅の広い画面で操作部品と余白を小さくします。",
                 "FontSizeLabel": "文字サイズ",
                 "FontSizeDescription": "UI 全体の文字サイズを調整します。"
             },
@@ -4425,7 +4425,7 @@
                 "Placeholder": "テーマを選択",
                 "Groups": {
                     "Default": "標準",
-                    "Scaled": "拡大",
+                    "Scaled": "コンパクト",
                     "Monospaced": "等幅"
                 },
                 "Options": {

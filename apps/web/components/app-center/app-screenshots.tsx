@@ -151,14 +151,8 @@ export function AppScreenshots({ name, appId, sha256, images, mediaLoading }: Sc
                     data-testid="app-preview"
                     data-index={current}
                     className="block max-h-[94dvh] overflow-hidden p-0 sm:max-w-[min(94vw,1400px)]"
-                    onOpenAutoFocus={event => {
-                        event.preventDefault();
-                        title.current?.focus();
-                    }}
-                    onCloseAutoFocus={event => {
-                        event.preventDefault();
-                        trigger.current?.focus({ preventScroll: true });
-                    }}
+                    initialFocus={title}
+                    finalFocus={trigger}
                     onKeyDown={event => {
                         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                             event.preventDefault();

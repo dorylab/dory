@@ -57,52 +57,54 @@ export function LocalDatabaseFileFields({ form, type, isEditMode = false }: { fo
                     render={({ field }) => (
                         <FormItem className="space-y-2">
                             <FormLabel>{t('Database Source')}</FormLabel>
-                            <FormControl>
-                                <RadioGroup
-                                    className="grid gap-3 sm:grid-cols-2"
-                                    value={field.value ?? 'existing'}
-                                    onValueChange={value => {
-                                        field.onChange(value);
-                                        if (value === 'new') {
-                                            const currentFileName = form.getValues('connection.localDatabaseFileName');
-                                            if (!currentFileName) {
-                                                form.setValue('connection.localDatabaseFileName', getDefaultLocalDatabaseFileName(type), {
-                                                    shouldDirty: true,
-                                                    shouldValidate: false,
-                                                });
+                            <FormControl
+                                render={
+                                    <RadioGroup
+                                        className="grid gap-3 sm:grid-cols-2"
+                                        value={field.value ?? 'existing'}
+                                        onValueChange={value => {
+                                            field.onChange(value);
+                                            if (value === 'new') {
+                                                const currentFileName = form.getValues('connection.localDatabaseFileName');
+                                                if (!currentFileName) {
+                                                    form.setValue('connection.localDatabaseFileName', getDefaultLocalDatabaseFileName(type), {
+                                                        shouldDirty: true,
+                                                        shouldValidate: false,
+                                                    });
+                                                }
+                                                if (!form.getValues('connection.localDatabaseDirectory')) {
+                                                    form.setValue('connection.localDatabaseDirectory', DEFAULT_LOCAL_DATABASE_DIRECTORY, {
+                                                        shouldDirty: true,
+                                                        shouldValidate: false,
+                                                    });
+                                                }
                                             }
-                                            if (!form.getValues('connection.localDatabaseDirectory')) {
-                                                form.setValue('connection.localDatabaseDirectory', DEFAULT_LOCAL_DATABASE_DIRECTORY, {
-                                                    shouldDirty: true,
-                                                    shouldValidate: false,
-                                                });
-                                            }
-                                        }
-                                        form.clearErrors(['connection.path', 'connection.localDatabaseFileName', 'connection.localDatabaseDirectory']);
-                                    }}
-                                >
-                                    <label
-                                        htmlFor={`${type}-database-source-existing`}
-                                        className="flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors hover:bg-muted/40"
+                                            form.clearErrors(['connection.path', 'connection.localDatabaseFileName', 'connection.localDatabaseDirectory']);
+                                        }}
                                     >
-                                        <RadioGroupItem id={`${type}-database-source-existing`} value="existing" className="mt-0.5" />
-                                        <span className="space-y-1">
-                                            <span className="block text-sm font-medium">{t('Existing Database File')}</span>
-                                            <span className="block text-xs text-muted-foreground">{t('Existing Database File Description')}</span>
-                                        </span>
-                                    </label>
-                                    <label
-                                        htmlFor={`${type}-database-source-new`}
-                                        className="flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors hover:bg-muted/40"
-                                    >
-                                        <RadioGroupItem id={`${type}-database-source-new`} value="new" className="mt-0.5" />
-                                        <span className="space-y-1">
-                                            <span className="block text-sm font-medium">{t('Create New Database')}</span>
-                                            <span className="block text-xs text-muted-foreground">{t('Create New Database Description')}</span>
-                                        </span>
-                                    </label>
-                                </RadioGroup>
-                            </FormControl>
+                                        <label
+                                            htmlFor={`${type}-database-source-existing`}
+                                            className="flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors hover:bg-muted/40"
+                                        >
+                                            <RadioGroupItem id={`${type}-database-source-existing`} value="existing" className="mt-0.5" />
+                                            <span className="space-y-1">
+                                                <span className="block text-sm font-medium">{t('Existing Database File')}</span>
+                                                <span className="block text-xs text-muted-foreground">{t('Existing Database File Description')}</span>
+                                            </span>
+                                        </label>
+                                        <label
+                                            htmlFor={`${type}-database-source-new`}
+                                            className="flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors hover:bg-muted/40"
+                                        >
+                                            <RadioGroupItem id={`${type}-database-source-new`} value="new" className="mt-0.5" />
+                                            <span className="space-y-1">
+                                                <span className="block text-sm font-medium">{t('Create New Database')}</span>
+                                                <span className="block text-xs text-muted-foreground">{t('Create New Database Description')}</span>
+                                            </span>
+                                        </label>
+                                    </RadioGroup>
+                                }
+                            />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -123,9 +125,11 @@ export function LocalDatabaseFileFields({ form, type, isEditMode = false }: { fo
                                 <FieldHelp text={t('Existing Database Help', { database: databaseLabel })} />
                             </FormLabel>
                             <div className="flex gap-2">
-                                <FormControl>
-                                    <Input placeholder={type === 'duckdb' ? '/path/to/database.duckdb' : t('Select File Placeholder')} {...field} value={field.value ?? ''} />
-                                </FormControl>
+                                <FormControl
+                                    render={
+                                        <Input placeholder={type === 'duckdb' ? '/path/to/database.duckdb' : t('Select File Placeholder')} {...field} value={field.value ?? ''} />
+                                    }
+                                />
                                 {canPickFile ? (
                                     <Button
                                         type="button"
@@ -154,9 +158,7 @@ export function LocalDatabaseFileFields({ form, type, isEditMode = false }: { fo
                                     {t('File Name')}
                                     <span className="text-destructive"> *</span>
                                 </FormLabel>
-                                <FormControl>
-                                    <Input placeholder={getDefaultLocalDatabaseFileName(type)} {...field} value={field.value ?? ''} />
-                                </FormControl>
+                                <FormControl render={<Input placeholder={getDefaultLocalDatabaseFileName(type)} {...field} value={field.value ?? ''} />} />
                                 <FormMessage />
                             </FormItem>
                         )}
@@ -171,9 +173,7 @@ export function LocalDatabaseFileFields({ form, type, isEditMode = false }: { fo
                                     <span className="text-destructive"> *</span>
                                 </FormLabel>
                                 <div className="flex gap-2">
-                                    <FormControl>
-                                        <Input placeholder={DEFAULT_LOCAL_DATABASE_DIRECTORY} {...field} value={field.value ?? ''} />
-                                    </FormControl>
+                                    <FormControl render={<Input placeholder={DEFAULT_LOCAL_DATABASE_DIRECTORY} {...field} value={field.value ?? ''} />} />
                                     {canPickDirectory ? (
                                         <Button
                                             type="button"
@@ -204,14 +204,16 @@ export function LocalDatabaseFileFields({ form, type, isEditMode = false }: { fo
 export function FieldHelp({ text }: { text: string }) {
     return (
         <Tooltip>
-            <TooltipTrigger asChild>
-                <button
-                    type="button"
-                    className="cursor-pointer inline-flex h-4 w-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
-                    aria-label="Show field help"
-                >
-                    <CircleHelp className="h-4 w-4" />
-                </button>
+            <TooltipTrigger
+                render={
+                    <button
+                        type="button"
+                        className="cursor-pointer inline-flex h-4 w-4 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                        aria-label="Show field help"
+                    />
+                }
+            >
+                <CircleHelp className="h-4 w-4" />
             </TooltipTrigger>
             <TooltipContent side="top" align="start" sideOffset={6} className="max-w-64 text-left leading-relaxed">
                 {text}
@@ -248,24 +250,26 @@ export function PortField({
                         </span>
                         <FieldHelp text={helpText} />
                     </FormLabel>
-                    <FormControl>
-                        <Input
-                            inputMode="numeric"
-                            placeholder={placeholder}
-                            value={field.value?.toString() ?? ''}
-                            onChange={e => {
-                                const raw = e.target.value;
-                                if (raw === '') {
-                                    field.onChange('');
-                                    return;
-                                }
-                                const next = Number(raw);
-                                if (!Number.isNaN(next)) {
-                                    field.onChange(next);
-                                }
-                            }}
-                        />
-                    </FormControl>
+                    <FormControl
+                        render={
+                            <Input
+                                inputMode="numeric"
+                                placeholder={placeholder}
+                                value={field.value?.toString() ?? ''}
+                                onChange={e => {
+                                    const raw = e.target.value;
+                                    if (raw === '') {
+                                        field.onChange('');
+                                        return;
+                                    }
+                                    const next = Number(raw);
+                                    if (!Number.isNaN(next)) {
+                                        field.onChange(next);
+                                    }
+                                }}
+                            />
+                        }
+                    />
                     <FormMessage />
                 </FormItem>
             )}

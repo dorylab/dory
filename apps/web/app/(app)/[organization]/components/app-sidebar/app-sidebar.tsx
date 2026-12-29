@@ -51,7 +51,7 @@ import type { User } from 'better-auth';
 import { useAtomValue } from 'jotai';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { buildExplorerBasePath, buildExplorerDatabasePath } from '@/lib/explorer/build-path';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { cn } from '@dory/web-utils';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { driverSupportsDataImport } from '@/lib/client/import-capabilities';
@@ -381,12 +381,15 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                                 >
                                     <X className="h-3 w-3" />
                                 </Button>
-                                <Button asChild size="sm" className="mt-2.5 w-full justify-center rounded-xl px-3 text-[13px]">
-                                    <a href={GITHUB_REPO_URL} target="_blank" rel="noreferrer" className="min-w-0 gap-1.5">
-                                        <IconBrandGithub size={14} />
-                                        <span className="truncate whitespace-nowrap">{t('StarNotificationAction')}</span>
-                                    </a>
-                                </Button>
+                                <a
+                                    href={GITHUB_REPO_URL}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className={cn(buttonVariants({ size: 'sm' }), 'mt-2.5 w-full justify-center rounded-xl px-3 text-[13px]', 'min-w-0 gap-1.5')}
+                                >
+                                    <IconBrandGithub size={14} />
+                                    <span className="truncate whitespace-nowrap">{t('StarNotificationAction')}</span>
+                                </a>
                             </div>
                         </div>
                     ) : null}
@@ -407,20 +410,24 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                     </a>
                     {updaterState.readyToInstall ? (
                         <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Badge asChild>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            if (isRestartingUpdate) return;
-                                            void handleRestartAndInstall();
-                                        }}
-                                        aria-disabled={isRestartingUpdate}
-                                        className={isRestartingUpdate ? 'pointer-events-none opacity-60' : 'cursor-pointer'}
-                                    >
-                                        {isRestartingUpdate ? t('Updating') : t('Update')}
-                                    </button>
-                                </Badge>
+                            <TooltipTrigger
+                                render={
+                                    <Badge
+                                        render={
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    if (isRestartingUpdate) return;
+                                                    void handleRestartAndInstall();
+                                                }}
+                                                aria-disabled={isRestartingUpdate}
+                                                className={isRestartingUpdate ? 'pointer-events-none opacity-60' : 'cursor-pointer'}
+                                            />
+                                        }
+                                    />
+                                }
+                            >
+                                {isRestartingUpdate ? t('Updating') : t('Update')}
                             </TooltipTrigger>
                             <TooltipContent side="right">{updateTooltip}</TooltipContent>
                         </Tooltip>
@@ -429,20 +436,22 @@ export function AppSidebar({ initialUser = null, organizationId, enterpriseLicen
                 {updaterState.readyToInstall ? (
                     <div className="pointer-events-none absolute inset-x-0 top-2 flex translate-y-0.5 justify-center opacity-0 transition-[opacity,transform] duration-150 ease-out group-data-[collapsible=icon]:pointer-events-auto group-data-[collapsible=icon]:translate-y-0 group-data-[collapsible=icon]:opacity-100">
                         <Tooltip>
-                            <TooltipTrigger asChild>
-                                <SidebarMenuButton
-                                    type="button"
-                                    aria-disabled={isRestartingUpdate}
-                                    aria-label={isRestartingUpdate ? t('Updating') : t('Update')}
-                                    onClick={() => {
-                                        if (isRestartingUpdate) return;
-                                        void handleRestartAndInstall();
-                                    }}
-                                    className={isRestartingUpdate ? 'pointer-events-none opacity-60' : undefined}
-                                >
-                                    <ArrowUpCircle className="h-4 w-4 shrink-0" />
-                                    <span>{isRestartingUpdate ? t('Updating') : t('Update')}</span>
-                                </SidebarMenuButton>
+                            <TooltipTrigger
+                                render={
+                                    <SidebarMenuButton
+                                        type="button"
+                                        aria-disabled={isRestartingUpdate}
+                                        aria-label={isRestartingUpdate ? t('Updating') : t('Update')}
+                                        onClick={() => {
+                                            if (isRestartingUpdate) return;
+                                            void handleRestartAndInstall();
+                                        }}
+                                        className={isRestartingUpdate ? 'pointer-events-none opacity-60' : undefined}
+                                    />
+                                }
+                            >
+                                <ArrowUpCircle className="h-4 w-4 shrink-0" />
+                                <span>{isRestartingUpdate ? t('Updating') : t('Update')}</span>
                             </TooltipTrigger>
                             <TooltipContent side="right" align="center">
                                 {updateTooltip}

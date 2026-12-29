@@ -68,21 +68,40 @@
     --editor-font-size: var(--text-xs);
     --editor-line-height: 1.5;
     --radius: 0.625rem;
-    --radius-sm: max(0px, calc(var(--radius) - 4px));
-    --radius-md: max(0px, calc(var(--radius) - 2px));
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
+    --card: var(--background);
+    --card-foreground: var(--foreground);
     --sidebar: oklch(0.985 0 0);
     --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.51 0 0);
+    --muted-foreground: oklch(0.515 0 0);
     --border: oklch(0.922 0 0);
     --input: var(--border);
-    --primary: oklch(0.546 0.245 262.88);
+    --primary: oklch(0.546 0.245 262.881);
     --primary-foreground: white;
     --ring: var(--primary);
-    --accent: var(--muted);
+    --accent: color-mix(in oklab, var(--primary) 9%, var(--background));
     --accent-foreground: var(--foreground);
+    --sidebar-foreground: var(--foreground);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
+    --sidebar-accent: color-mix(in oklab, var(--primary) 10%, var(--sidebar));
+    --sidebar-accent-foreground: var(--accent-foreground);
+    --sidebar-border: var(--border);
+    --sidebar-ring: var(--ring);
+    /* Standalone previews and older hosts use Dory's default chart palette. */
+    --chart-1: var(--primary);
+    --chart-2: oklch(60% 0.118 184.704);
+    --chart-3: oklch(66.6% 0.179 58.318);
+    --chart-4: oklch(60.6% 0.25 292.717);
+    --chart-5: oklch(64.5% 0.246 16.439);
     --popover: var(--background);
     --popover-foreground: var(--foreground);
     --secondary: var(--muted);
@@ -107,8 +126,16 @@
     --border: oklch(1 0 0/0.1);
     --input: oklch(1 0 0/0.15);
     --primary: oklch(0.707 0.165 254.624);
-    --primary-foreground: oklch(0.18 0 0);
-    --popover: var(--sidebar);
+    --primary-foreground: oklch(0.205 0 0);
+    --accent: color-mix(in oklab, var(--primary) 16%, var(--sidebar));
+    --sidebar-accent: var(--accent);
+    --chart-2: oklch(77.7% 0.152 181.912);
+    --chart-3: oklch(82.8% 0.189 84.429);
+    --chart-4: oklch(70.2% 0.183 293.541);
+    --chart-5: oklch(71.2% 0.194 13.428);
+    --card: oklch(0.205 0 0);
+    --popover: oklch(0.269 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
 }
 .dory-root,
 .dory-select-menu,
@@ -148,7 +175,7 @@
     padding: 0 calc(3 * var(--control-spacing));
     height: calc(8 * var(--control-spacing));
     outline: none;
-    box-shadow: var(--app-shadow, 0 1px 2px #0000000d);
+    box-shadow: var(--app-shadow, 0 1px 2px rgb(0 0 0 / 4%));
     transition:
         background-color 0.14s,
         color 0.14s,
@@ -201,11 +228,11 @@
     color: var(--primary-foreground);
 }
 .dory-button:where([data-variant='primary']:hover:not(:disabled)) {
-    background: color-mix(in srgb, var(--primary) 90%, transparent);
+    background: color-mix(in oklab, var(--primary) 92%, var(--foreground));
 }
 .dory-button:where([data-variant='outline']) {
     border-color: var(--input);
-    box-shadow: var(--app-shadow, 0 1px 2px #0000000d);
+    box-shadow: var(--app-shadow, 0 1px 2px rgb(0 0 0 / 4%));
 }
 .dory-button:where([data-variant='ghost']) {
     background: transparent;
@@ -235,20 +262,28 @@
     opacity: 0.55;
     flex: none;
 }
-.dory-select-menu {
+.dory-select-positioner {
     z-index: 110;
+}
+.dory-select-menu {
+    box-sizing: border-box;
     overflow: hidden;
-    max-height: min(22rem, var(--radix-select-content-available-height));
-    max-width: min(90vw, 38rem);
-    min-width: min(90vw, max(8rem, var(--radix-select-trigger-width)));
+    max-width: min(90vw, 38rem, var(--available-width));
+    min-width: min(90vw, var(--available-width), max(8rem, var(--anchor-width)));
+    outline: none;
     background: var(--popover);
     color: var(--popover-foreground);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--app-shadow, 0 4px 8px -2px #0002, 0 2px 4px -2px #0002);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--app-shadow, 0 6px 18px -4px rgb(0 0 0 / 12%), 0 2px 4px -2px rgb(0 0 0 / 8%));
 }
 .dory-select-items {
+    box-sizing: border-box;
+    max-height: min(22rem, var(--available-height) - 2px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--spacing);
+    outline: none;
 }
 .dory-select-item,
 .dory-select-label {
@@ -269,9 +304,9 @@
     color: var(--muted-foreground);
     cursor: default;
 }
-.dory-select-item [aria-hidden='true'] {
+.dory-select-indicator {
     position: absolute;
-    right: 0.5rem;
+    right: calc(2 * var(--spacing));
     display: flex;
 }
 .dory-select-item[data-highlighted] {
@@ -285,17 +320,17 @@
 .dory-textarea {
     height: auto;
     min-height: 4rem;
-    padding: 0.5rem 0.625rem;
+    padding: calc(2 * var(--control-spacing)) calc(2.5 * var(--control-spacing));
 }
 .dory-checkbox {
     appearance: none;
     vertical-align: middle;
-    width: 1rem;
-    height: 1rem;
+    width: calc(4 * var(--control-spacing));
+    height: calc(4 * var(--control-spacing));
     flex: none;
     cursor: pointer;
     padding: 0;
-    border-radius: min(4px, var(--radius));
+    border-radius: calc(var(--radius) * 0.4);
 }
 .dory-checkbox:checked,
 .dory-checkbox:indeterminate {
@@ -321,7 +356,7 @@
 .dory-progress {
     appearance: none;
     border: 0;
-    height: 0.5rem;
+    height: calc(2 * var(--control-spacing));
     padding: 0;
     overflow: hidden;
     border-radius: 9999px;
@@ -338,15 +373,18 @@
     cursor: not-allowed;
 }
 :is(.dory-button, .dory-input, .dory-select, .dory-checkbox):focus-visible,
-.dory-select[data-state='open'] {
+.dory-select[data-popup-open] {
     border-color: var(--ring);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 42%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
 }
 .dory-dialog-overlay {
     position: fixed;
     inset: 0;
     z-index: 90;
-    background: rgb(0 0 0 / 0.5);
+    background: rgb(0 0 0 / 42%);
+}
+:root[data-theme='dark'] .dory-dialog-overlay {
+    background: rgb(0 0 0 / 65%);
 }
 .dory-dialog {
     position: fixed;
@@ -354,10 +392,11 @@
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
-    background: var(--background);
-    border-radius: var(--radius);
+    background: var(--card);
+    color: var(--card-foreground);
+    border-radius: var(--radius-xl);
     border: 1px solid var(--border);
-    box-shadow: var(--app-shadow, 0 10px 32px #0002);
+    box-shadow: var(--app-shadow, 0 18px 48px -12px rgb(0 0 0 / 22%), 0 4px 12px -4px rgb(0 0 0 / 8%));
     width: min(32rem, 94vw);
     max-height: 90dvh;
     overflow: auto;
@@ -369,7 +408,7 @@
     align-items: center;
     position: sticky;
     top: 0;
-    padding: 1rem 1.25rem 0.5rem 1.5rem;
+    padding: calc(4 * var(--spacing)) calc(5 * var(--spacing)) calc(2 * var(--spacing)) calc(6 * var(--spacing));
     z-index: 1;
     background: var(--background);
 }
@@ -382,13 +421,13 @@
 .dory-dialog-body {
     display: flex;
     flex-direction: column;
-    padding: 0.75rem 1.5rem 1.5rem;
-    gap: 1rem;
+    padding: calc(3 * var(--spacing)) calc(6 * var(--spacing)) calc(6 * var(--spacing));
+    gap: calc(4 * var(--spacing));
 }
 .dory-loading-inline {
     display: inline-flex;
     align-items: center;
-    gap: 0.375rem;
+    gap: calc(1.5 * var(--spacing));
 }
 .dory-spinner {
     flex: none;
@@ -415,9 +454,9 @@
 .dory-page {
     display: flex;
     flex-direction: column;
-    gap: 1.1rem;
+    gap: calc(4.5 * var(--spacing));
     height: 100dvh;
-    padding: clamp(1rem, 3vw, 2rem);
+    padding: clamp(4 * var(--spacing), 3vw, 8 * var(--spacing));
     overflow: auto;
 }
 .dory-page > header,
@@ -425,7 +464,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.6rem;
+    gap: calc(2.5 * var(--spacing));
 }
 .dory-page > header {
     justify-content: space-between;
@@ -439,9 +478,9 @@
 .dory-status {
     display: flex;
     justify-content: center;
-    gap: 0.75rem;
+    gap: calc(3 * var(--spacing));
     align-items: center;
-    padding: 2rem;
+    padding: calc(8 * var(--spacing));
     color: var(--muted-foreground, GrayText);
 }
 .dory-status[role='alert'] {
@@ -466,7 +505,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 36rem;
-    padding: 0.62rem 0.95rem;
+    padding: calc(2.5 * var(--spacing)) calc(4 * var(--spacing));
 }
 .dory-table th {
     position: sticky;
@@ -480,15 +519,21 @@
 }
 
 .dory-nav-item {
+    --ring: var(--sidebar-ring);
+    color: var(--sidebar-foreground);
     width: 100%;
     justify-content: flex-start;
     gap: calc(2 * var(--control-spacing));
     text-align: left;
 }
+.dory-nav-item:hover:not(:disabled),
 .dory-nav-item[aria-pressed='true'],
 .dory-nav-item[aria-current='page'] {
-    background: var(--accent);
-    color: var(--accent-foreground);
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+}
+.dory-nav-item[aria-pressed='true'],
+.dory-nav-item[aria-current='page'] {
     font-weight: var(--font-weight-semibold);
 }
 .dory-pagination {

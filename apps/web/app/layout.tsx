@@ -2,12 +2,12 @@ import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import Script from 'next/script';
 
+import { resolveTheme, THEME_COOKIE, themeClasses } from '@/lib/themes';
 import { fontVariables } from '@/lib/fonts';
 import { Analytics } from '@/components/analytics';
 import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/registry/new-york-v4/ui/sonner';
 
-import './themes.css';
 import './globals.css';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages } from 'next-intl/server';
@@ -100,8 +100,7 @@ export default async function RootLayout({
     children: React.ReactNode;
 }>) {
     const cookieStore = await cookies();
-    const activeThemeValue = cookieStore.get('active_theme')?.value ?? 'blue';
-    const isScaled = activeThemeValue?.endsWith('-scaled');
+    const activeThemeValue = resolveTheme(cookieStore.get(THEME_COOKIE)?.value);
 
     const locale = await getLocale();
     const messages = await getMessages({ locale });
@@ -136,14 +135,7 @@ export default async function RootLayout({
                     }}
                 />
             </head>
-            <body
-                className={cn(
-                    'bg-background overscroll-none font-sans antialiased',
-                    activeThemeValue ? `theme-${activeThemeValue}` : '',
-                    isScaled ? 'theme-scaled' : '',
-                    fontVariables,
-                )}
-            >
+            <body className={cn('bg-background overscroll-none font-sans antialiased', themeClasses(activeThemeValue), fontVariables)}>
                 <FontSizeProvider />
                 <EnvProvider env={publicEnv}>
                     <NextIntlClientProvider locale={locale} messages={messages}>

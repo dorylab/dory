@@ -297,7 +297,8 @@ test('demo login, DuckDB demo connection, SQL console flow, and screenshots', as
     await saveShot(page, '05-sql-db-schema.png');
     await resultTable.getByRole('tab', { name: 'Overview' }).click();
     await expect(resultTable.locator('[data-slot="accordion-item"]')).toHaveCount(1);
-    await expect(resultTable.locator('[data-slot="accordion-item"]')).toHaveAttribute('data-state', 'closed');
+    const resultTriggers = resultTable.locator('[data-slot="accordion-trigger"]');
+    await expect(resultTriggers).toHaveAttribute('aria-expanded', 'false');
     await resultTable.getByRole('tab', { name: 'Result 1' }).click();
 
     const snapshotCountResult = await runSql(page, 'select count(distinct snapshot_at) as snapshots from hacker_news.top_rankings;');
@@ -344,8 +345,8 @@ test('demo login, DuckDB demo connection, SQL console flow, and screenshots', as
     await resultTable.getByRole('tab', { name: 'Overview' }).click();
     const resultCards = resultTable.locator('[data-slot="accordion-item"]');
     await expect(resultCards).toHaveCount(2);
-    await expect(resultCards.nth(0)).toHaveAttribute('data-state', 'closed');
-    await expect(resultCards.nth(1)).toHaveAttribute('data-state', 'closed');
+    await expect(resultTriggers.nth(0)).toHaveAttribute('aria-expanded', 'false');
+    await expect(resultTriggers.nth(1)).toHaveAttribute('aria-expanded', 'false');
     const firstCardCursorAndAlignment = await resultCards.nth(0).evaluate(card => {
         const trigger = card.querySelector<HTMLElement>('[data-slot="accordion-trigger"]');
         const menu = card.querySelector<HTMLElement>('[aria-label="Result actions"]');
@@ -358,16 +359,16 @@ test('demo login, DuckDB demo connection, SQL console flow, and screenshots', as
         };
     });
     expect(firstCardCursorAndAlignment).toEqual({ triggerCursor: 'pointer', menuCursor: 'pointer', menuRightGap: 16 });
-    await resultCards.nth(0).getByRole('button').first().click();
-    await expect(resultCards.nth(0)).toHaveAttribute('data-state', 'open');
+    await resultTriggers.nth(0).click();
+    await expect(resultTriggers.nth(0)).toHaveAttribute('aria-expanded', 'true');
     await expect(resultTable.getByText('Size', { exact: true })).toBeVisible();
     await expect(resultTable.getByText('Storage', { exact: true })).toBeVisible();
     await expect(resultTable.getByText('Source', { exact: true })).toHaveCount(0);
     await expect(resultTable.getByText('Snapshot status', { exact: true })).toHaveCount(0);
     await expect(resultTable.getByText('Expires', { exact: true })).toBeVisible();
-    await resultCards.nth(1).getByRole('button').first().click();
-    await expect(resultCards.nth(0)).toHaveAttribute('data-state', 'closed');
-    await expect(resultCards.nth(1)).toHaveAttribute('data-state', 'open');
+    await resultTriggers.nth(1).click();
+    await expect(resultTriggers.nth(0)).toHaveAttribute('aria-expanded', 'false');
+    await expect(resultTriggers.nth(1)).toHaveAttribute('aria-expanded', 'true');
 
     await page.reload();
     await page.waitForLoadState('networkidle');
@@ -375,8 +376,8 @@ test('demo login, DuckDB demo connection, SQL console flow, and screenshots', as
     await resultTable.getByRole('tab', { name: 'Overview' }).click();
     const restoredResultCards = resultTable.locator('[data-slot="accordion-item"]');
     await expect(restoredResultCards).toHaveCount(2);
-    await expect(restoredResultCards.nth(0)).toHaveAttribute('data-state', 'closed');
-    await restoredResultCards.nth(0).getByRole('button').first().click();
+    await expect(resultTriggers.nth(0)).toHaveAttribute('aria-expanded', 'false');
+    await resultTriggers.nth(0).click();
     await expect(resultTable.getByText('Source', { exact: true })).toHaveCount(0);
     await expect(resultTable.getByText('Snapshot status', { exact: true })).toHaveCount(0);
 

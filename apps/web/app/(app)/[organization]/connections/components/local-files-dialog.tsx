@@ -479,11 +479,11 @@ export function LocalFilesDialog({ format, onFileStateChange, open, onOpenChange
                                 </div>
 
                                 <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="border-border rounded-md border">
-                                    <CollapsibleTrigger asChild>
-                                        <Button type="button" variant="ghost" className="group flex h-10 w-full justify-between px-3 text-sm font-medium">
-                                            Advanced options
-                                            <ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" />
-                                        </Button>
+                                    <CollapsibleTrigger
+                                        render={<Button type="button" variant="ghost" className="group flex h-10 w-full justify-between px-3 text-sm font-medium" />}
+                                    >
+                                        Advanced options
+                                        <ChevronDown className="h-4 w-4 transition-transform group-aria-expanded:rotate-180" />
                                     </CollapsibleTrigger>
                                     <CollapsibleContent className="space-y-4 border-t px-3 py-3">
                                         <div className="space-y-2">
@@ -527,8 +527,8 @@ export function LocalFilesDialog({ format, onFileStateChange, open, onOpenChange
     }
 
     return (
-        <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" onPointerDownOutside={event => event.preventDefault()}>
+        <Dialog disablePointerDismissal open={open} onOpenChange={handleOpenChange}>
+            <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <Database className="h-5 w-5" />

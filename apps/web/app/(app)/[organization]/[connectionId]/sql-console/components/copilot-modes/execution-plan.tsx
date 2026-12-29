@@ -240,8 +240,8 @@ function PlanDetails({ result, input }: { result: QueryPlanResult; input: Input 
           ]
         : [];
     return (
-        <Tabs value={view} onValueChange={setView} activationMode="manual" className="min-h-0 flex-1 gap-0">
-            <TabsList className="m-2 w-fit shrink-0">
+        <Tabs value={view} onValueChange={setView} className="min-h-0 flex-1 gap-0">
+            <TabsList activateOnFocus={false} className="m-2 w-fit shrink-0">
                 <TabsTrigger value="tree">{t('Tree')}</TabsTrigger>
                 <TabsTrigger value="table">{t('TableView')}</TabsTrigger>
                 <TabsTrigger value="json">{t('Raw')}</TabsTrigger>

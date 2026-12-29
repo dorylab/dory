@@ -73,7 +73,7 @@ export function OverviewTable(props: { items: OverviewItem[]; onOpenResultById?:
 
     return (
         <div className="h-full overflow-auto bg-card p-3">
-            <Accordion type="single" collapsible className="space-y-2">
+            <Accordion className="space-y-2">
                 {items.map(item => {
                     const durationMs = item.durationMs ?? (item.startedAt != null && item.finishedAt != null ? Math.max(0, item.finishedAt - item.startedAt) : null);
                     const rows =
@@ -110,10 +110,10 @@ export function OverviewTable(props: { items: OverviewItem[]; onOpenResultById?:
                                     </div>
                                 </AccordionTrigger>
                                 <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button variant="ghost" size="icon" className="ml-auto mt-2.5 size-7 shrink-0 cursor-pointer" aria-label={t('Overview.Actions')}>
-                                            <EllipsisVerticalIcon className="size-4" />
-                                        </Button>
+                                    <DropdownMenuTrigger
+                                        render={<Button variant="ghost" size="icon" className="ml-auto mt-2.5 size-7 shrink-0 cursor-pointer" aria-label={t('Overview.Actions')} />}
+                                    >
+                                        <EllipsisVerticalIcon className="size-4" />
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end">
                                         {onOpenResultById ? <DropdownMenuItem onClick={() => onOpenResultById(item.id)}>{t('Overview.ViewResult')}</DropdownMenuItem> : null}

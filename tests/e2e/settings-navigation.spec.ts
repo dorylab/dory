@@ -107,7 +107,11 @@ test('workspace header previews organizations and settings preserve manual sideb
     await page.getByRole('combobox', { name: 'Search teams' }).press('ArrowRight');
     const sources = page.getByRole('region', { name: 'Data Sources' });
     await expect(sources).toBeFocused();
-    const separator = page.getByRole('dialog', { name: 'Teams' }).locator('[data-slot="separator"]');
+    const separator = page
+        .getByRole('dialog', { name: 'Teams' })
+        .locator(':scope > div')
+        .filter({ has: page.getByRole('combobox', { name: 'Search teams' }) })
+        .getByRole('separator');
     const dividerBounds = await separator.boundingBox();
     const sourceBounds = await sources.boundingBox();
     expect(dividerBounds!.x + dividerBounds!.width).toBeLessThanOrEqual(sourceBounds!.x + 1);
@@ -329,9 +333,15 @@ test('anonymous users can open appearance and have no organization menu entry', 
     const {
         data: { access },
     } = await (await page.request.get('/api/organization/access')).json();
+    const hydrationErrors: string[] = [];
+    page.on('pageerror', error => {
+        if (/hydration|server rendered/i.test(error.message)) hydrationErrors.push(error.message);
+    });
+    await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
     await page.goto('/' + access.organization.slug + '/settings/appearance');
     await dismissFirstVisitAlbum(page);
     await expect(page.getByRole('heading', { name: 'Appearance', level: 1 })).toBeVisible();
+    await expect(page.getByRole('combobox').filter({ hasText: 'Dark' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'General', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Teams', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Create Team' })).toHaveCount(0);
@@ -343,4 +353,5 @@ test('anonymous users can open appearance and have no organization menu entry', 
     await page.locator('[data-slot="sidebar-footer"] [aria-haspopup="menu"]').press('Enter');
     await expect(page.getByRole('menuitem', { name: 'Teams' })).toHaveCount(0);
     await expect(page.getByRole('menuitem', { name: /sign in/i })).toBeVisible();
+    expect(hydrationErrors).toEqual([]);
 });

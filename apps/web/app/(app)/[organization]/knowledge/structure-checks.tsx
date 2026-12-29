@@ -150,6 +150,7 @@ export function StructureChecks({ organizationId, knowledgeModelId, sources }: P
                                     value={connectionId}
                                     disabled={pending}
                                     onValueChange={value => {
+                                        if (value === null) return;
                                         reset();
                                         setSelected(value);
                                     }}

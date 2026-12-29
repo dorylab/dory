@@ -53,9 +53,7 @@ export default function IdentitiyForm({
                                 {t('Database Username')}
                                 <RequiredMark />
                             </FormLabel>
-                            <FormControl>
-                                <Input placeholder={t('Database Username Placeholder')} {...field} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder={t('Database Username Placeholder')} {...field} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -71,16 +69,18 @@ export default function IdentitiyForm({
                         render={({ field }) => (
                             <FormItem className="flex-1">
                                 <FormLabel>Private Key</FormLabel>
-                                <FormControl>
-                                    <Textarea
-                                        autoComplete="off"
-                                        spellCheck={false}
-                                        className="min-h-36 font-mono text-xs"
-                                        placeholder="-----BEGIN PRIVATE KEY-----"
-                                        {...field}
-                                        value={field.value ?? ''}
-                                    />
-                                </FormControl>
+                                <FormControl
+                                    render={
+                                        <Textarea
+                                            autoComplete="off"
+                                            spellCheck={false}
+                                            className="min-h-36 font-mono text-xs"
+                                            placeholder="-----BEGIN PRIVATE KEY-----"
+                                            {...field}
+                                            value={field.value ?? ''}
+                                        />
+                                    }
+                                />
                                 {isEditMode && savePassword ? <p className="text-xs text-muted-foreground">Leave blank to keep the saved private key.</p> : null}
                                 {!savePassword ? <p className="text-xs text-muted-foreground">The private key will only be used for this test.</p> : null}
                                 <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -103,9 +103,7 @@ export default function IdentitiyForm({
                         render={({ field }) => (
                             <FormItem className="flex-1">
                                 <FormLabel>Private Key Passphrase</FormLabel>
-                                <FormControl>
-                                    <InputPassword type="password" autoComplete="new-password" {...field} value={field.value ?? ''} />
-                                </FormControl>
+                                <FormControl render={<InputPassword type="password" autoComplete="new-password" {...field} value={field.value ?? ''} />} />
                                 <FormMessage />
                             </FormItem>
                         )}
@@ -118,9 +116,7 @@ export default function IdentitiyForm({
                     render={({ field }) => (
                         <FormItem className="flex-1">
                             <FormLabel>{t('Password Optional')}</FormLabel>
-                            <FormControl>
-                                <InputPassword type="password" autoComplete="new-password" {...field} value={field.value ?? ''} />
-                            </FormControl>
+                            <FormControl render={<InputPassword type="password" autoComplete="new-password" {...field} value={field.value ?? ''} />} />
                             {isEditMode && savePassword ? <p className="text-xs text-muted-foreground">{t('Password Keep Saved Hint')}</p> : null}
                             {!savePassword ? <p className="text-xs text-muted-foreground">{t('Password Not Saved Hint')}</p> : null}
                             <label className="flex items-center gap-2 text-sm text-muted-foreground">

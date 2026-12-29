@@ -151,6 +151,7 @@ export function LinearConnectorDialog({
                             <Select
                                 value={credentialId}
                                 onValueChange={id => {
+                                    if (id === null) return;
                                     setChosenCredential(id);
                                     setSelected([]);
                                     setConfirmed(false);

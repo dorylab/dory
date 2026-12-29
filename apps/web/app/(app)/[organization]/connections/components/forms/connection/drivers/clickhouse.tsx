@@ -140,9 +140,7 @@ export function ClickhouseConnectionFields({ form }: { form: UseFormReturn<any> 
                                 <span>Host<span className="text-destructive"> *</span></span>
                                 <FieldHelp text="Use your ClickHouse server hostname or IP address." />
                             </FormLabel>
-                            <FormControl>
-                                <Input placeholder="example.us-east-1.aws.clickhouse.cloud" {...field} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder="example.us-east-1.aws.clickhouse.cloud" {...field} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -167,9 +165,7 @@ export function ClickhouseConnectionFields({ form }: { form: UseFormReturn<any> 
                             <span>Default Database</span>
                             <FieldHelp text="Optional default database used when no database is explicitly selected." />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="default" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder="default" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}

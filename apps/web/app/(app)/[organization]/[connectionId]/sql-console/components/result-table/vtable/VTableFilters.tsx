@@ -384,13 +384,15 @@ export function VTableFilters({
                             <>
                                 <div ref={hiddenFiltersAnchorRef} className="h-0 w-0 shrink-0" />
                                 <Popover open={hiddenFiltersOpen} onOpenChange={setHiddenFiltersOpen}>
-                                    <PopoverTrigger asChild>
-                                        <button
-                                            type="button"
-                                            className="shrink-0 rounded-md border border-border/70 bg-background px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-                                        >
-                                            +{hiddenFilters.length} more
-                                        </button>
+                                    <PopoverTrigger
+                                        render={
+                                            <button
+                                                type="button"
+                                                className="shrink-0 rounded-md border border-border/70 bg-background px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                                            />
+                                        }
+                                    >
+                                        +{hiddenFilters.length} more
                                     </PopoverTrigger>
                                     <PopoverContent align="start" className="w-80 p-2">
                                         <div className="space-y-1">

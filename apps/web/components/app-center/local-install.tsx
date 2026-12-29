@@ -212,25 +212,23 @@ export function LocalInstall({ apps, appId }: { apps: AppSnapshot; appId?: strin
                 </>
             )}
             <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="outline" size="sm" disabled={upload.isPending} data-testid="local-install">
-                        <Upload />
-                        {t(action)}
-                        <ChevronDown className="text-muted-foreground" />
-                    </Button>
+                <DropdownMenuTrigger render={<Button type="button" variant="outline" size="sm" disabled={upload.isPending} data-testid="local-install" />}>
+                    <Upload />
+                    {t(action)}
+                    <ChevronDown className="text-muted-foreground" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => (server ? folder.current?.click() : begin('folder'))}>
+                    <DropdownMenuItem onClick={() => (server ? folder.current?.click() : begin('folder'))}>
                         <FolderOpen />
                         {t('localFolder')}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => (server ? archive.current?.click() : begin('archive'))}>
+                    <DropdownMenuItem onClick={() => (server ? archive.current?.click() : begin('archive'))}>
                         <FileArchive />
                         {t('localArchive')}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                        onSelect={() => {
+                        onClick={() => {
                             reset();
                             setTrustChange(!apps.nativeTrust);
                         }}

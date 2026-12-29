@@ -6,7 +6,7 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Filter, X } from 'lucide-react';
 import { ColumnFilter } from './type';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import { Popover, PopoverTrigger, PopoverContent, PopoverAnchor } from '@/registry/new-york-v4/ui/popover';
+import { Popover, PopoverTrigger, PopoverContent } from '@/registry/new-york-v4/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import { useTranslations } from 'next-intl';
@@ -149,51 +149,52 @@ export const ColumnFilterPopover = forwardRef<
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
-            {externalAnchor && <PopoverAnchor virtualRef={{ current: externalAnchor }} />}
-
             {!externalAnchor && (
-                <PopoverTrigger asChild>
-                    <button
-                        ref={triggerBtnRef}
-                        type="button"
-                        className={cn('mr-1 inline-flex items-center justify-center rounded p-1 hover:bg-white/10', existing && 'bg-white/10')}
-                        onClick={() => {
-                            const mappedKind: 'number' | 'string' = effectiveKind === 'number' ? 'number' : 'string';
+                <PopoverTrigger
+                    render={
+                        <button
+                            ref={triggerBtnRef}
+                            type="button"
+                            className={cn('mr-1 inline-flex items-center justify-center rounded p-1 hover:bg-white/10', existing && 'bg-white/10')}
+                            onClick={() => {
+                                const mappedKind: 'number' | 'string' = effectiveKind === 'number' ? 'number' : 'string';
 
-                            if (existing && existing.col === column) {
-                                const nextDraft = {
-                                    ...draft,
-                                    col: existing.col,
-                                    kind: mappedKind,
-                                    op: existing.op as any,
-                                    value: existing.value ?? '',
-                                    cs: !!existing.caseSensitive,
-                                };
-                                setDraft(nextDraft);
-                                setLocalDraft(nextDraft);
-                            } else {
-                                const nextDraft = {
-                                    ...draft,
-                                    col: column,
-                                    kind: mappedKind,
-                                    op: defaultOpForKind(effectiveKind),
-                                    value: '',
-                                    cs: false,
-                                };
-                                setDraft(nextDraft);
-                                setLocalDraft(nextDraft);
-                            }
+                                if (existing && existing.col === column) {
+                                    const nextDraft = {
+                                        ...draft,
+                                        col: existing.col,
+                                        kind: mappedKind,
+                                        op: existing.op as any,
+                                        value: existing.value ?? '',
+                                        cs: !!existing.caseSensitive,
+                                    };
+                                    setDraft(nextDraft);
+                                    setLocalDraft(nextDraft);
+                                } else {
+                                    const nextDraft = {
+                                        ...draft,
+                                        col: column,
+                                        kind: mappedKind,
+                                        op: defaultOpForKind(effectiveKind),
+                                        value: '',
+                                        cs: false,
+                                    };
+                                    setDraft(nextDraft);
+                                    setLocalDraft(nextDraft);
+                                }
 
-                            setOpen(true);
-                        }}
-                        title={t('VTable.Filter.Title')}
-                    >
-                        <Filter className="h-3.5 w-3.5" />
-                    </button>
+                                setOpen(true);
+                            }}
+                            title={t('VTable.Filter.Title')}
+                        />
+                    }
+                >
+                    <Filter className="h-3.5 w-3.5" />
                 </PopoverTrigger>
             )}
 
             <PopoverContent
+                anchor={externalAnchor ?? undefined}
                 align="start"
                 side="bottom"
                 className="w-80"
@@ -221,7 +222,7 @@ export const ColumnFilterPopover = forwardRef<
 
                     <div className="space-y-1">
                         <Label>{t('VTable.Filter.Operator')}</Label>
-                        <Select value={String(localDraft.op)} onValueChange={(v: any) => setLocalDraft(current => ({ ...current, op: v }))}>
+                        <Select value={String(localDraft.op)} onValueChange={v => v !== null && setLocalDraft(current => ({ ...current, op: v }))}>
                             <SelectTrigger>
                                 <SelectValue />
                             </SelectTrigger>

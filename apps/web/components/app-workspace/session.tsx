@@ -12,7 +12,7 @@ import { useCurrentOrganizationAccess, useOrganizationContentPath } from '@/app/
 import { sidebarNavigation } from '@/lib/apps/workspace';
 import { allowsConnectionPath } from '@/lib/apps/navigation';
 import { useAppError, useApps } from '@/lib/apps/client';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 
 type Props = { connectionId: string; viewId: string; children: (session: AppSession) => ReactNode };
 
@@ -29,9 +29,9 @@ export function AppFailure({ error, retry }: { error: unknown; retry: () => void
                 <Button variant="outline" onClick={retry}>
                     {t('retry')}
                 </Button>
-                <Button asChild>
-                    <Link href={base + '/apps'}>{t('title')}</Link>
-                </Button>
+                <Link href={base + '/apps'} className={buttonVariants()}>
+                    {t('title')}
+                </Link>
             </div>
         </div>
     );

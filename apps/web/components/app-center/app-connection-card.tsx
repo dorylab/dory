@@ -64,10 +64,8 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
                 onClick={() => open(connection, installed)}
             >
                 <Tooltip>
-                    <TooltipTrigger asChild>
-                        <span className="flex size-9 items-center justify-center">
-                            <DatabaseTypeIcon type={driverName} icon={installed?.icon} />
-                        </span>
+                    <TooltipTrigger render={<span className="flex size-9 items-center justify-center" />}>
+                        <DatabaseTypeIcon type={driverName} icon={installed?.icon} />
                     </TooltipTrigger>
                     <TooltipContent>{driverName}</TooltipContent>
                 </Tooltip>
@@ -104,39 +102,43 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
             <div className="-mb-0.5 mt-2 flex min-h-9 items-center justify-between">
                 {canUpdate && (
                     <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                className="size-9 text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
-                                disabled={remove.isPending}
-                                onClick={edit}
-                                aria-label={tc('Edit')}
-                            >
-                                <Edit2 className="h-5 w-5" />
-                            </Button>
+                        <TooltipTrigger
+                            render={
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    className="size-9 text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
+                                    disabled={remove.isPending}
+                                    onClick={edit}
+                                    aria-label={tc('Edit')}
+                                />
+                            }
+                        >
+                            <Edit2 className="h-5 w-5" />
                         </TooltipTrigger>
                         <TooltipContent>{tc('Edit')}</TooltipContent>
                     </Tooltip>
                 )}
                 {(canUpdate || canDelete) && (
                     <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                className="ml-auto size-9 text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
-                                disabled={remove.isPending}
-                                aria-label={tc('More actions')}
-                            >
-                                <EllipsisVertical className="h-5 w-5" />
-                            </Button>
+                        <DropdownMenuTrigger
+                            render={
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    className="ml-auto size-9 text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
+                                    disabled={remove.isPending}
+                                    aria-label={tc('More actions')}
+                                />
+                            }
+                        >
+                            <EllipsisVertical className="h-5 w-5" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             {canUpdate && (
-                                <DropdownMenuItem onSelect={edit}>
+                                <DropdownMenuItem onClick={edit}>
                                     {installed?.manifest.type === 'datasource' && installed.manifest.driver.fields[0].kind !== 'directory' ? (
                                         <>
                                             <Edit2 />
@@ -151,7 +153,7 @@ export function AppConnectionCard({ connection, installed }: { connection: Plugi
                                 </DropdownMenuItem>
                             )}
                             {canDelete && (
-                                <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
+                                <DropdownMenuItem variant="destructive" onClick={() => setConfirm(true)}>
                                     <Trash2 /> {t('remove')}
                                 </DropdownMenuItem>
                             )}

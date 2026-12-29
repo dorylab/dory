@@ -33,7 +33,7 @@ function FieldSelect<Key extends string>({ label, value, items, onChange }: { la
     return (
         <div className="grid min-w-0 content-end gap-1.5 text-xs font-medium text-muted-foreground">
             <span>{label}</span>
-            <Select value={index < 0 ? '' : String(index)} onValueChange={key => onChange(items[Number(key)].key)} disabled={!items.length}>
+            <Select value={index < 0 ? '' : String(index)} onValueChange={key => key !== null && onChange(items[Number(key)].key)} disabled={!items.length}>
                 <SelectTrigger aria-label={label} className="w-full min-w-0 text-sm font-normal text-foreground">
                     <SelectValue placeholder={label} />
                 </SelectTrigger>
@@ -98,10 +98,7 @@ export function ChartEditorDialog({ initial, columns, numericColumns, aggregateM
         >
             <DialogContent
                 aria-describedby={undefined}
-                onOpenAutoFocus={event => {
-                    event.preventDefault();
-                    titleRef.current?.focus();
-                }}
+                initialFocus={titleRef}
                 className="flex h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100%-3rem)] sm:h-[min(48rem,calc(100dvh-3rem))] sm:max-w-[84rem]"
             >
                 <DialogHeader className="flex-row items-center gap-2.5 border-b px-4 py-3 pr-12 sm:px-5 sm:pr-12">
@@ -176,7 +173,7 @@ export function ChartEditorDialog({ initial, columns, numericColumns, aggregateM
                                     />
                                 ))}
                         </fieldset>
-                        <Accordion type="single" collapsible>
+                        <Accordion>
                             <AccordionItem value="more">
                                 <AccordionTrigger>{t('More')}</AccordionTrigger>
                                 <AccordionContent>
@@ -267,7 +264,7 @@ export function ChartEditorDialog({ initial, columns, numericColumns, aggregateM
                                             label={t('Palette')}
                                             value={options.colorPreset ?? ''}
                                             items={[
-                                                ...(aggregateMetrics ? [] : [{ key: '', label: t('AxisTypes.auto') }]),
+                                                { key: '', label: t('AxisTypes.auto') },
                                                 ...CHART_PALETTES.map(key => ({ key, label: t(`Colors.${key}`) })),
                                             ]}
                                             onChange={key => setOptions({ colorPreset: CHART_PALETTES.find(color => color === key) })}

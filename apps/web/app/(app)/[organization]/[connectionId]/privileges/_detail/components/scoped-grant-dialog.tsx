@@ -97,10 +97,7 @@ export function ScopedGrantDialog({
                     <div className="space-y-3">
                         <div className="space-y-2">
                             <p className="text-sm font-medium text-muted-foreground">{t('ScopedGrantDialog.DatabaseLabel')}</p>
-                            <Select
-                                value={database}
-                                onValueChange={handleDatabaseChange}
-                            >
+                            <Select value={database} onValueChange={value => value !== null && handleDatabaseChange(value)}>
                                 <SelectTrigger>
                                     <SelectValue placeholder={t('ScopedGrantDialog.DatabasePlaceholder')} />
                                 </SelectTrigger>
@@ -118,7 +115,7 @@ export function ScopedGrantDialog({
                                 <p className="text-sm font-medium text-muted-foreground">
                                     {scope === 'table' ? t('ScopedGrantDialog.TableLabel') : t('ScopedGrantDialog.ViewLabel')}
                                 </p>
-                                <Select value={objectValue} onValueChange={handleObjectChange} disabled={!database}>
+                                <Select value={objectValue} onValueChange={value => value !== null && handleObjectChange(value)} disabled={!database}>
                                     <SelectTrigger>
                                         <SelectValue placeholder={objectPlaceholder} />
                                     </SelectTrigger>

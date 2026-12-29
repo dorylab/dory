@@ -1,6 +1,6 @@
 "use client";
 
-import { useControllableState } from "@radix-ui/react-use-controllable-state";
+import { useControllableValue } from "@/hooks/use-controllable-value";
 import { Button } from "@/registry/new-york-v4/ui/button";
 import {
   Command,
@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";
-import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { DelayedLoader } from "@/components/ui/delayed-loader";
 
 interface VoiceSelectorContextValue {
   value: string | undefined;
@@ -43,20 +43,24 @@ interface VoiceSelectorContextValue {
 }
 
 const VoiceSelectorContext = createContext<VoiceSelectorContextValue | null>(
-  null
+  null,
 );
 
 export const useVoiceSelector = () => {
   const context = useContext(VoiceSelectorContext);
   if (!context) {
     throw new Error(
-      "VoiceSelector components must be used within VoiceSelector"
+      "VoiceSelector components must be used within VoiceSelector",
     );
   }
   return context;
 };
 
-export type VoiceSelectorProps = ComponentProps<typeof Dialog> & {
+export type VoiceSelectorProps = Omit<
+  ComponentProps<typeof Dialog>,
+  "onOpenChange"
+> & {
+  onOpenChange?: (open: boolean) => void;
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string | undefined) => void;
@@ -72,21 +76,21 @@ export const VoiceSelector = ({
   children,
   ...props
 }: VoiceSelectorProps) => {
-  const [value, setValue] = useControllableState({
-    prop: valueProp,
-    defaultProp: defaultValue,
-    onChange: onValueChange,
-  });
+  const [value, setValue] = useControllableValue(
+    valueProp,
+    defaultValue,
+    onValueChange,
+  );
 
-  const [open, setOpen] = useControllableState({
-    prop: openProp,
-    defaultProp: defaultOpen,
-    onChange: onOpenChange,
-  });
+  const [open, setOpen] = useControllableValue(
+    openProp,
+    defaultOpen,
+    onOpenChange,
+  );
 
   const voiceSelectorContext = useMemo(
     () => ({ value, setValue, open, setOpen }),
-    [value, setValue, open, setOpen]
+    [value, setValue, open, setOpen],
   );
 
   return (

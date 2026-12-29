@@ -110,7 +110,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
     const statusIndicator =
         tooltipLines.length > 0 ? (
             <Tooltip>
-                <TooltipTrigger asChild>{statusIndicatorContent}</TooltipTrigger>
+                <TooltipTrigger render={statusIndicatorContent} />
                 <TooltipContent>
                     <div className="space-y-1">
                         {tooltipLines.map(line => (
@@ -133,7 +133,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
         const tool = (label: string, icon: React.ReactNode, supported: boolean, reason: string, select: () => void) => {
             if (supported)
                 return (
-                    <Item onSelect={select}>
+                    <Item onClick={select}>
                         {icon}
                         {label}
                     </Item>
@@ -141,11 +141,9 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
             // Keep unavailable items focusable so keyboard users can read the reason.
             return (
                 <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Item aria-disabled="true" className="cursor-not-allowed opacity-50" onSelect={event => event.preventDefault()}>
-                            {icon}
-                            {label}
-                        </Item>
+                    <TooltipTrigger render={<Item aria-disabled="true" className="cursor-not-allowed opacity-50" closeOnClick={false} />}>
+                        {icon}
+                        {label}
                     </TooltipTrigger>
                     <TooltipContent side="right">{reason}</TooltipContent>
                 </Tooltip>
@@ -156,7 +154,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
         return (
             <>
                 {permissions?.sql.read && (
-                    <Item disabled={connectLoading} onSelect={() => onConnect(connectionItem, true)}>
+                    <Item disabled={connectLoading} onClick={() => onConnect(connectionItem, true)}>
                         <SquareCode />
                         {t('OpenConsole')}
                     </Item>
@@ -170,24 +168,24 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                         <Separator />
                     </>
                 )}
-                <Item onSelect={() => setKnowledgeDialogOpen(true)}>
+                <Item onClick={() => setKnowledgeDialogOpen(true)}>
                     <BrainCircuit />
                     {knowledgeT('AddToKnowledgeModel')}
                 </Item>
                 {!grouped && (
-                    <Item onSelect={() => onEdit(connectionItem)}>
+                    <Item onClick={() => onEdit(connectionItem)}>
                         <Edit2 />
                         {localFilesMeta?.uploaded ? t('Files.Replace') : t('EditConnection')}
                     </Item>
                 )}
                 {!isLocalFiles && (
-                    <Item onSelect={() => onDuplicateRequest?.(connectionItem)}>
+                    <Item onClick={() => onDuplicateRequest?.(connectionItem)}>
                         <Copy />
                         {t('Duplicate')}
                     </Item>
                 )}
                 <Separator />
-                <Item variant="destructive" onSelect={() => onDeleteRequest?.(connectionItem)}>
+                <Item variant="destructive" onClick={() => onDeleteRequest?.(connectionItem)}>
                     <Trash2 />
                     {t('Delete')}
                 </Item>
@@ -197,22 +195,26 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
 
     return (
         <ContextMenu>
-            <ContextMenuTrigger asChild>
-                <DataSourceCard
-                    data-testid="connection-card"
-                    data-connection-id={id}
-                    className="cursor-pointer"
-                    onClick={() => {
-                        if (!connectLoading) {
-                            onConnect(connectionItem, true);
-                        }
-                    }}
-                >
-                    <div className="mb-1.5 grid grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
-                        <div className="flex h-9 w-9 items-center justify-center">
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    {isLocalFiles && !grouped ? (
+            <ContextMenuTrigger
+                render={
+                    <DataSourceCard
+                        data-testid="connection-card"
+                        data-connection-id={id}
+                        className="cursor-pointer"
+                        onClick={() => {
+                            if (!connectLoading) {
+                                onConnect(connectionItem, true);
+                            }
+                        }}
+                    />
+                }
+            >
+                <div className="mb-1.5 grid grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+                    <div className="flex h-9 w-9 items-center justify-center">
+                        <Tooltip>
+                            <TooltipTrigger
+                                render={
+                                    isLocalFiles && !grouped ? (
                                         <div className="text-muted-foreground flex h-9 w-9 items-center justify-center">
                                             <FileTypeIcon sourceType={localFilesMeta?.sourceType} />
                                         </div>
@@ -220,58 +222,60 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                                         <div className="flex h-9 w-9 items-center justify-center">
                                             <DatabaseTypeIcon type={connection.type} />
                                         </div>
-                                    )}
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                    <p>{connectionTypeLabel}</p>
-                                </TooltipContent>
-                            </Tooltip>
-                        </div>
-                        <div className="flex min-h-6 min-w-0 items-center gap-2">
-                            <OverflowTooltip text={connectionItem?.connection?.name} className="block min-w-0 max-w-full truncate text-base font-medium" />
-                            {isProdEnvironment ? (
-                                <Badge variant="outline" className="shrink-0 border-red-500/30 bg-red-500/10 px-1.5 text-[10px] font-medium text-red-700 dark:text-red-300">
-                                    {t(environmentOption.translationKey)}
-                                </Badge>
-                            ) : null}
-                        </div>
-                        <div className="flex h-9 w-9 items-center justify-center">
-                            {connectLoading ? (
-                                <div className="flex h-9 w-9 items-center justify-center text-xs text-muted-foreground">
-                                    <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
-                                </div>
-                            ) : (
-                                statusIndicator
-                            )}
-                        </div>
+                                    )
+                                }
+                            />
+                            <TooltipContent>
+                                <p>{connectionTypeLabel}</p>
+                            </TooltipContent>
+                        </Tooltip>
                     </div>
-
-                    {isLocalFiles ? (
-                        <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
-                            <FolderOpen className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
-                            <span className="text-muted-foreground text-sm">{localFilesMeta?.uploaded ? t('Files.Imported') : t('Empty.openFiles')}</span>
-                        </div>
-                    ) : (
-                        <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
-                            {identityUsername ? (
-                                <>
-                                    <User className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
-                                    <OverflowTooltip text={identityUsername} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
-                                </>
-                            ) : null}
-                        </div>
-                    )}
-
-                    <div className="grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-1">
-                        <Server className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
-                        <OverflowTooltip text={locationLabel} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
+                    <div className="flex min-h-6 min-w-0 items-center gap-2">
+                        <OverflowTooltip text={connectionItem?.connection?.name} className="block min-w-0 max-w-full truncate text-base font-medium" />
+                        {isProdEnvironment ? (
+                            <Badge variant="outline" className="shrink-0 border-red-500/30 bg-red-500/10 px-1.5 text-[10px] font-medium text-red-700 dark:text-red-300">
+                                {t(environmentOption.translationKey)}
+                            </Badge>
+                        ) : null}
                     </div>
+                    <div className="flex h-9 w-9 items-center justify-center">
+                        {connectLoading ? (
+                            <div className="flex h-9 w-9 items-center justify-center text-xs text-muted-foreground">
+                                <DelayedLoader variant="inline" className="h-3.5 w-3.5" />
+                            </div>
+                        ) : (
+                            statusIndicator
+                        )}
+                    </div>
+                </div>
 
-                    <div className="-mb-0.5 mt-2 grid min-h-9 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
-                        <div className="flex h-9 w-9 items-center justify-center">
-                            {!grouped && (
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
+                {isLocalFiles ? (
+                    <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+                        <FolderOpen className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
+                        <span className="text-muted-foreground text-sm">{localFilesMeta?.uploaded ? t('Files.Imported') : t('Empty.openFiles')}</span>
+                    </div>
+                ) : (
+                    <div className="mb-1 grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+                        {identityUsername ? (
+                            <>
+                                <User className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
+                                <OverflowTooltip text={identityUsername} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
+                            </>
+                        ) : null}
+                    </div>
+                )}
+
+                <div className="grid min-h-6 grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-1">
+                    <Server className="mx-auto h-3.5 w-3.5 text-muted-foreground" />
+                    <OverflowTooltip text={locationLabel} className="block min-w-0 max-w-full truncate text-sm text-muted-foreground" />
+                </div>
+
+                <div className="-mb-0.5 mt-2 grid min-h-9 grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-x-1">
+                    <div className="flex h-9 w-9 items-center justify-center">
+                        {!grouped && (
+                            <Tooltip>
+                                <TooltipTrigger
+                                    render={
                                         <Button
                                             type="button"
                                             variant="ghost"
@@ -282,20 +286,22 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                                                 onEdit(connectionItem);
                                             }}
                                             aria-label={t('Edit')}
-                                        >
-                                            <Edit2 className="h-5 w-5" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>
-                                        <p>{t('Edit')}</p>
-                                    </TooltipContent>
-                                </Tooltip>
-                            )}
-                        </div>
-                        <span aria-hidden="true" />
-                        <div className="flex h-9 w-9 items-center justify-center">
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
+                                        />
+                                    }
+                                >
+                                    <Edit2 className="h-5 w-5" />
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>{t('Edit')}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                        )}
+                    </div>
+                    <span aria-hidden="true" />
+                    <div className="flex h-9 w-9 items-center justify-center">
+                        <DropdownMenu>
+                            <DropdownMenuTrigger
+                                render={
                                     <Button
                                         type="button"
                                         variant="ghost"
@@ -305,18 +311,18 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                                             e.stopPropagation();
                                         }}
                                         aria-label={t('More actions')}
-                                    >
-                                        <EllipsisVertical className="h-5 w-5" />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" side="bottom" onClick={e => e.stopPropagation()}>
-                                    {renderActions(DropdownMenuItem, DropdownMenuSeparator)}
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                            <AddDataSourceToKnowledgeModelDialog open={knowledgeDialogOpen} onOpenChange={setKnowledgeDialogOpen} connectionId={id} />
-                        </div>
+                                    />
+                                }
+                            >
+                                <EllipsisVertical className="h-5 w-5" />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" side="bottom" onClick={e => e.stopPropagation()}>
+                                {renderActions(DropdownMenuItem, DropdownMenuSeparator)}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                        <AddDataSourceToKnowledgeModelDialog open={knowledgeDialogOpen} onOpenChange={setKnowledgeDialogOpen} connectionId={id} />
                     </div>
-                </DataSourceCard>
+                </div>
             </ContextMenuTrigger>
             <ContextMenuContent>{renderActions(ContextMenuItem, ContextMenuSeparator)}</ContextMenuContent>
         </ContextMenu>

@@ -45,7 +45,7 @@ function Picker({ label, value, change, children }: { label: string; value: stri
     return (
         <div className="grid min-w-0 gap-1 text-sm font-medium">
             <span>{label}</span>
-            <Select value={value} onValueChange={change}>
+            <Select value={value} onValueChange={value => value !== null && change(value)}>
                 <SelectTrigger aria-label={label} className="w-full">
                     <SelectValue />
                 </SelectTrigger>

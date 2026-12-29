@@ -1,10 +1,10 @@
 import { routing, type Locale } from '@dory/i18n/routing';
 import { translate } from '@dory/i18n/translate';
 import type { WorkDocumentView, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
-import { CHART_COLOR_PRESETS } from '@dory/shared/types/workspace-chart';
 import { chartRows, formatChartNumber } from '@dory/shared/utils/chat-chart';
 import { Marked, Renderer } from 'marked';
 
+import { chartPalette, chartPrintTokens } from '../charts/palette';
 import { reportMetrics, reportNumber } from './format';
 import { resolvedReport } from './report-core';
 
@@ -15,15 +15,24 @@ export function formatWorkValue(value: unknown) {
     return value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
 }
 
-// Match the report theme when a standalone SVG has no host stylesheet.
-const chartColors = ['oklch(80.9% 0.105 251.813)', 'oklch(62.3% 0.214 259.815)', 'oklch(54.6% 0.245 262.881)', 'oklch(48.8% 0.243 264.376)', 'oklch(42.4% 0.199 265.638)'];
-const chartColor = (index: number) => `var(--chart-${(index % chartColors.length) + 1},${chartColors[index % chartColors.length]})`;
+function seriesLegend(names: string[], color: (index: number) => string, top: number) {
+    return names
+        .map((name, index) => {
+            const x = 65 + (index % 3) * 195;
+            const y = top + Math.floor(index / 3) * 20;
+            const label = name.length > 22 ? `${name.slice(0, 22)}…` : name;
+            return `<g><title>${escapeHtml(name)}</title><rect x="${x}" y="${y}" width="10" height="10" fill="${color(index)}"/><text x="${x + 15}" y="${y + 9}" fill="currentColor" font-size="12">${escapeHtml(label)}</text></g>`;
+        })
+        .join('');
+}
 
 export function workChartSvg(visual: WorkVisual, evidence: WorkEvidence, locale: Locale = routing.defaultLocale): string {
     if (visual.chartSpec) return workspaceChartSvg(visual);
     const chart = visual.chart;
     if (!chart) return '';
     const { type, xKey, yKeys, options } = chart;
+    const palette = chartPalette(options?.colorPreset);
+    const chartColor = (index: number) => palette[index % palette.length];
     if (yKeys && chart.seriesLayout !== 'combined') {
         const panels = yKeys.map(({ key, label }, index) => {
             const svg = workChartSvg({ ...visual, title: label ?? key, chart: { type, xKey, yKey: key, options } }, evidence, locale);
@@ -60,7 +69,7 @@ export function workChartSvg(visual: WorkVisual, evidence: WorkEvidence, locale:
                 const next = angle + (point.value / total) * Math.PI * 2;
                 const start = [180 + 100 * Math.cos(angle), 145 + 100 * Math.sin(angle)];
                 const end = [180 + 100 * Math.cos(next), 145 + 100 * Math.sin(next)];
-                const color = chartColor(index);
+                const color = chartColor(point.index);
                 const title = `${escapeHtml(point.label)}: ${escapeHtml(formatValue(point.value))} (${((point.value / total) * 100).toFixed(1)}%)`;
                 const slice =
                     point.value === total
@@ -122,16 +131,7 @@ export function workChartSvg(visual: WorkVisual, evidence: WorkEvidence, locale:
                 .join('');
         })
         .join('');
-    const legend = multiple
-        ? names
-              .map((name, index) => {
-                  const left = 65 + (index % 3) * 195;
-                  const top = 292 + Math.floor(index / 3) * 20;
-                  const label = name.length > 22 ? `${name.slice(0, 22)}…` : name;
-                  return `<g><title>${escapeHtml(name)}</title><rect x="${left}" y="${top}" width="10" height="10" fill="${chartColor(index)}"/><text x="${left + 15}" y="${top + 9}" fill="currentColor" font-size="11">${escapeHtml(label)}</text></g>`;
-              })
-              .join('')
-        : '';
+    const legend = multiple ? seriesLegend(names, chartColor, 292) : '';
     const height = multiple ? 290 + Math.ceil(series.length / 3) * 20 : 290;
     const axisLabels = `${options?.xAxisLabel ? `<text x="${(left + 625) / 2}" y="280" text-anchor="middle" fill="currentColor" font-size="12">${escapeHtml(options.xAxisLabel)}</text>` : ''}${options?.yAxisLabel ? `<text transform="translate(14 130) rotate(-90)" text-anchor="middle" fill="currentColor" font-size="12">${escapeHtml(options.yAxisLabel)}</text>` : ''}`;
     const categories = multiple ? rows.map((row, index) => ({ label: formatWorkValue(row[xKey]), index })) : points;
@@ -210,7 +210,7 @@ export function renderWorkMarkdown(content: WorkDocumentView['content'], include
     });
     return parser.parse(content.markdown, { async: false });
 }
-export const workPrintStyles = `:root{--chart-1:oklch(80.9% .105 251.813);--chart-2:oklch(62.3% .214 259.815);--chart-3:oklch(54.6% .245 262.881);--chart-4:oklch(48.8% .243 264.376);--chart-5:oklch(42.4% .199 265.638)}body{font:16px/1.6 system-ui,sans-serif;color:#171717;background:white;max-width:960px;margin:40px auto;padding:24px}h1{line-height:1.2}h2{font-size:22px;margin-top:32px}.source,header p{font-size:12px;color:#666}.metric{font-size:36px;display:block}.report-metrics{display:flex;flex-wrap:wrap;gap:24px}figure{margin:32px 0}figcaption{font-weight:600}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px solid #ddd;padding:8px;text-align:left;overflow-wrap:anywhere}svg{max-height:400px;width:100%;color:#333}svg[data-multiple-series]{max-height:none}blockquote{border-left:3px solid #888;margin-left:0;padding-left:16px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:inherit}@media print{body{margin:0;padding:0}svg,tr{break-inside:avoid}h1,h2,h3,h4,figcaption{break-after:avoid}figure[data-visual-type="chart"],figure[data-visual-type="metric"],li{break-inside:avoid}thead{display:table-header-group}@page{margin:18mm}}`;
+export const workPrintStyles = `:root{${chartPrintTokens}}body{font:16px/1.6 system-ui,sans-serif;color:#171717;background:white;max-width:960px;margin:40px auto;padding:24px}h1{line-height:1.2}h2{font-size:22px;margin-top:32px}.source,header p{font-size:12px;color:#666}.metric{font-size:36px;display:block}.report-metrics{display:flex;flex-wrap:wrap;gap:24px}figure{margin:32px 0}figcaption{font-weight:600}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border-bottom:1px solid #ddd;padding:8px;text-align:left;overflow-wrap:anywhere}svg{max-height:400px;width:100%;color:#333}svg[data-multiple-series]{max-height:none}blockquote{border-left:3px solid #888;margin-left:0;padding-left:16px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:inherit}@media print{body{margin:0;padding:0}svg,tr{break-inside:avoid}h1,h2,h3,h4,figcaption{break-after:avoid}figure[data-visual-type="chart"],figure[data-visual-type="metric"],li{break-inside:avoid}thead{display:table-header-group}@page{margin:18mm}}`;
 export function renderWorkHtml(document: WorkDocumentView, locale: Locale = routing.defaultLocale): string {
     const sources = document.content.evidence
         .map(
@@ -234,8 +234,8 @@ function workspaceChartSvg(visual: WorkVisual): string {
     const spec = visual.chartSpec!;
     const projection = visual.chartData;
     if (!projection) throw new Error('The saved chart projection is unavailable. Reapply the chart before exporting.');
-    const palette = (CHART_COLOR_PRESETS.find(preset => preset.value === spec.chartColorPreset) ?? CHART_COLOR_PRESETS[0]).colors.light;
-    const color = (index: number) => palette[index % palette.length];
+    const palette = chartPalette(spec.chartColorPreset ?? spec.options?.colorPreset);
+    const color = (index: number) => palette[spec.chartType === 'heatmap' ? 0 : index % palette.length];
     const series = projection.series.map(item => ({ ...item, label: spec.metricLabel && spec.groupKey === '__none__' ? spec.metricLabel : item.label }));
     const sortable = ['bar', 'line', 'area', 'pie'].includes(spec.chartType);
     const data =
@@ -252,7 +252,7 @@ function workspaceChartSvg(visual: WorkVisual): string {
     let shapes = '';
     if (spec.chartType === 'pie') {
         const points = data
-            .map(row => ({ label: String(row.xLabel ?? ''), value: series.reduce((sum, item) => sum + (Number(row[item.key]) || 0), 0) }))
+            .map((row, colorIndex) => ({ colorIndex, label: String(row.xLabel ?? ''), value: series.reduce((sum, item) => sum + (Number(row[item.key]) || 0), 0) }))
             .filter(item => item.value > 0);
         const total = points.reduce((sum, point) => sum + point.value, 0);
         let angle = -Math.PI / 2;
@@ -265,9 +265,9 @@ function workspaceChartSvg(visual: WorkVisual): string {
                 const hint = `<title>${escapeHtml(point.label)}: ${valueLabel(point.value)}</title>`;
                 return (
                     (point.value === total
-                        ? `<circle cx="200" cy="150" r="100" fill="${color(index)}">${hint}</circle>`
-                        : `<path d="M200,150 L${start.join(',')} A100,100 0 ${point.value / total > 0.5 ? 1 : 0},1 ${end.join(',')} Z" fill="${color(index)}">${hint}</path>`) +
-                    `<text x="330" y="${35 + index * 18}" fill="${color(index)}" font-size="11">${escapeHtml(point.label)}: ${valueLabel(point.value)}</text>`
+                        ? `<circle cx="200" cy="150" r="100" fill="${color(point.colorIndex)}">${hint}</circle>`
+                        : `<path d="M200,150 L${start.join(',')} A100,100 0 ${point.value / total > 0.5 ? 1 : 0},1 ${end.join(',')} Z" fill="${color(point.colorIndex)}">${hint}</path>`) +
+                    `<rect x="315" y="${26 + index * 18}" width="10" height="10" fill="${color(point.colorIndex)}"/><text x="330" y="${35 + index * 18}" fill="currentColor" font-size="11">${escapeHtml(point.label)}: ${valueLabel(point.value)}</text>`
                 );
             })
             .join('');
@@ -331,6 +331,7 @@ function workspaceChartSvg(visual: WorkVisual): string {
                           : '',
                   )
                   .join('');
-    const legend = series.map((item, index) => `<text x="${65 + index * 140}" y="310" font-size="11" fill="${color(index)}">${escapeHtml(item.label)}</text>`).join('');
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 ${Math.max(330, spec.chartType === 'pie' ? 60 + data.length * 18 : 330)}" role="img" aria-label="${escapeHtml(visual.title)}" data-chart-type="${spec.chartType}">${shapes}${labels}${legend}</svg>`;
+    const legend = spec.chartType === 'pie' ? '' : seriesLegend(series.map(item => item.label), color, 300);
+    const height = spec.chartType === 'pie' ? Math.max(330, 60 + data.length * 18) : 310 + Math.ceil(series.length / 3) * 20;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 ${height}" role="img" aria-label="${escapeHtml(visual.title)}" data-chart-type="${spec.chartType}">${shapes}${labels}${legend}</svg>`;
 }

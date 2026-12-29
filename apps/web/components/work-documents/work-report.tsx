@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/registry/new-york-v4/ui/alert-dialog';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
@@ -587,16 +587,15 @@ export function WorkReport({
                         <div role="alert" className="mb-4 rounded border border-destructive p-3 text-sm">
                             {editingConflict ? t('VersionHistory.Conflict') : t('Conflict')}{' '}
                             {editingConflict && (
-                                <Button asChild variant="outline">
-                                    <a
-                                        data-report-evidence-navigation
-                                        href={`/${encodeURIComponent(organization)}/reports/${encodeURIComponent(documentId)}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                    >
-                                        {t('VersionHistory.OpenCurrent')}
-                                    </a>
-                                </Button>
+                                <a
+                                    data-report-evidence-navigation
+                                    href={`/${encodeURIComponent(organization)}/reports/${encodeURIComponent(documentId)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={buttonVariants({ variant: 'outline' })}
+                                >
+                                    {t('VersionHistory.OpenCurrent')}
+                                </a>
                             )}
                             <Button
                                 variant="outline"

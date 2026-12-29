@@ -615,14 +615,13 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
     };
 
     return (
-        <Dialog open={open} onOpenChange={handleOpenChange}>
+        <Dialog disablePointerDismissal open={open} onOpenChange={handleOpenChange}>
             <DialogContent
                 className={cn(
-                    'flex max-h-[95vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 data-[state=open]:animate-none! sm:max-w-4xl',
+                    'flex max-h-[95vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 data-open:animate-none! sm:max-w-4xl',
                     !editing && 'h-[min(86vh,42.5rem)]',
                 )}
                 data-testid="connection-dialog"
-                onPointerDownOutside={event => event.preventDefault()}
             >
                 <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12">
                     <div className="flex items-center gap-2">
@@ -710,9 +709,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                                         render={({ field }) => (
                                                             <FormItem className="flex items-center gap-2">
                                                                 <FormLabel className="text-xs text-muted-foreground">{t('Enable')}</FormLabel>
-                                                                <FormControl>
-                                                                    <Switch checked={field.value} onCheckedChange={field.onChange} />
-                                                                </FormControl>
+                                                                <FormControl render={<Switch checked={field.value} onCheckedChange={field.onChange} />} />
                                                             </FormItem>
                                                         )}
                                                     />

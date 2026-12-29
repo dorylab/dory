@@ -19,6 +19,7 @@ import {
     getResultAutoChartColumnType,
     type ResultAutoChartFilterSpec,
 } from '@dory/analysis/core/result-chart-profile';
+import { chartPalette } from '@/lib/charts/palette';
 import type { ResultSetStatsV1 } from '@/lib/client/type';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { type ChartConfig } from '@/registry/new-york-v4/ui/chart';
@@ -28,7 +29,7 @@ import { type ColumnFilter } from '../../vtable/type';
 import { localizeChartMetric, chartEmptyMessage } from '@/components/charts/result-chart-labels';
 import { ChartQuickControls } from './chart-quick-controls';
 import { ChartView } from './chart-view';
-import { type AggregatedChartData, ALL_SERIES_KEY, CHART_COLOR_PRESETS, type ChartRow, type ChartState, NONE_VALUE } from '@/components/charts/chart-shared';
+import { type AggregatedChartData, ALL_SERIES_KEY, type ChartRow, type ChartState, NONE_VALUE } from '@/components/charts/chart-shared';
 
 type ChartsProps = {
     rows: ChartRow[];
@@ -73,7 +74,7 @@ function fromPresentation(draft: ChartPresentation): ChartState {
         title: draft.title,
         description: draft.description,
         metricLabel: draft.yKeys?.[0]?.label,
-        chartColorPreset: colorPreset ?? 'blue',
+        chartColorPreset: colorPreset,
         options: Object.keys(options).length ? options : undefined,
     };
 }
@@ -129,7 +130,7 @@ function WorkspaceChartView(props: ChartsProps) {
     const effectiveYKey = selectedMetric?.key ?? suggestedState.yKey;
     const group = selected?.groupKey ?? suggestedState.groupKey;
     const effectiveGroupKey = columnNames.includes(group) ? group : NONE_VALUE;
-    const chartColorPreset = selected?.chartColorPreset ?? 'blue';
+    const chartColorPreset = selected?.chartColorPreset ?? selected?.options?.colorPreset;
     const chartState = useMemo<ChartState>(
         () => ({
             chartType,
@@ -158,7 +159,7 @@ function WorkspaceChartView(props: ChartsProps) {
         !chartState.metricLabel &&
         !chartState.title &&
         !chartState.description &&
-        chartColorPreset === 'blue';
+        !chartColorPreset;
     const mapping = useMemo(
         () => ({ chartType, xKey: effectiveXKey, yKey: effectiveYKey, groupKey: effectiveGroupKey }),
         [chartType, effectiveXKey, effectiveYKey, effectiveGroupKey],
@@ -202,11 +203,7 @@ function WorkspaceChartView(props: ChartsProps) {
         }
         return plot;
     }, [remoteSource, remote.data, effectiveXKey, selectedMetric, chartType, rows, t, autoChartProfile, mapping, chartState.options, numericX]);
-    const activeColorPreset = useMemo(() => CHART_COLOR_PRESETS.find(preset => preset.value === chartColorPreset) ?? CHART_COLOR_PRESETS[0], [chartColorPreset]);
-    const chartColors = useMemo(() => {
-        const isDark = resolvedTheme === 'dark';
-        return isDark ? activeColorPreset.colors.dark : activeColorPreset.colors.light;
-    }, [activeColorPreset, resolvedTheme]);
+    const chartColors = chartPalette(chartColorPreset, resolvedTheme);
 
     const effectiveYLabel =
         chartType === 'histogram' ? t('Count') : chartType === 'scatter' && numericX && selectedMetric?.column ? selectedMetric.column : (selectedMetric?.label ?? effectiveYKey);

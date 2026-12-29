@@ -361,7 +361,7 @@ export default function PrivilegesPage() {
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={deleteUserMutation.isPending}>{t('Actions.Cancel')}</AlertDialogCancel>
                         <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            variant="destructive"
                             onClick={() => pendingDeleteUser && deleteUserMutation.mutate(pendingDeleteUser.name)}
                             disabled={deleteUserMutation.isPending}
                         >
@@ -385,7 +385,7 @@ export default function PrivilegesPage() {
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={deleteRoleMutation.isPending}>{t('Actions.Cancel')}</AlertDialogCancel>
                         <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            variant="destructive"
                             onClick={() => pendingDeleteRole && deleteRoleMutation.mutate(pendingDeleteRole.name)}
                             disabled={deleteRoleMutation.isPending}
                         >

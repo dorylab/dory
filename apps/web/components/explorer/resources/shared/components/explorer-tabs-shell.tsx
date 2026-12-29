@@ -50,7 +50,7 @@ export function ExplorerTabsShell<Value extends string>({ initialTab, tabs, rese
 
                 <div className="mt-0 flex-1 min-h-0">
                     {tabs.map(tab => (
-                        <TabsContent key={tab.value} value={tab.value} className="h-full mt-0 data-[state=inactive]:hidden" forceMount={tab.lazy ? undefined : true}>
+                        <TabsContent key={tab.value} value={tab.value} className="h-full mt-0 data-hidden:hidden" keepMounted={!tab.lazy}>
                             {tab.lazy && currentTab !== tab.value ? null : tab.content}
                         </TabsContent>
                     ))}

@@ -14,13 +14,11 @@ export default function QuerySqlCell({ row }: { row: QueryInsightsRow }) {
     const t = useTranslations('Monitoring');
     const locale = useLocale();
     return (
-        <Drawer direction={isMobile ? 'bottom' : 'right'}>
-            <DrawerTrigger asChild>
-                <Button variant="link" className="w-full justify-start px-0 text-left font-mono text-[11px] leading-relaxed">
-                    <span className="line-clamp-2 break-all">{row.queryId}</span>
-                </Button>
+        <Drawer swipeDirection={isMobile ? 'down' : 'right'} showSwipeHandle={isMobile}>
+            <DrawerTrigger render={<Button variant="link" className="w-full justify-start px-0 text-left font-mono text-[11px] leading-relaxed" />}>
+                <span className="line-clamp-2 break-all">{row.queryId}</span>
             </DrawerTrigger>
-            <DrawerContent className="max-h-[100vh] overflow-y-auto">
+            <DrawerContent className="max-h-[100vh] [&>[data-slot=drawer-content]]:overflow-y-auto">
                 <DrawerHeader className="space-y-1">
                     <DrawerTitle className="text-base font-semibold">{t('SqlDetails.Title')}</DrawerTitle>
                     <DrawerDescription>
@@ -54,11 +52,7 @@ export default function QuerySqlCell({ row }: { row: QueryInsightsRow }) {
                     </div>
                 </div>
                 <DrawerFooter className="px-4 pb-4 pt-2">
-                    <DrawerClose asChild>
-                        <Button variant="outline" size="sm">
-                            {t('Actions.Close')}
-                        </Button>
-                    </DrawerClose>
+                    <DrawerClose render={<Button variant="outline" size="sm" />}>{t('Actions.Close')}</DrawerClose>
                 </DrawerFooter>
             </DrawerContent>
         </Drawer>

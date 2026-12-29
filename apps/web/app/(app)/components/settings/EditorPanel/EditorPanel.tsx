@@ -50,7 +50,7 @@ export function EditorPanel() {
 
             <div className="space-y-6">
                 <SettingsRow label={t('Editor.ThemeLabel')} description={t('Editor.ThemeDescription')}>
-                    <Select value={settings.theme} onValueChange={value => updateSettings({ theme: value as typeof settings.theme })}>
+                    <Select value={settings.theme} onValueChange={value => value !== null && updateSettings({ theme: value as typeof settings.theme })}>
                         <SelectTrigger className="h-8 w-55 justify-between">
                             <SelectValue placeholder={t('Editor.ThemeOptions.auto')} />
                         </SelectTrigger>
@@ -65,7 +65,10 @@ export function EditorPanel() {
                 </SettingsRow>
 
                 <SettingsRow label={t('Editor.FontFamilyLabel')} description={t('Editor.FontFamilyDescription')}>
-                    <Select value={settings.fontFamilyPreset} onValueChange={value => updateSettings({ fontFamilyPreset: value as typeof settings.fontFamilyPreset })}>
+                    <Select
+                        value={settings.fontFamilyPreset}
+                        onValueChange={value => value !== null && updateSettings({ fontFamilyPreset: value as typeof settings.fontFamilyPreset })}
+                    >
                         <SelectTrigger className="h-8 w-55 justify-between">
                             <SelectValue placeholder={t('Editor.FontFamilyOptions.monaco')} />
                         </SelectTrigger>
@@ -140,7 +143,7 @@ export function EditorPanel() {
                 <SettingsRow label={t('Editor.QueryLimitLabel')} description={t('Editor.QueryLimitDescription')}>
                     <Select
                         value={settings.queryLimit === null ? SQL_EDITOR_QUERY_LIMIT_NO_LIMIT_VALUE : String(settings.queryLimit)}
-                        onValueChange={value => updateSettings({ queryLimit: value === SQL_EDITOR_QUERY_LIMIT_NO_LIMIT_VALUE ? null : Number(value) })}
+                        onValueChange={value => value !== null && updateSettings({ queryLimit: value === SQL_EDITOR_QUERY_LIMIT_NO_LIMIT_VALUE ? null : Number(value) })}
                     >
                         <SelectTrigger className="h-8 w-35 justify-between">
                             <SelectValue />

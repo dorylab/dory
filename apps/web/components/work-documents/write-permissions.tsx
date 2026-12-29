@@ -107,11 +107,11 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
     const hint = query.isError ? t('error') : restriction ? t(restriction) : t(mode + 'Hint');
     const selector = (
         <span title={hint} className="inline-flex min-w-0 items-center">
-            <Select value={mode} disabled={busy || !state?.writable || mutation.isPending} onValueChange={v => choose(v as WorkWriteMode)}>
+            <Select value={mode} disabled={busy || !state?.writable || mutation.isPending} onValueChange={v => v !== null && choose(v as WorkWriteMode)}>
                 <SelectTrigger
                     size="sm"
                     aria-label={[t('mode'), t(mode), hint].join(' · ')}
-                    className="h-7 min-w-0 rounded-full border-0 bg-transparent px-1.5 py-0 text-[13px] leading-5 font-normal shadow-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-0 data-[state=open]:bg-muted dark:bg-transparent dark:hover:bg-muted [&>svg]:hidden"
+                    className="h-7 min-w-0 rounded-full border-0 bg-transparent px-1.5 py-0 text-[13px] leading-5 font-normal shadow-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-0 data-popup-open:bg-muted dark:bg-transparent dark:hover:bg-muted [&>svg]:hidden"
                 >
                     <span className={mode === 'full' ? 'truncate text-orange-700 dark:text-orange-400' : 'truncate'}>{t(mode)}</span>
                 </SelectTrigger>
@@ -125,7 +125,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
                                 <SelectItem
                                     key={value}
                                     value={value}
-                                    textValue={t(value)}
+                                    label={t(value)}
                                     disabled={blocked}
                                     className="rounded-xl py-2.5 pr-9 pl-2.5 [&_[data-slot=select-item-indicator]]:right-3"
                                 >
@@ -144,10 +144,10 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
             </Select>
             {restriction && restriction !== 'expanded' && (
                 <Popover>
-                    <PopoverTrigger asChild>
-                        <Button type="button" variant="ghost" size="icon" className="size-7 rounded-full text-muted-foreground" aria-label={t('why') + ' · ' + hint}>
-                            <CircleHelp className="size-3.5" />
-                        </Button>
+                    <PopoverTrigger
+                        render={<Button type="button" variant="ghost" size="icon" className="size-7 rounded-full text-muted-foreground" aria-label={t('why') + ' · ' + hint} />}
+                    >
+                        <CircleHelp className="size-3.5" />
                     </PopoverTrigger>
                     <PopoverContent align="start" side="top" className="max-w-[85vw] space-y-2 text-sm">
                         <p>{hint}</p>

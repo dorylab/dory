@@ -118,9 +118,7 @@ export function MysqlConnectionFields({ form }: { form: UseFormReturn<FieldValue
                                 </span>
                                 <FieldHelp text={t('Hostname or IP address')} />
                             </FormLabel>
-                            <FormControl>
-                                <Input placeholder="db.example.com" {...field} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder="db.example.com" {...field} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -138,9 +136,7 @@ export function MysqlConnectionFields({ form }: { form: UseFormReturn<FieldValue
                             <span>{t('Default database')}</span>
                             <FieldHelp text={t('Default database help')} />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="app_db" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder="app_db" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}

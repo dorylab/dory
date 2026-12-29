@@ -128,7 +128,7 @@ export function DataPreviewPaginationBar({
 
                 <div className="flex shrink-0 items-center gap-1.5">
                     <span className="whitespace-nowrap">{t('Pagination.RowsPerPage')}</span>
-                    <Select value={String(pageSize)} onValueChange={value => onPageSizeChange(Number(value))}>
+                    <Select value={String(pageSize)} onValueChange={value => value !== null && onPageSizeChange(Number(value))}>
                         <SelectTrigger size="control" className="h-6 min-h-6 min-w-22 shrink-0">
                             <SelectValue />
                         </SelectTrigger>

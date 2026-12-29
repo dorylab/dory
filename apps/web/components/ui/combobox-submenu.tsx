@@ -244,20 +244,22 @@ export function ComboboxSubmenu({
         <div className="flex shrink-0 items-center gap-1">
             {label ? <span className="mr-1 text-[11px] font-medium text-muted-foreground/80">{label}</span> : null}
             <Popover open={open} onOpenChange={setOpen}>
-                <PopoverTrigger asChild>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="control"
-                        role="combobox"
-                        aria-label={label}
-                        aria-expanded={open}
-                        disabled={disabled}
-                        className={cn('min-w-[104px] justify-between border bg-background/50 text-muted-foreground shadow-none hover:bg-background/70', triggerClassName)}
-                    >
-                        <span className="truncate">{resolvedSelectedLabel}</span>
-                        <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-80" />
-                    </Button>
+                <PopoverTrigger
+                    render={
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="control"
+                            role="combobox"
+                            aria-label={label}
+                            aria-expanded={open}
+                            disabled={disabled}
+                            className={cn('min-w-[104px] justify-between border bg-background/50 text-muted-foreground shadow-none hover:bg-background/70', triggerClassName)}
+                        />
+                    }
+                >
+                    <span className="truncate">{resolvedSelectedLabel}</span>
+                    <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-80" />
                 </PopoverTrigger>
                 <PopoverContent align="start" className={cn('w-[360px] p-0', popoverClassName)}>
                     <div className="grid h-64 grid-cols-2 overflow-hidden">

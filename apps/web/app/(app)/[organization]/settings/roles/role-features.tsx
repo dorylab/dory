@@ -72,6 +72,7 @@ export function RoleFeatures({ grants, permissions, onChange, readOnly, builtin,
                         value={fineTune === feature.label ? 'Custom' : value}
                         disabled={busy}
                         onValueChange={key => {
+                            if (key === null) return;
                             setFineTune(key === 'Custom' ? feature.label : null);
                             if (key !== 'Custom') onChange(setFeatureGrants(grants, caps, feature.levels.find(v => v.label === key)?.grants ?? []));
                         }}

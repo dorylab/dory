@@ -12,7 +12,7 @@ import { cn } from '@dory/web-utils';
 import { migrationDialect } from '@/lib/migration/dialect';
 import { executeActionClient } from '@/lib/actions/client';
 import { serializeDataCompareEntry } from '@/lib/data-compare/entry-query';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Label } from '@/registry/new-york-v4/ui/label';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
@@ -159,6 +159,7 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                             <Select
                                 value={sourceConnectionId}
                                 onValueChange={value => {
+                                    if (value === null) return;
                                     setSelectedSource(value);
                                     setSourceDatabase('');
                                     setSelectedDatabases([]);
@@ -179,8 +180,19 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                         </div>
                         <div className="space-y-2">
                             <Label>{t('TargetConnection')}</Label>
-                            <Select disabled={!targetOptions.length} value={targetConnectionId} onValueChange={value => { setSelectedTarget(value); setTargetDatabase(''); setResult(null); }}>
-                                <SelectTrigger data-testid="migration-target" className="w-full"><SelectValue placeholder={t('SelectConnection')} /></SelectTrigger>
+                            <Select
+                                disabled={!targetOptions.length}
+                                value={targetConnectionId}
+                                onValueChange={value => {
+                                    if (value === null) return;
+                                    setSelectedTarget(value);
+                                    setTargetDatabase('');
+                                    setResult(null);
+                                }}
+                            >
+                                <SelectTrigger data-testid="migration-target" className="w-full">
+                                    <SelectValue placeholder={t('SelectConnection')} />
+                                </SelectTrigger>
                                 <SelectContent>
                                     {targetOptions.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
                                 </SelectContent>
@@ -191,8 +203,17 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                     <section className="space-y-4 rounded-xl border bg-card p-5">
                         <div className="space-y-2">
                             <Label>{t('Scope')}</Label>
-                            <Select value={scope} onValueChange={value => { setScope(value as MigrationScope); setResult(null); }}>
-                                <SelectTrigger className="w-full md:w-80"><SelectValue /></SelectTrigger>
+                            <Select
+                                value={scope}
+                                onValueChange={value => {
+                                    if (value === null) return;
+                                    setScope(value as MigrationScope);
+                                    setResult(null);
+                                }}
+                            >
+                                <SelectTrigger className="w-full md:w-80">
+                                    <SelectValue />
+                                </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="instance">{t('ScopeInstance')}</SelectItem>
                                     <SelectItem value="database">{t('ScopeDatabase')}</SelectItem>
@@ -221,8 +242,19 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div className="space-y-2">
                                     <Label>{t('SourceDatabase')}</Label>
-                                    <Select value={sourceDatabase} onValueChange={value => { setSourceDatabase(value); setSelectedTables([]); setResult(null); }} disabled={!sourceReady}>
-                                        <SelectTrigger className="w-full"><SelectValue placeholder={sourceReady ? t('SelectConnection') : t('SelectDatabaseFirst')} /></SelectTrigger>
+                                    <Select
+                                        value={sourceDatabase}
+                                        onValueChange={value => {
+                                            if (value === null) return;
+                                            setSourceDatabase(value);
+                                            setSelectedTables([]);
+                                            setResult(null);
+                                        }}
+                                        disabled={!sourceReady}
+                                    >
+                                        <SelectTrigger className="w-full">
+                                            <SelectValue placeholder={sourceReady ? t('SelectConnection') : t('SelectDatabaseFirst')} />
+                                        </SelectTrigger>
                                         <SelectContent>
                                             {sourceDatabases.databases.map(db => <SelectItem key={db.value} value={db.value}>{db.label}</SelectItem>)}
                                         </SelectContent>
@@ -230,8 +262,18 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                                 </div>
                                 <div className="space-y-2">
                                     <Label>{t('TargetDatabase')}</Label>
-                                    <Select value={targetDatabase} onValueChange={value => { setTargetDatabase(value); setResult(null); }} disabled={!targetReady}>
-                                        <SelectTrigger className="w-full"><SelectValue placeholder={targetReady ? t('SelectConnection') : t('SelectConnection')} /></SelectTrigger>
+                                    <Select
+                                        value={targetDatabase}
+                                        onValueChange={value => {
+                                            if (value === null) return;
+                                            setTargetDatabase(value);
+                                            setResult(null);
+                                        }}
+                                        disabled={!targetReady}
+                                    >
+                                        <SelectTrigger className="w-full">
+                                            <SelectValue placeholder={targetReady ? t('SelectConnection') : t('SelectConnection')} />
+                                        </SelectTrigger>
                                         <SelectContent>
                                             {targetDatabases.databases.map(db => <SelectItem key={db.value} value={db.value}>{db.label}</SelectItem>)}
                                         </SelectContent>
@@ -346,21 +388,20 @@ function MigrationForm({ sourceId }: { sourceId: string | null }) {
                                                     <TableCell className={cn('max-w-[240px] truncate text-xs text-muted-foreground')}>{row.error ?? ''}</TableCell>
                                                     <TableCell>
                                                         {row.status === 'success' && (
-                                                            <Button asChild variant="outline" size="sm">
-                                                                <Link
-                                                                    prefetch={false}
-                                                                    href={serializeDataCompareEntry(`/${organization}/data-compare`, {
-                                                                        sourceConnection: result.sourceConnectionId,
-                                                                        sourceDatabase: row.sourceDatabase,
-                                                                        sourceTable: row.table,
-                                                                        targetConnection: result.targetConnectionId,
-                                                                        targetDatabase: row.targetDatabase,
-                                                                        targetTable: row.table,
-                                                                    })}
-                                                                >
-                                                                    {compareText('verify')}
-                                                                </Link>
-                                                            </Button>
+                                                            <Link
+                                                                prefetch={false}
+                                                                href={serializeDataCompareEntry(`/${organization}/data-compare`, {
+                                                                    sourceConnection: result.sourceConnectionId,
+                                                                    sourceDatabase: row.sourceDatabase,
+                                                                    sourceTable: row.table,
+                                                                    targetConnection: result.targetConnectionId,
+                                                                    targetDatabase: row.targetDatabase,
+                                                                    targetTable: row.table,
+                                                                })}
+                                                                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                                            >
+                                                                {compareText('verify')}
+                                                            </Link>
                                                         )}
                                                     </TableCell>
                                                 </TableRow>

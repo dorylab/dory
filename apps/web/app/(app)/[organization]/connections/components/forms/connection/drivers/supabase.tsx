@@ -235,13 +235,15 @@ export function SupabaseConnectionFields({ form }: { form: UseFormReturn<FieldVa
                             </span>
                             <FieldHelp text="Paste a Supabase PostgreSQL direct or session pooler connection string. Transaction pooler URLs can be tested, but direct or session pooler connections are recommended for Dory's interactive SQL workspace." />
                         </FormLabel>
-                        <FormControl>
-                            <Input
-                                placeholder="postgresql://postgres.xxx:password@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require"
-                                {...field}
-                                value={field.value ?? ''}
-                            />
-                        </FormControl>
+                        <FormControl
+                            render={
+                                <Input
+                                    placeholder="postgresql://postgres.xxx:password@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require"
+                                    {...field}
+                                    value={field.value ?? ''}
+                                />
+                            }
+                        />
                         <FormMessage />
                     </FormItem>
                 )}

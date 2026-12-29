@@ -129,27 +129,25 @@ function CanvasBlock({
                 {change && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">{t(change.type)}</span>}
                 <div className="flex-1" />
                 <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="size-7" aria-label={t('BlockActions')} disabled={busy}>
-                            <MoreHorizontal className="size-4" />
-                        </Button>
+                    <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7" aria-label={t('BlockActions')} disabled={busy} />}>
+                        <MoreHorizontal className="size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                         <DropdownMenuItem
                             disabled={index === 0}
-                            onSelect={() => onOperation({ type: 'move', blockId: block.id, anchorId: blocks[index - 1].id, position: 'before' })}
+                            onClick={() => onOperation({ type: 'move', blockId: block.id, anchorId: blocks[index - 1].id, position: 'before' })}
                         >
                             {t('MoveUp')}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                             disabled={index === blocks.length - 1}
-                            onSelect={() => onOperation({ type: 'move', blockId: block.id, anchorId: blocks[index + 1].id, position: 'after' })}
+                            onClick={() => onOperation({ type: 'move', blockId: block.id, anchorId: blocks[index + 1].id, position: 'after' })}
                         >
                             {t('MoveDown')}
                         </DropdownMenuItem>
                         {visual && (
                             <DropdownMenuItem
-                                onSelect={() => {
+                                onClick={() => {
                                     setTitle(visual.title);
                                     setRenaming(true);
                                 }}
@@ -157,8 +155,8 @@ function CanvasBlock({
                                 {t('RenameTitle')}
                             </DropdownMenuItem>
                         )}
-                        {visual && <DropdownMenuItem onSelect={() => onDetails(block.id)}>{t('SourceDetails')}</DropdownMenuItem>}
-                        <DropdownMenuItem onSelect={() => onOperation({ type: 'remove', blockId: block.id })}>{t('Remove')}</DropdownMenuItem>
+                        {visual && <DropdownMenuItem onClick={() => onDetails(block.id)}>{t('SourceDetails')}</DropdownMenuItem>}
+                        <DropdownMenuItem onClick={() => onOperation({ type: 'remove', blockId: block.id })}>{t('Remove')}</DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>

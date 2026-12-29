@@ -198,15 +198,13 @@ export function ArtifactResultTable({
                         {t('CreateChart')}
                     </Button>
                     <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm" className="h-8 gap-1.5" disabled={exportPending}>
-                                {exportPending ? <DelayedLoader variant="inline" className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
-                                {t('Export')}
-                            </Button>
+                        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="h-8 gap-1.5" disabled={exportPending} />}>
+                            {exportPending ? <DelayedLoader variant="inline" className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+                            {t('Export')}
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                            <DropdownMenuItem onSelect={() => onExport('csv')}>CSV</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => onExport('parquet')}>Parquet</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => onExport('csv')}>CSV</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => onExport('parquet')}>Parquet</DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>

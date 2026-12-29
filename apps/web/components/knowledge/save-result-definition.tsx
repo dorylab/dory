@@ -76,7 +76,7 @@ export function SaveResultDefinition({ artifactId, connectionId }: { artifactId:
                         <p>{label('noTarget')}</p>
                     ) : (
                         <>
-                            <Select value={knowledgeModelId} onValueChange={setSelected}>
+                            <Select value={knowledgeModelId} onValueChange={value => value !== null && setSelected(value)}>
                                 <SelectTrigger aria-label={label('target')}>
                                     <SelectValue placeholder={label('choose')} />
                                 </SelectTrigger>

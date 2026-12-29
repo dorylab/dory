@@ -38,7 +38,7 @@ type Confirm = (text: string, command: Command) => void;
 function RoleSelect({ roles, value, label, onChange, disabled }: { roles: string[]; value: string; label: string; onChange: (role: string) => void; disabled?: boolean }) {
     const roleLabel = useOrganizationRoleLabel();
     return (
-        <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <Select value={value} onValueChange={value => value !== null && onChange(value)} disabled={disabled}>
             <SelectTrigger aria-label={label}>
                 <SelectValue placeholder={label} />
             </SelectTrigger>
@@ -156,11 +156,9 @@ function Directory({ slug, rolesOnly, showHeader }: { slug: string; rolesOnly: b
                                     setInviteOpen(open);
                                 }}
                             >
-                                <DialogTrigger asChild>
-                                    <Button className="ml-auto" disabled={busy}>
-                                        <Plus aria-hidden />
-                                        {t('AddMember')}
-                                    </Button>
+                                <DialogTrigger render={<Button className="ml-auto" disabled={busy} />}>
+                                    <Plus aria-hidden />
+                                    {t('AddMember')}
                                 </DialogTrigger>
                                 <DialogContent aria-describedby={undefined} className="sm:max-w-md">
                                     <DialogHeader>
@@ -200,11 +198,7 @@ function Directory({ slug, rolesOnly, showHeader }: { slug: string; rolesOnly: b
                                             </p>
                                         )}
                                         <DialogFooter>
-                                            <DialogClose asChild>
-                                                <Button type="button" variant="outline" disabled={busy}>
-                                                    {t('Cancel')}
-                                                </Button>
-                                            </DialogClose>
+                                            <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>{t('Cancel')}</DialogClose>
                                             <Button type="submit" disabled={busy || !role || !email.trim()}>
                                                 {t('Invite')}
                                             </Button>
@@ -280,21 +274,25 @@ function Directory({ slug, rolesOnly, showHeader }: { slug: string; rolesOnly: b
                                                     <TableCell className="pr-4 text-right">
                                                         {(canRemove || canTransfer) && (
                                                             <DropdownMenu>
-                                                                <DropdownMenuTrigger asChild>
-                                                                    <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={t('Manage') + ' · ' + member.email}>
-                                                                        <EllipsisVertical aria-hidden />
-                                                                    </Button>
+                                                                <DropdownMenuTrigger
+                                                                    render={
+                                                                        <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={t('Manage') + ' · ' + member.email} />
+                                                                    }
+                                                                >
+                                                                    <EllipsisVertical aria-hidden />
                                                                 </DropdownMenuTrigger>
                                                                 <DropdownMenuContent align="end">
                                                                     {canTransfer && (
-                                                                        <DropdownMenuItem onSelect={() => confirm(t('Transfer') + ' → ' + member.email, () => api.transfer(org, member.id))}>
+                                                                        <DropdownMenuItem
+                                                                            onClick={() => confirm(t('Transfer') + ' → ' + member.email, () => api.transfer(org, member.id))}
+                                                                        >
                                                                             {t('Transfer')}
                                                                         </DropdownMenuItem>
                                                                     )}
                                                                     {canRemove && (
                                                                         <DropdownMenuItem
                                                                             variant="destructive"
-                                                                            onSelect={() =>
+                                                                            onClick={() =>
                                                                                 confirm(t('Remove') + ' · ' + member.email, () =>
                                                                                     removeMember({ organizationId: org, memberIdOrEmail: member.id }),
                                                                                 )

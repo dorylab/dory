@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { WorkReasoningEffort } from '@dory/shared/types/chat';
-import * as Slider from '@radix-ui/react-slider';
+import { Slider } from '@base-ui/react/slider';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Check, ChevronRight, Cpu, RotateCcw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -76,7 +76,6 @@ export function WorkModelSelector({
     const t = useTranslations('WorkDocuments');
     const select = useTranslations('DoryUI.Select');
     const [panel, setPanel] = useState(false);
-    const dragging = useRef(false);
     const [preview, setPreview] = useState<number>();
     const [open, setOpen] = useState(false);
     const { groups, byKey, details } = useMemo(() => {
@@ -118,7 +117,7 @@ export function WorkModelSelector({
     };
     const levels = disabledReason(active) ? undefined : active?.reasoningLevels;
     const steps = [null, ...(levels ?? [])];
-    const index = preview ?? Math.max(0, steps.indexOf(effort));
+    const index = preview !== undefined && preview < steps.length ? preview : Math.max(0, steps.indexOf(effort));
     const label = t(`Reasoning.${steps[index] ?? 'auto'}`);
     const modelButton = (
         <Button
@@ -129,7 +128,7 @@ export function WorkModelSelector({
             aria-description={effort ? trigger + ' · ' + label : trigger}
             disabled={disabled}
             title={trigger}
-            className="ml-auto h-7 min-w-0 max-w-[min(16rem,40%)] gap-1 rounded-full px-1.5 py-0 text-[13px] leading-5 font-normal focus-visible:bg-muted focus-visible:ring-0 data-[state=open]:bg-muted"
+            className="ml-auto h-7 min-w-0 max-w-[min(16rem,40%)] gap-1 rounded-full px-1.5 py-0 text-[13px] leading-5 font-normal focus-visible:bg-muted focus-visible:ring-0 data-popup-open:bg-muted"
         >
             <ModelSelectorName>
                 {active?.label || trigger}
@@ -163,13 +162,12 @@ export function WorkModelSelector({
                 <Popover
                     open={panel}
                     onOpenChange={next => {
-                        dragging.current = false;
                         setPanel(next);
                         setPreview(undefined);
                         if (next) onOpen();
                     }}
                 >
-                    <PopoverTrigger asChild>{modelButton}</PopoverTrigger>
+                    <PopoverTrigger render={modelButton} />
                     <PopoverContent
                         side="top"
                         align="center"
@@ -177,9 +175,7 @@ export function WorkModelSelector({
                         collisionPadding={12}
                         aria-label={t('Reasoning.title')}
                         className="w-[min(16rem,calc(100vw-1.5rem))] rounded-2xl bg-popover/95 p-3 shadow-lg backdrop-blur-xl"
-                        onCloseAutoFocus={event => {
-                            if (open) event.preventDefault();
-                        }}
+                        finalFocus={!open}
                     >
                         <div className="relative">
                             <div className="min-w-0 px-7 text-center">
@@ -214,48 +210,45 @@ export function WorkModelSelector({
                             </Button>
                         </div>
                         <Slider.Root
-                            className="relative mt-3 flex h-6 w-full touch-none items-center select-none"
+                            className="mt-3 w-full"
+                            thumbAlignment="edge"
                             min={0}
                             max={steps.length - 1}
                             step={1}
                             disabled={disabled}
-                            value={[index]}
-                            onPointerDownCapture={() => {
-                                dragging.current = true;
+                            value={index}
+                            onValueChange={(next, details) => {
+                                if (details.reason === 'drag' || details.reason === 'track-press') setPreview(next);
                             }}
-                            onLostPointerCapture={() => {
-                                dragging.current = false;
+                            onValueCommitted={next => {
                                 setPreview(undefined);
-                            }}
-                            onValueChange={([next]) => {
-                                if (dragging.current) setPreview(next);
-                            }}
-                            onValueCommit={([next]) => {
-                                setPreview(undefined);
-                                if (steps[next] !== effort) onEffortChange(steps[next]);
+                                const level = steps[next];
+                                if (level !== undefined && level !== effort) onEffortChange(level);
                             }}
                         >
-                            <Slider.Track className="relative h-full w-full overflow-hidden rounded-full bg-muted ring-1 ring-border">
-                                <Slider.Range className="absolute h-full rounded-full bg-primary" />
-                                <span className="pointer-events-none absolute inset-y-0 inset-x-3 flex items-center justify-between">
-                                    {steps.map((step, i) => (
-                                        <span
-                                            key={step ?? 'auto'}
-                                            className={i < index ? 'size-1 rounded-full bg-primary-foreground/60' : 'size-1 rounded-full bg-muted-foreground/60'}
-                                        />
-                                    ))}
-                                </span>
-                            </Slider.Track>
-                            <Slider.Thumb
-                                aria-label={t('Reasoning.title')}
-                                aria-valuetext={label}
-                                className="block size-7 cursor-grab rounded-full border border-border bg-primary-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
-                            />
+                            <Slider.Control className="relative flex h-6 w-full touch-none items-center select-none" onLostPointerCapture={() => setPreview(undefined)}>
+                                <Slider.Track className="relative h-full w-full overflow-hidden rounded-full bg-muted ring-1 ring-border">
+                                    <Slider.Indicator className="h-full rounded-full bg-primary" />
+                                    <span className="pointer-events-none absolute inset-y-0 inset-x-3 flex items-center justify-between">
+                                        {steps.map((step, i) => (
+                                            <span
+                                                key={step ?? 'auto'}
+                                                className={i < index ? 'size-1 rounded-full bg-primary-foreground/60' : 'size-1 rounded-full bg-muted-foreground/60'}
+                                            />
+                                        ))}
+                                    </span>
+                                </Slider.Track>
+                                <Slider.Thumb
+                                    aria-label={t('Reasoning.title')}
+                                    aria-valuetext={label}
+                                    className="block size-7 cursor-grab rounded-full border border-border bg-primary-foreground shadow-sm outline-none has-focus-visible:ring-2 has-focus-visible:ring-ring active:cursor-grabbing"
+                                />
+                            </Slider.Control>
                         </Slider.Root>
                     </PopoverContent>
                 </Popover>
             ) : (
-                <ModelSelectorTrigger asChild>{modelButton}</ModelSelectorTrigger>
+                <ModelSelectorTrigger render={modelButton} />
             )}
             <ModelSelectorContent title={t('ModelPicker')} aria-describedby={undefined}>
                 <ModelSelectorInput placeholder={select('SearchPlaceholder')} aria-label={t('ModelPicker')} className="pr-10" />
