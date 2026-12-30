@@ -1,9 +1,10 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { Database, FileUp, FolderOpen, Loader2 } from 'lucide-react';
+import { FileUp, FolderOpen, Loader2 } from 'lucide-react';
 import type { CandidatePreview, ConnectionImportBridge, ImportDecision, ImportResult, ImportSource, SourceSummary } from '@dory/shared/types/connection-import';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -144,36 +145,33 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
                     <fieldset ref={fields} disabled={busy} className="min-w-0 divide-y text-sm">
                         {step === 'sources' && session && (
                             <div className="divide-y">
-                                {sources.map(({ source, state, count }) => {
-                                    const Icon = source === 'navicat' ? FileUp : Database;
-                                    return (
-                                        <div className="flex flex-wrap items-center gap-2 px-3 py-3" key={source}>
-                                            <label className="flex flex-1 cursor-pointer items-center gap-3">
-                                                <Checkbox checked={chosen.includes(source)} onCheckedChange={v => select(source, v === true)} disabled={!count} />
-                                                <Icon className="size-5 shrink-0 text-muted-foreground" />
-                                                <span>
-                                                    <span className="block font-medium">{names[source]}</span>
-                                                    <span className="text-xs text-muted-foreground">{t(state, { count })}</span>
-                                                </span>
-                                            </label>
-                                            {(source === 'datagrip' || source === 'dbeaver') && (
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    aria-label={names[source] + (source === 'datagrip' ? ' dataSources.xml' : ' data-sources.json')}
-                                                    title={source === 'datagrip' ? 'dataSources.xml' : 'data-sources*.json'}
-                                                    onClick={() => browse(source, true)}
-                                                >
-                                                    <FileUp className="size-4" /> {source === 'datagrip' ? 'XML' : 'JSON'}
-                                                </Button>
-                                            )}
-                                            <Button variant="ghost" size="sm" aria-label={names[source] + ' ' + t('browse')} onClick={() => browse(source)}>
-                                                <FolderOpen className="size-4" />
-                                                {t('browse')}
+                                {sources.map(({ source, state, count }) => (
+                                    <div className="flex flex-wrap items-center gap-2 px-3 py-3" key={source}>
+                                        <label className="flex flex-1 cursor-pointer items-center gap-3">
+                                            <Checkbox checked={chosen.includes(source)} onCheckedChange={v => select(source, v === true)} disabled={!count} />
+                                            <Image src={`/images/logos/connection-import/${source}.png`} alt="" width={24} height={24} unoptimized className="size-6 shrink-0" />
+                                            <span>
+                                                <span className="block font-medium">{names[source]}</span>
+                                                <span className="text-xs text-muted-foreground">{t(state, { count })}</span>
+                                            </span>
+                                        </label>
+                                        {(source === 'datagrip' || source === 'dbeaver') && (
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                aria-label={names[source] + (source === 'datagrip' ? ' dataSources.xml' : ' data-sources.json')}
+                                                title={source === 'datagrip' ? 'dataSources.xml' : 'data-sources*.json'}
+                                                onClick={() => browse(source, true)}
+                                            >
+                                                <FileUp className="size-4" /> {source === 'datagrip' ? 'XML' : 'JSON'}
                                             </Button>
-                                        </div>
-                                    );
-                                })}
+                                        )}
+                                        <Button variant="ghost" size="sm" aria-label={names[source] + ' ' + t('browse')} onClick={() => browse(source)}>
+                                            <FolderOpen className="size-4" />
+                                            {t('browse')}
+                                        </Button>
+                                    </div>
+                                ))}
                             </div>
                         )}
                         {/* Keep only failed inputs mounted for a retry, without copying passwords into React state. */}
