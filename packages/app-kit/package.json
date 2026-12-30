@@ -35,7 +35,7 @@
         "@vitejs/plugin-react": "6.3.1",
         "esbuild": "0.28.1",
         "react-refresh": "0.19.0",
-        "tar": "8.0.2",
+        "tar": "8.1.9",
         "typescript": "6.0.2",
         "vite": "8.4.4"
     },
