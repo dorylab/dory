@@ -1,5 +1,6 @@
 'use client';
 
+import { redisStudio } from '@/lib/apps/redis-approval';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useStore } from 'jotai';
 import {
@@ -26,7 +27,7 @@ import { writeSqlConsoleTableHandoff } from '@/lib/client/sql-console-handoff';
 import { useFrameBridge, useFrameUpdates } from '@/components/app-development/frame';
 import { AiAccess, type AiPrompt } from '@/components/app-center/ai-access';
 import { BackendAccess } from '@/components/app-center/backend-access';
-import { useAppsClient, useServerApps } from '@/lib/apps/transport';
+import { useAppsIdentity, useAppsClient, useServerApps } from '@/lib/apps/transport';
 import { mountFrame, requestToken } from '@/lib/apps/frame';
 import { readAppTheme, syncAppTheme } from '@/lib/apps/theme';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -83,6 +84,7 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
     const locale = dev?.locale ?? hostLocale;
     const server = useServerApps();
     const apps = useAppsClient();
+    const actor = useAppsIdentity();
     const aiClient = dev?.events ?? apps;
     const [prompt, setPrompt] = useState<AiPrompt | null>(null);
     const router = useRouter();
@@ -380,6 +382,47 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
                             } else {
                                 result = await bridge.connectionCall(sid, token, call);
                             }
+                        } else if (method === 'invoke' && params.method === 'studioTask') {
+                            if (!actor?.userId || !redisStudio(session.manifest.id) || session.connection.driverId !== 'redis' || !session.methods.includes('redisBatch'))
+                                throw Error('FORBIDDEN');
+                            const args = z.record(z.string(), z.unknown()).parse(params.args);
+                            const { userId, organizationId } = actor;
+                            const send = async (payload: object) => {
+                                const response = await fetch('/api/apps/tasks', {
+                                    method: 'POST',
+                                    headers: { 'content-type': 'application/json', 'x-dory-user-id': userId, 'x-dory-organization-id': organizationId },
+                                    body: JSON.stringify({
+                                        connectionId: session.connection.id,
+                                        configVersion: session.connection.configVersion,
+                                        version: session.manifest.version,
+                                        args: payload,
+                                    }),
+                                });
+                                const data = await response.json();
+                                if (!response.ok) throw Error(data.error ?? 'FORBIDDEN');
+                                return data;
+                            };
+                            if (args.op === 'confirm' || args.op === 'change') {
+                                let details = JSON.stringify(args);
+                                if (args.op === 'confirm') {
+                                    const { task } = await send({ op: 'status' });
+                                    if (!task || task.status !== 'ready' || task.offset !== args.offset || task.id !== args.id) throw Error('SNAPSHOT_CHANGED');
+                                    details = JSON.stringify({
+                                        action: task.action,
+                                        seconds: task.seconds,
+                                        pattern: task.pattern,
+                                        count: task.end - task.offset,
+                                        total: task.total,
+                                        firstKeys: task.items.slice(0, 3).map((item: { key: string }) => item.key),
+                                    });
+                                }
+                                if (
+                                    !valid() ||
+                                    !window.confirm([session.connection.name, locale.startsWith('zh') ? '确认执行 Redis 变更？' : 'Apply Redis changes?', details].join('\n'))
+                                )
+                                    throw Error('CANCELLED');
+                            }
+                            result = await send(args);
                         } else {
                             const call = authorizeCall(session, { method, params });
                             result = await bridge.call(sid, token, call);
@@ -404,7 +447,7 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
             off();
             release();
         };
-    }, [session, attempt, locale, organization, viewId, router, failed, transport, server, devId, record, apps, aiClient, replayId, store, canSaveResults]);
+    }, [session, attempt, locale, organization, viewId, router, failed, transport, server, devId, record, actor, apps, aiClient, replayId, store, canSaveResults]);
     if (failed)
         return (
             <AppFailure

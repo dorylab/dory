@@ -132,6 +132,8 @@ export interface DoryApp<C extends AppContract = AppContract> {
         remove(input: Pick<ConnectionAppView, 'id' | 'version'>, options?: RequestOptions): Promise<void>;
     };
     driver: {
+        /** Host-owned, connection-scoped task. The workspace mediates confirmation. */
+        task<T = unknown>(args: Record<string, unknown>, options?: RequestOptions): Promise<T>;
         invoke<T = unknown>(method: string, args: Record<string, unknown>, options?: RequestOptions): Promise<T>;
     };
     workspace: {
@@ -354,6 +356,7 @@ export async function createDoryApp<C extends AppContract = AppContract>(options
             remove: (input, options) => request('removeView', input, options),
         },
         driver: {
+            task: (args, options) => request('invoke', { method: 'studioTask', args }, options),
             invoke: (method, args, options) => request('invoke', { method, args }, options),
         },
         workspace: {

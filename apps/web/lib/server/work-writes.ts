@@ -1,3 +1,4 @@
+import { redisStudio, requiresRedisApproval } from '@/lib/apps/redis-approval';
 import { pluginWriteInput, singleRecordValues } from '@dory/app-host/work-agent';
 import { tool } from 'ai';
 import { verifyPluginWrite } from './work-plugin-verification';
@@ -48,7 +49,12 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
     async function decideWrite(ctx: WriteContext, id: string, approve: boolean, automaticRevision?: string) {
         const repo = ctx.db.chat.writes;
         const { state } = await resolveAccess(ctx);
-        if (!state.revision || (automaticRevision ? automaticRevision !== state.revision || state.mode !== 'full' : state.mode !== 'ask'))
+        const explicitRedis =
+            !automaticRevision &&
+            state.mode === 'full' &&
+            state.revision &&
+            (await repo.list(ownerOf(ctx), state.revision)).some(b => b.id === id && b.status === 'pending' && requiresRedisApproval(b));
+        if (!state.revision || (automaticRevision ? automaticRevision !== state.revision || state.mode !== 'full' : state.mode !== 'ask' && !explicitRedis))
             throw new Error('Authorization expired.');
         const batch = await repo.claim(ownerOf(ctx), id, state.revision, approve);
         if (!batch) throw new Error('Write expired or already processed.');
@@ -155,7 +161,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
             'Submit one explicitly requested plugin change per connection each turn. Use insert, update or delete as advertised by pluginSource describe. Use the exact table from listTables and follow the advertised ID and version requirements. ' +
             singleRecordValues +
             ' For older drivers use the exact advertised method and arguments. ' +
-            (mode === 'ask' ? 'Wait for approval in Work.' : 'Authorized changes execute immediately.');
+            (mode === 'ask' ? 'Wait for approval in Work.' : 'Redis Studio always requires approval. Other authorized changes execute immediately.');
         const execute = async (raw: unknown) => {
             try {
                 const { connectionId, method, args } = pluginWriteInput.parse(raw);
@@ -199,7 +205,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 });
                 if (!batch) return { status: 'duplicate', instruction: 'Already proposed. Do not repeat. Check the Work card.' };
                 await record(ctx, batch, 'pending');
-                if (mode === 'full') return await decideWrite(ctx, batch.id, true, revision);
+                if (mode === 'full' && !redisStudio(target.database)) return await decideWrite(ctx, batch.id, true, revision);
                 return { status: 'pending', id: batch.id, instruction: 'No change executed. Await user approval in Work. End this turn.' };
             } catch {
                 return { status: 'unavailable', instruction: 'Check the Work card and source. Do not retry or claim success.' };

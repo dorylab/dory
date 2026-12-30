@@ -108,7 +108,7 @@ export function pluginInfo(connection: Connection, manifest: Manifest, mayWrite:
             driver.work?.some(entry => isWorkWrite(entry.method)) ||
             (driver.capabilities.includes('data.query') && dataMethods.some(m => isDataMutation(m) && driver.capabilities.includes(`data.${m}`))),
         );
-    return { id, name, appId, driverId, revision, writable };
+    return { id, name, appId, driverId, revision, writable, ...(driverId === 'redis' ? { configVersion, version: manifest.version } : {}) };
 }
 export type PluginInfo = ReturnType<typeof pluginInfo>;
 
@@ -179,6 +179,10 @@ export async function runPluginCall(
         };
         if (call.method === 'insert' || call.method === 'update' || call.method === 'delete') {
             if (!write.some(entry => entry.method === call.method)) throw Error('FORBIDDEN');
+            if (info.driverId === 'redis' && ['local.redis-studio', 'dory.redis-studio'].includes(info.appId) && features.methods.includes('redisVerify')) {
+                const args = { ...call.params, method: call.method };
+                return workVerificationSchema.parse(await read({ method: 'invoke', params: { method: 'redisVerify', args } }));
+            }
             return verifyDataChange(call, snapshots, read);
         }
         if (call.method !== 'invoke') throw Error('FORBIDDEN');

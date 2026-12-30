@@ -22,6 +22,8 @@ const source = z.object({
     driverId: z.string(),
     revision: z.string().regex(/^[a-f0-9]{64}$/),
     writable: z.boolean(),
+    version: z.string().optional(),
+    configVersion: z.int().optional(),
 });
 
 export async function serverPlugin(app: AppContext, input: PluginRequest, signal: AbortSignal) {
@@ -74,7 +76,7 @@ export async function serverPlugin(app: AppContext, input: PluginRequest, signal
     }
 }
 
-async function request(db: DBService, access: Access, input: PluginRequest, abort?: AbortSignal) {
+export async function request(db: DBService, access: Access, input: PluginRequest, abort?: AbortSignal) {
     return invokePlugin(db, access, input, 'work', abort);
 }
 
@@ -147,7 +149,7 @@ export async function listWorkPlugins(db: DBService, access: Access) {
     return sources.map(({ id, name, driverId }) => ({ id, name, type: driverId, defaultDatabase: null }));
 }
 
-function pluginWriteAllowed(id: string) {
+export function pluginWriteAllowed(id: string) {
     const allowlist = process.env.DORY_WORK_PLUGIN_WRITE_IDS ?? process.env.DORY_WORK_STUDIO_WRITE_IDS;
     return allowlist === undefined || allowlist.split(',').some(item => item.trim() === id);
 }
@@ -183,6 +185,19 @@ export async function executePluginRead(ctx: ActionContext<WebActionServices>, i
             };
         }
         if (!id || (input.operation === 'read' && !input.method)) throw new ActionError('ACTION_INPUT_INVALID', 'Specify connectionId and a method for reads.');
+        if (input.operation === 'read' && input.method === 'redisBatch') {
+            if (!ctx.services.workGrant) throw forbidden();
+            const { redisTask } = await import('./redis-tasks');
+            return {
+                connectionId: id,
+                data: await redisTask(
+                    db,
+                    { organizationId: ctx.organizationId, userId: ctx.userId, connectionId: id },
+                    { op: 'prepare', plan: JSON.parse(input.args ?? '{}') },
+                    revision,
+                ),
+            };
+        }
         const call = input.operation === 'read' ? pluginCall(input.method!, input.args) : undefined;
         const result = await request(db, access, { operation: input.operation, connectionId: id, call, ...(revision && { revision }) }, ctx.signal);
         const response = z.record(z.string(), z.unknown()).parse(result);

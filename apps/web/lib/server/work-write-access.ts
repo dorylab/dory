@@ -1,3 +1,4 @@
+import { requiresRedisApproval } from '@/lib/apps/redis-approval';
 import { createHash } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import type { DBService } from '@dory/database';
@@ -191,7 +192,7 @@ export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
             .filter(
                 b =>
                     b.status !== 'pending' ||
-                    (state.mode === 'ask' &&
+                    ((state.mode === 'ask' || (state.mode === 'full' && requiresRedisApproval(b))) &&
                         (!b.steps.some(step => step.kind === 'plugin') || requestId === b.requestId) &&
                         visible.some(t => t.connectionId === b.connectionId && t.database === b.database)),
             )

@@ -35,7 +35,7 @@ export const version = z
 export const EXPLORER_DRIVER_MIN_HOST = '0.44.0';
 export const ANALYSIS_MIN_HOST = '0.45.0';
 export const ANALYTIC_SQL_MIN_HOST = '0.46.0';
-export const APP_HOST_VERSION = ANALYTIC_SQL_MIN_HOST;
+export const APP_HOST_VERSION = '0.46.1';
 const analyticDialect = z.enum(['mysql', 'postgres', 'sqlite', 'trino', 'presto']);
 export type AnalyticDialect = z.infer<typeof analyticDialect>;
 function atLeast(actual: string, minimum: string) {
