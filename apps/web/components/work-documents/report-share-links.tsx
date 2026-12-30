@@ -247,11 +247,9 @@ export function SentReportShares() {
     const t = useTranslations('ReportShare');
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-                <Button variant="outline" size="sm">
-                    <Link2 />
-                    {t('sent')}
-                </Button>
+            <DialogTrigger render={<Button variant="outline" size="sm" />}>
+                <Link2 />
+                {t('sent')}
             </DialogTrigger>
             <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
                 <DialogHeader>

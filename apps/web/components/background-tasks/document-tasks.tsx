@@ -14,7 +14,7 @@ import { useAiSettings } from '@/lib/client/ai-settings';
 import { executeActionClient } from '@/lib/actions/client';
 import { isAiSetupError } from '@/lib/ai/errors';
 import { documentTaskHref, documentTasksKey } from '@/lib/client/document-generation-tasks';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 
@@ -69,11 +69,12 @@ function DocumentTaskNotifications({ organizationId, userId }: DocumentTasksProp
                     ),
                     position: 'bottom-right' as const,
                     action: (
-                        <Button asChild size="sm" variant="outline">
-                            <Link href={documentTaskHref(organizationId, task.knowledgeModelId, { generationTask: task.id })}>
-                                {t(task.status === 'ready' ? 'Preview' : 'ReviewFailure')}
-                            </Link>
-                        </Button>
+                        <Link
+                            href={documentTaskHref(organizationId, task.knowledgeModelId, { generationTask: task.id })}
+                            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                        >
+                            {t(task.status === 'ready' ? 'Preview' : 'ReviewFailure')}
+                        </Link>
                     ),
                 };
                 if (task.status === 'ready') toast.success(t('Completed'), options);
@@ -98,12 +99,10 @@ function DocumentTaskNotifications({ organizationId, userId }: DocumentTasksProp
                     }
                 }}
             >
-                <PopoverTrigger asChild>
-                    <Button variant="outline" className="gap-2 bg-popover text-popover-foreground shadow-md" aria-label={t('Title')}>
-                        {running ? <DelayedLoader variant="inline" aria-hidden="true" /> : <ClipboardList className="size-4" aria-hidden="true" />}
-                        <span aria-live="polite">{running ? t('RunningCount', { count: running }) : ready ? t('ReadyCount', { count: ready }) : t('Title')}</span>
-                        {query.error && <TriangleAlert className="size-4 text-destructive" aria-hidden="true" />}
-                    </Button>
+                <PopoverTrigger render={<Button variant="outline" className="gap-2 bg-popover text-popover-foreground shadow-md" aria-label={t('Title')} />}>
+                    {running ? <DelayedLoader variant="inline" aria-hidden="true" /> : <ClipboardList className="size-4" aria-hidden="true" />}
+                    <span aria-live="polite">{running ? t('RunningCount', { count: running }) : ready ? t('ReadyCount', { count: ready }) : t('Title')}</span>
+                    {query.error && <TriangleAlert className="size-4 text-destructive" aria-hidden="true" />}
                 </PopoverTrigger>
                 <PopoverContent align="end" side="top" sideOffset={12} className="w-[min(24rem,calc(100vw-2rem))] p-0" aria-label={t('Title')}>
                     <h2 className="border-b px-4 py-3 text-sm font-semibold">{t('Title')}</h2>
@@ -157,11 +156,9 @@ function DocumentTaskNotifications({ organizationId, userId }: DocumentTasksProp
                                         )
                                     )}
                                     {['ready', 'failed', 'saved'].includes(task.status) && (
-                                        <Button asChild size="sm" variant="outline">
-                                            <Link href={href(task)} onClick={() => setOpen(false)}>
-                                                {t(task.status === 'ready' ? 'Preview' : task.status === 'failed' ? 'ReviewFailure' : 'OpenDocuments')}
-                                            </Link>
-                                        </Button>
+                                        <Link href={href(task)} onClick={() => setOpen(false)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                                            {t(task.status === 'ready' ? 'Preview' : task.status === 'failed' ? 'ReviewFailure' : 'OpenDocuments')}
+                                        </Link>
                                     )}
                                 </li>
                             ))}

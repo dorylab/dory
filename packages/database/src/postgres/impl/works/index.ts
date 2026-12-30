@@ -583,6 +583,8 @@ export class PostgresWorksRepository {
             updatedAt: artifact.updatedAt.toISOString(),
             resultUpdatedAt: result.updatedAt.toISOString(),
             dataAvailability: result.dataAvailability,
+            limited: result.limited,
+            pluginSource: result.pluginSource,
             rowCount: result.rowCount,
         };
     }

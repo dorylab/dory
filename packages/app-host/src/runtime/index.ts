@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
     checkedRemoteConnection,
     remoteFieldsOf,
+    type AnalyticDialect,
     type RemoteConnectionConfig,
     type RemoteCredentials,
     commonFeatures,
@@ -22,7 +23,7 @@ import { remoteSqlRequest } from './remote-sql.js';
 export { remoteSqlRequest } from './remote-sql.js';
 import { checkedCall } from './wire.js';
 
-type Shared = { appId: string; host: DriverHost; refs: number };
+type Shared = { appId: string; dialect?: AnalyticDialect; host: DriverHost; refs: number };
 type Session = { shared: Shared; lifetime: AbortController; features?: Features; requests: Map<string, AbortController> };
 
 function config(manifest: Manifest, source: string | RemoteConnectionConfig | RemoteCredentials) {
@@ -63,7 +64,7 @@ export class DriverRuntime {
                 if (session.features) this.onClosed(sessionId, reason);
             }
         });
-        const shared = { appId: id, host, refs: 1 };
+        const shared = { appId: id, host, refs: 1, dialect: driver.analyticDialect };
         this.hosts.set(key, shared);
         return shared;
     }
@@ -122,8 +123,10 @@ export class DriverRuntime {
         }
     }
 
-    async call(sessionId: string, requestId: string, input: DriverCall, contextOrConsole?: DriverInvocationContext | boolean): Promise<unknown> {
-        const nativeConsole = contextOrConsole === true;
+    async call(sessionId: string, requestId: string, input: DriverCall, contextOrConsole?: DriverInvocationContext | boolean | 'workSqlRead'): Promise<unknown> {
+        const workSqlRead = contextOrConsole === 'workSqlRead';
+        if (workSqlRead && input.method !== 'executeSql') throw Error('FORBIDDEN');
+        const nativeConsole = contextOrConsole === true || workSqlRead;
         const context = typeof contextOrConsole === 'object' ? contextOrConsole : undefined;
         const session = this.sessions.get(sessionId);
         if (!session?.features) throw new Error('SESSION_CLOSED');
@@ -143,7 +146,7 @@ export class DriverRuntime {
                     : await session.shared.host.send(
                           sessionId,
                           call.method,
-                          call.method === 'executeSql' ? remoteSqlRequest(session.features, call.params) : call.params,
+                          call.method === 'executeSql' ? remoteSqlRequest(session.features, call.params, workSqlRead, session.shared.dialect) : call.params,
                           controller.signal,
                           context,
                       );

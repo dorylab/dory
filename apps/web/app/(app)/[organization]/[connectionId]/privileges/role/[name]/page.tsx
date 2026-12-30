@@ -23,15 +23,10 @@ import {
 import { usePrivilegesConnectionReady } from '../../use-connection-ready';
 
 import { Badge } from '@/registry/new-york-v4/ui/badge';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
-import {
-    DATABASE_PRIVILEGES,
-    DISPLAY_PRIVILEGE_SET,
-    GLOBAL_PRIVILEGE_OPTIONS,
-    TABLE_PRIVILEGES,
-    VIEW_PRIVILEGES,
-} from '@/shared/privileges';
+import { DATABASE_PRIVILEGES, DISPLAY_PRIVILEGE_SET, GLOBAL_PRIVILEGE_OPTIONS, TABLE_PRIVILEGES, VIEW_PRIVILEGES } from '@/shared/privileges';
 import { GlobalGrantDialog } from '../../_detail/components/global-grant-dialog';
 import { GlobalPrivilegesSection } from '../../_detail/components/global-privileges-section';
 import { GlobalRevokeDialog } from '../../_detail/components/global-revoke-dialog';
@@ -453,11 +448,9 @@ export default function RolePrivilegesPage() {
         <div className="flex h-full flex-col gap-6 p-6">
             <header className="flex items-center justify-start">
                 <div className="flex items-center gap-3">
-                    <Button variant="ghost" size="icon" asChild className="h-9 w-9">
-                        <Link href="/privileges" aria-label={t('Actions.BackToList')}>
-                            <ArrowLeft className="size-4" />
-                        </Link>
-                    </Button>
+                    <Link href="/privileges" aria-label={t('Actions.BackToList')} className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'h-9 w-9')}>
+                        <ArrowLeft className="size-4" />
+                    </Link>
                     <div>
                         <h1 className="text-2xl font-semibold">{t('RolePage.Title')}</h1>
                         <p className="text-muted-foreground text-sm">{t('RolePage.Description')}</p>

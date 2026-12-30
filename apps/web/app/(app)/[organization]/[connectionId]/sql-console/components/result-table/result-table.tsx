@@ -1057,20 +1057,22 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
                     <>
                         {isResult && currentViewMode === 'table' && (
                             <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 mr-1 cursor-pointer"
-                                        title={t('Results.DownloadCsvTitle')}
-                                        aria-label={t('Results.DownloadCsvTitle')}
-                                    >
-                                        <MoreHorizontal className="h-3.5 w-3.5" />
-                                    </Button>
+                                <DropdownMenuTrigger
+                                    render={
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-7 w-7 mr-1 cursor-pointer"
+                                            title={t('Results.DownloadCsvTitle')}
+                                            aria-label={t('Results.DownloadCsvTitle')}
+                                        />
+                                    }
+                                >
+                                    <MoreHorizontal className="h-3.5 w-3.5" />
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
                                     <DropdownMenuItem
-                                        onSelect={() => (plugin ? downloadInline('csv') : void handleDownloadCsv())}
+                                        onClick={() => (plugin ? downloadInline('csv') : void handleDownloadCsv())}
                                         disabled={plugin ? !columnFilteredResults.length : rowCount <= 0}
                                         className="cursor-pointer"
                                     >
@@ -1078,7 +1080,7 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
                                         CSV
                                     </DropdownMenuItem>
                                     {plugin && (
-                                        <DropdownMenuItem onSelect={() => downloadInline('json')} className="cursor-pointer">
+                                        <DropdownMenuItem onClick={() => downloadInline('json')} className="cursor-pointer">
                                             <Download />
                                             JSON
                                         </DropdownMenuItem>

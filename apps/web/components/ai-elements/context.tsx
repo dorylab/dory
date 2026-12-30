@@ -5,7 +5,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/registry/new-yo
 import { Progress } from '@/registry/new-york-v4/ui/progress';
 import { cn } from '@dory/web-utils';
 import type { LanguageModelUsage } from 'ai';
-import { type ComponentProps, createContext, useContext } from 'react';
+import { type ComponentProps, type ReactElement, createContext, useContext } from 'react';
 import { getUsage } from 'tokenlens';
 
 const PERCENT_MAX = 100;
@@ -46,7 +46,7 @@ export const Context = ({ usedTokens, maxTokens, usage, modelId, ...props }: Con
             modelId,
         }}
     >
-        <HoverCard closeDelay={0} openDelay={0} {...props} />
+        <HoverCard {...props} />
     </ContextContext.Provider>
 );
 
@@ -76,7 +76,7 @@ const ContextIcon = () => {
     );
 };
 
-export type ContextTriggerProps = ComponentProps<typeof Button>;
+export type ContextTriggerProps = Omit<ComponentProps<typeof Button>, 'children'> & { children?: ReactElement };
 
 export const ContextTrigger = ({ children, ...props }: ContextTriggerProps) => {
     const { usedTokens, maxTokens } = useContextValue();
@@ -87,14 +87,18 @@ export const ContextTrigger = ({ children, ...props }: ContextTriggerProps) => {
     }).format(usedPercent);
 
     return (
-        <HoverCardTrigger asChild>
-            {children ?? (
-                <Button type="button" variant="ghost" {...props}>
-                    <span className="font-medium text-muted-foreground">{renderedPercent}</span>
-                    <ContextIcon />
-                </Button>
-            )}
-        </HoverCardTrigger>
+        <HoverCardTrigger
+            delay={0}
+            closeDelay={0}
+            render={
+                children ?? (
+                    <Button type="button" variant="ghost" {...props}>
+                        <span className="font-medium text-muted-foreground">{renderedPercent}</span>
+                        <ContextIcon />
+                    </Button>
+                )
+            }
+        />
     );
 };
 

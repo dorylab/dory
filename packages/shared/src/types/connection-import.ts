@@ -81,6 +81,7 @@ export interface ImportSession {
 }
 export interface ConnectionImportBridge {
     discover(): Promise<ImportSession>;
+    openProject(): Promise<ImportSession | null>;
     chooseLocation(session: string, source: ImportSource, file?: boolean): Promise<SourceSummary | null>;
     preview(session: string, sources: ImportSource[]): Promise<CandidatePreview[]>;
     chooseFile(session: string, id: string, field: ImportFileField): Promise<CandidatePreview | null>;

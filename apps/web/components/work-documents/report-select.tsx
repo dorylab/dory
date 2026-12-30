@@ -22,7 +22,7 @@ export function ReportSelect({
     'aria-label'?: string;
 }) {
     return (
-        <Select disabled={disabled} value={value || '__none'} onValueChange={value => onValueChange(value === '__none' ? '' : value)}>
+        <Select disabled={disabled} value={value || '__none'} onValueChange={value => value !== null && onValueChange(value === '__none' ? '' : value)}>
             <SelectTrigger className={className} aria-label={label}>
                 <SelectValue />
             </SelectTrigger>
@@ -38,13 +38,7 @@ export function ReportColumnSelect({ label, ...props }: ComponentProps<typeof Se
             <label htmlFor={id} className="block text-sm">
                 {label}
             </label>
-            <SearchableSelect
-                {...props}
-                id={id}
-                searchPlaceholder={t('FindColumns')}
-                triggerSize="default"
-                popoverClassName="w-64 max-w-(--radix-popover-content-available-width)"
-            />
+            <SearchableSelect {...props} id={id} searchPlaceholder={t('FindColumns')} triggerSize="default" popoverClassName="w-64 max-w-(--available-width)" />
         </div>
     );
 }

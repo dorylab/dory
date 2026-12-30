@@ -55,7 +55,7 @@ export function MoveToFolderDialog({ open, onOpenChange, folders, currentFolderI
                 <DialogHeader>
                     <DialogTitle>{t('SavedQueries.Folders.MoveToFolder')}</DialogTitle>
                 </DialogHeader>
-                <Select value={selected} onValueChange={setSelected}>
+                <Select value={selected} onValueChange={value => value !== null && setSelected(value)}>
                     <SelectTrigger>
                         <SelectValue />
                     </SelectTrigger>

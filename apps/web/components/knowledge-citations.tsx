@@ -14,7 +14,8 @@ import type { AppliedKnowledge, KnowledgeCitation } from '@dory/shared/types/kno
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { executeActionClient } from '@/lib/actions/client';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 
 const KnowledgeHistoryDialog = dynamic(() => import('./knowledge-history-dialog').then(module => module.KnowledgeHistoryDialog));
@@ -72,11 +73,9 @@ function KnowledgeTextPreview({ preview, organization, onClose, href }: { href: 
                     <SmartCodeBlock value={query.data} type="sql" copyLabel={overview('CopySql')} className="min-w-0" maxHeightClassName="max-h-[65dvh]" />
                 )}
                 {query.isSuccess && !query.isFetching && (
-                    <Button size="sm" className="justify-self-end" asChild>
-                        <Link prefetch={false} href={href}>
-                            {links('Knowledge')}
-                        </Link>
-                    </Button>
+                    <Link prefetch={false} href={href} className={cn(buttonVariants({ size: 'sm' }), 'justify-self-end')}>
+                        {links('Knowledge')}
+                    </Link>
                 )}
             </DialogContent>
         </Dialog>
@@ -192,12 +191,10 @@ export function KnowledgeCitations({ citations }: { citations?: KnowledgeCitatio
                                     {source.sourceVersion && <span>v{source.sourceVersion}</span>}
                                 </Button>
                             ) : (
-                                <Button size="xs" variant="secondary" className="max-w-full" asChild>
-                                    <ChatLink href={source.deepLink} title={title}>
-                                        <FileCode2 aria-hidden="true" />
-                                        <span className="truncate">{label}</span>
-                                    </ChatLink>
-                                </Button>
+                                <ChatLink href={source.deepLink} title={title} className={cn(buttonVariants({ variant: 'secondary', size: 'xs' }), 'max-w-full')}>
+                                    <FileCode2 aria-hidden="true" />
+                                    <span className="truncate">{label}</span>
+                                </ChatLink>
                             )}
                         </li>
                     );

@@ -114,6 +114,7 @@ export function DuckDbConnectionFields({ form, isEditMode }: { form: UseFormRetu
                         <Select
                             value={field.value ?? 'local'}
                             onValueChange={value => {
+                                if (value === null) return;
                                 field.onChange(value);
                                 if (value === 'motherduck') {
                                     form.setValue('connection.path', '', { shouldDirty: true, shouldValidate: false });
@@ -123,11 +124,14 @@ export function DuckDbConnectionFields({ form, isEditMode }: { form: UseFormRetu
                                 }
                             }}
                         >
-                            <FormControl className="w-full">
-                                <SelectTrigger>
-                                    <SelectValue />
-                                </SelectTrigger>
-                            </FormControl>
+                            <FormControl
+                                className="w-full"
+                                render={
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                }
+                            />
                             <SelectContent>
                                 <SelectItem value="local">Local file</SelectItem>
                                 <SelectItem value="motherduck">MotherDuck</SelectItem>
@@ -151,9 +155,7 @@ export function DuckDbConnectionFields({ form, isEditMode }: { form: UseFormRetu
                                     <span>MotherDuck Database</span>
                                     <FieldHelp text="Optional database name. The driver connects with the md: prefix automatically." />
                                 </FormLabel>
-                                <FormControl>
-                                    <Input placeholder="my_database" {...field} value={field.value ?? ''} />
-                                </FormControl>
+                                <FormControl render={<Input placeholder="my_database" {...field} value={field.value ?? ''} />} />
                                 <FormMessage />
                             </FormItem>
                         )}
@@ -168,9 +170,7 @@ export function DuckDbConnectionFields({ form, isEditMode }: { form: UseFormRetu
                                     <span>MotherDuck Token</span>
                                     <FieldHelp text="Stored as the connection secret. It is not saved in connection options." />
                                 </FormLabel>
-                                <FormControl>
-                                    <InputPassword type="password" autoComplete="new-password" {...field} value={field.value ?? ''} />
-                                </FormControl>
+                                <FormControl render={<InputPassword type="password" autoComplete="new-password" {...field} value={field.value ?? ''} />} />
                                 <FormMessage />
                             </FormItem>
                         )}

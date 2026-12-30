@@ -3,7 +3,8 @@ import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { GenerateWorkFromRun } from '@/components/work-documents/generate-from-run';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { getDBService } from '@dory/database';
 import { ArrowLeft, ArrowUpRight, BarChart3, BrainCircuit, Database, FileText, ListChecks } from 'lucide-react';
 import { getFormatter, getTranslations } from 'next-intl/server';
@@ -97,13 +98,11 @@ export default async function AgentRunDetailPage({
         <div className="min-h-full shrink-0 bg-n8 text-foreground">
             <main className="container mx-auto flex max-w-6xl flex-col gap-8 px-4 py-6 sm:px-6 sm:pb-12 sm:pt-8 lg:px-8">
                 <header className="grid gap-4">
-                    <Button asChild variant="ghost" size="sm" className="-ml-2 w-fit min-w-0 max-w-full justify-start">
-                        <Link href={backHref}>
-                            <ArrowLeft className="h-4 w-4" />
-                            <span className="min-w-0 truncate">{backLabel}</span>
-                            {connectionName ? <span className="max-w-64 truncate text-muted-foreground">/ {connectionName}</span> : null}
-                        </Link>
-                    </Button>
+                    <Link href={backHref} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), '-ml-2 w-fit min-w-0 max-w-full justify-start')}>
+                        <ArrowLeft className="h-4 w-4" />
+                        <span className="min-w-0 truncate">{backLabel}</span>
+                        {connectionName ? <span className="max-w-64 truncate text-muted-foreground">/ {connectionName}</span> : null}
+                    </Link>
 
                     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
                         <div className="min-w-0 max-w-4xl">
@@ -122,12 +121,10 @@ export default async function AgentRunDetailPage({
                         <div className="flex flex-wrap items-start gap-2">
                             <GenerateWorkFromRun runId={workId} />
                             {hasWorkspace ? (
-                                <Button asChild className="w-full justify-self-start sm:w-auto">
-                                    <Link href={workspaceHref}>
-                                        {t('Report.ContinueWorkspace')}
-                                        <ArrowUpRight className="h-4 w-4" />
-                                    </Link>
-                                </Button>
+                                <Link href={workspaceHref} className={cn(buttonVariants(), 'w-full justify-self-start sm:w-auto')}>
+                                    {t('Report.ContinueWorkspace')}
+                                    <ArrowUpRight className="h-4 w-4" />
+                                </Link>
                             ) : (
                                 <Button disabled className="w-full justify-self-start sm:w-auto">
                                     {t('Report.ContinueWorkspace')}

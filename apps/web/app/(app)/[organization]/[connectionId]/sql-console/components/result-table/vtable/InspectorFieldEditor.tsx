@@ -147,10 +147,17 @@ export function InspectorFieldEditor({ rowIndex, column, value, state, onChange,
                 <Select
                     value={draft}
                     disabled={readOnly}
-                    onOpenChange={open => {
+                    onOpenChange={(open, details) => {
                         booleanSelectOpenRef.current = open;
+                        if (details.reason === 'outside-press') handleBlur();
+                        if (details.reason === 'escape-key') {
+                            setDraft(initialDraft);
+                            setDirty(false);
+                            setError(null);
+                        }
                     }}
                     onValueChange={nextValue => {
+                        if (nextValue === null) return;
                         setDraft(nextValue);
                         setDirty(true);
                         setError(null);
@@ -165,18 +172,14 @@ export function InspectorFieldEditor({ rowIndex, column, value, state, onChange,
                         onBlur={() => {
                             if (!booleanSelectOpenRef.current) handleBlur();
                         }}
-                        onKeyDown={handleKeyDown}
+                        onKeyDown={event => {
+                            handleKeyDown(event);
+                            if (event.defaultPrevented) event.preventBaseUIHandler();
+                        }}
                     >
                         <SelectValue placeholder="NULL" />
                     </SelectTrigger>
-                    <SelectContent
-                        onPointerDownOutside={handleBlur}
-                        onEscapeKeyDown={() => {
-                            setDraft(initialDraft);
-                            setDirty(false);
-                            setError(null);
-                        }}
-                    >
+                    <SelectContent>
                         <SelectItem value="true">{t('VTable.Inspector.BooleanTrue')}</SelectItem>
                         <SelectItem value="false">{t('VTable.Inspector.BooleanFalse')}</SelectItem>
                     </SelectContent>

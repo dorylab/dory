@@ -64,7 +64,7 @@ function ContextMenuItemWithReason({ disabledReason, disabled, className, childr
 
     return (
         <Tooltip>
-            <TooltipTrigger asChild>{item}</TooltipTrigger>
+            <TooltipTrigger render={item} />
             <TooltipContent side="right" sideOffset={8}>
                 {disabledReason}
             </TooltipContent>
@@ -782,7 +782,7 @@ export default function VTable({
     );
 
     const focusGridCell = useCallback(
-        (row: number, column: string) => {
+        (row: number, column: string, focus: 'grid' | 'editor' = 'grid') => {
             const columnIndex = columns.indexOf(column);
             if (row < 0 || row >= tableRowCount || columnIndex < 0) return;
             const cell = { row, col: column };
@@ -796,7 +796,8 @@ export default function VTable({
                 rowIndex: row + 1,
                 columnIndex: columnIndex + 1,
             });
-            requestAnimationFrame(() => gridContainerRef.current?.focus({ preventScroll: true }));
+            // An inline editor focuses itself on mount. Refocusing the grid would commit it on blur.
+            if (focus === 'grid') requestAnimationFrame(() => gridContainerRef.current?.focus({ preventScroll: true }));
         },
         [columns, tableRowCount],
     );
@@ -835,10 +836,9 @@ export default function VTable({
                 targets,
             });
             if (targets.length === 1) {
-                focusGridCell(row, column);
+                focusGridCell(row, column, 'editor');
             } else {
                 setFocusedCell({ row, col: column });
-                requestAnimationFrame(() => gridContainerRef.current?.focus({ preventScroll: true }));
             }
         },
         [focusGridCell, getDisplayRow, getEffectiveCellState],
@@ -1716,10 +1716,16 @@ export default function VTable({
                     cellEditState.kind === 'boolean' ? (
                         <Select
                             value={editingCell.draft}
-                            onOpenChange={open => {
+                            onOpenChange={(open, details) => {
                                 booleanSelectOpenRef.current = open;
+                                if (details.reason === 'outside-press') commitCellEdit();
+                                if (details.reason === 'escape-key') {
+                                    editingCancelledRef.current = true;
+                                    setEditingCell(null);
+                                    gridContainerRef.current?.focus({ preventScroll: true });
+                                }
                             }}
-                            onValueChange={value => setEditingCell(current => (current ? { ...current, draft: value, error: null } : current))}
+                            onValueChange={value => value !== null && setEditingCell(current => (current ? { ...current, draft: value, error: null } : current))}
                         >
                             <SelectTrigger
                                 autoFocus
@@ -1740,31 +1746,24 @@ export default function VTable({
                                     event.stopPropagation();
                                     if (event.key === 'Escape') {
                                         event.preventDefault();
+                                        event.preventBaseUIHandler();
                                         editingCancelledRef.current = true;
                                         setEditingCell(null);
                                         gridContainerRef.current?.focus({ preventScroll: true });
                                     } else if (event.key === 'Enter') {
                                         event.preventDefault();
+                                        event.preventBaseUIHandler();
                                         commitCellEdit();
                                     } else if (event.key === 'Tab') {
                                         event.preventDefault();
+                                        event.preventBaseUIHandler();
                                         commitCellEdit(event.shiftKey ? 'previous' : 'next');
                                     }
                                 }}
                             >
                                 <SelectValue placeholder="NULL" />
                             </SelectTrigger>
-                            <SelectContent
-                                onMouseDown={event => event.stopPropagation()}
-                                onKeyDown={event => event.stopPropagation()}
-                                onPointerDownOutside={() => commitCellEdit()}
-                                onEscapeKeyDown={event => {
-                                    event.preventDefault();
-                                    editingCancelledRef.current = true;
-                                    setEditingCell(null);
-                                    gridContainerRef.current?.focus({ preventScroll: true });
-                                }}
-                            >
+                            <SelectContent onMouseDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
                                 <SelectItem value="true">true</SelectItem>
                                 <SelectItem value="false">false</SelectItem>
                             </SelectContent>
@@ -2098,22 +2097,28 @@ export default function VTable({
 
     return (
         <ContextMenu>
-            <ContextMenuTrigger asChild>
-                <div ref={externalPayload ? undefined : setContainer} className="relative w-full h-full border overflow-hidden flex flex-col bg-card" data-testid="vtable-surface">
-                    {showFiltersBar && (
-                        <VTableFilters
-                            activeFilters={activeFilters}
-                            columnsRaw={columnsRaw ?? []}
-                            onUpsertFilter={setColumnFilter}
-                            onRemoveFilter={removeFilter}
-                            onClearAllFilters={clearAllFilters}
-                        />
-                    )}
+            <ContextMenuTrigger
+                render={
+                    <div
+                        ref={externalPayload ? undefined : setContainer}
+                        className="relative w-full h-full border overflow-hidden flex flex-col bg-card"
+                        data-testid="vtable-surface"
+                    />
+                }
+            >
+                {showFiltersBar && (
+                    <VTableFilters
+                        activeFilters={activeFilters}
+                        columnsRaw={columnsRaw ?? []}
+                        onUpsertFilter={setColumnFilter}
+                        onRemoveFilter={removeFilter}
+                        onClearAllFilters={clearAllFilters}
+                    />
+                )}
 
-                    {/* Grid */}
-                    <div ref={gridContainerRef} className="flex-1 min-h-0 outline-none" tabIndex={0} onKeyDown={onGridKeyDown} onPaste={handleGridPaste}>
-                        {gridElement}
-                    </div>
+                {/* Grid */}
+                <div ref={gridContainerRef} className="flex-1 min-h-0 outline-none" tabIndex={0} onKeyDown={onGridKeyDown} onPaste={handleGridPaste}>
+                    {gridElement}
                 </div>
             </ContextMenuTrigger>
 
@@ -2137,7 +2142,7 @@ export default function VTable({
                     <ContextMenuGroup>
                         {sel.mode === 'singleCell' ? (
                             <ContextMenuItem
-                                onSelect={() => {
+                                onClick={() => {
                                     openCellInspector(sel.cell.row, sel.cell.col);
                                 }}
                             >
@@ -2145,7 +2150,7 @@ export default function VTable({
                             </ContextMenuItem>
                         ) : null}
                         <ContextMenuItem
-                            onSelect={() => {
+                            onClick={() => {
                                 openRowInspector(sel.mode === 'singleCell' ? sel.cell.row : sel.row);
                             }}
                         >
@@ -2162,7 +2167,7 @@ export default function VTable({
                                 <ContextMenuItemWithReason
                                     disabled={!canSetSelectedCells}
                                     disabledReason={!canSetSelectedCells ? editDisabledReason : undefined}
-                                    onSelect={() => {
+                                    onClick={() => {
                                         const anchor =
                                             sameColumnActionTargets?.find(target => target.rowIndex === contextCell?.row && target.column === contextCell.col) ??
                                             sameColumnActionTargets?.[0];
@@ -2176,7 +2181,7 @@ export default function VTable({
                             <ContextMenuItemWithReason
                                 disabled={!canPasteSelection}
                                 disabledReason={!canPasteSelection ? editDisabledReason : undefined}
-                                onSelect={async event => {
+                                onClick={async event => {
                                     event.stopPropagation();
                                     try {
                                         if (!navigator.clipboard?.readText) throw new Error('clipboard unavailable');
@@ -2192,7 +2197,7 @@ export default function VTable({
                                 <ContextMenuItemWithReason
                                     disabled={!canFillDown}
                                     disabledReason={!canFillDown ? editDisabledReason : undefined}
-                                    onSelect={() => {
+                                    onClick={() => {
                                         if (!sameColumnActionTargets || !fillSource) return;
                                         applyBatchChanges(
                                             sameColumnActionTargets.map(target => ({
@@ -2209,7 +2214,7 @@ export default function VTable({
                             <ContextMenuItemWithReason
                                 disabled={!canSetSelectionToNull}
                                 disabledReason={!canSetSelectionToNull ? editDisabledReason : undefined}
-                                onSelect={() => {
+                                onClick={() => {
                                     applyBatchChanges(
                                         actionTargets.map(target => ({
                                             ...target,
@@ -2224,7 +2229,7 @@ export default function VTable({
                             <ContextMenuItemWithReason
                                 disabled={!canRevertSelection}
                                 disabledReason={!canRevertSelection ? editDisabledReason : undefined}
-                                onSelect={() => {
+                                onClick={() => {
                                     if (changedActionTargets.length === 1) {
                                         const [target] = changedActionTargets;
                                         if (target) onRevertCell?.(target.rowIndex, target.column);
@@ -2251,7 +2256,7 @@ export default function VTable({
                 <ContextMenuGroup>
                     <ContextMenuItem
                         disabled={!hasAnySelection}
-                        onSelect={async e => {
+                        onClick={async e => {
                             e.stopPropagation();
                             await copySelectedCellsTSV();
                         }}
@@ -2260,7 +2265,7 @@ export default function VTable({
                     </ContextMenuItem>
                     {contextCell ? (
                         <ContextMenuItem
-                            onSelect={async e => {
+                            onClick={async e => {
                                 e.stopPropagation();
                                 const row = getDisplayRow(contextCell.row)?.rowData ?? {};
                                 await copyText(JSON.stringify(row, null, 2));
@@ -2270,7 +2275,7 @@ export default function VTable({
                         </ContextMenuItem>
                     ) : null}
                     <ContextMenuItem
-                        onSelect={async e => {
+                        onClick={async e => {
                             e.stopPropagation();
                             await copySelectedCellsTSVWithHeader();
                         }}
@@ -2284,7 +2289,7 @@ export default function VTable({
                 <ContextMenuGroup>
                     {showFilterAction ? (
                         <ContextMenuItem
-                            onSelect={e => {
+                            onClick={e => {
                                 e.stopPropagation();
                                 const cell = focusedCell ?? (selectedCells.size > 0 ? parseCK([...selectedCells][0]) : null);
                                 if (!cell) return;
@@ -2296,7 +2301,7 @@ export default function VTable({
                     ) : null}
                     <ContextMenuItem
                         disabled={!hasAnySelection}
-                        onSelect={e => {
+                        onClick={e => {
                             e.stopPropagation();
                             downloadSelectionAsCSV(true);
                         }}

@@ -7,7 +7,7 @@ import type { RunReportStatus } from '@dory/shared/types/work-document';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { useGuestAi } from '@/components/guest-ai';
 import { aiErrorMessage, isAiSetupError } from '@/lib/ai/errors';
@@ -55,9 +55,9 @@ export function GenerateWorkFromRun({ runId }: { runId: string }) {
     }, [client, documentId, organization]);
     if (documentId)
         return (
-            <Button asChild variant="outline">
-                <Link href={`/${organization}/reports/${documentId}`}>{report('ViewReport')}</Link>
-            </Button>
+            <Link href={`/${organization}/reports/${documentId}`} className={buttonVariants({ variant: 'outline' })}>
+                {report('ViewReport')}
+            </Link>
         );
     const running = start.isPending || generation.data?.status === 'running';
     const error = start.error ?? (generation.data?.status === 'failed' ? generation.data.error : generation.error);

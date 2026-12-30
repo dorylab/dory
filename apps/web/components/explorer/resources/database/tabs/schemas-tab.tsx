@@ -76,7 +76,7 @@ export function SchemasTab(props: SchemasTabProps) {
     const table = useTable({ features: stickyTableFeatures, data: visibleRows, columns });
 
     return (
-        <TooltipProvider delayDuration={200}>
+        <TooltipProvider delay={200}>
             <div className="space-y-3 pt-1">
                 <div className="relative w-full sm:w-56">
                     <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

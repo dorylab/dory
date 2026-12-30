@@ -38,7 +38,7 @@ export function LanguageSelect() {
     };
 
     return (
-        <Select value={locale} onValueChange={handleChange} disabled={isPending}>
+        <Select value={locale} onValueChange={value => value !== null && handleChange(value)} disabled={isPending}>
             <SelectTrigger className="h-8 w-[180px] justify-between">
                 <SelectValue placeholder={t('Language.Placeholder')} />
             </SelectTrigger>

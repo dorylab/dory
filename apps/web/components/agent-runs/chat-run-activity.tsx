@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChatLink } from '@/components/work-documents/chat-link';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { ChevronRight, Database, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -302,13 +302,13 @@ export function ChatRunActivity({
             )}
             {showLinks && ended && data && hasProcess && (
                 <div className="mb-3 flex flex-wrap gap-2">
-                    <Button asChild size="sm" variant="outline">
-                        <ChatLink href={data.runHref}>{t('Chat.ViewRun')}</ChatLink>
-                    </Button>
+                    <ChatLink href={data.runHref} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                        {t('Chat.ViewRun')}
+                    </ChatLink>
                     {data.workspaceHref && (
-                        <Button asChild size="sm" variant="ghost">
-                            <ChatLink href={data.workspaceHref}>{t('Chat.OpenWorkspace')}</ChatLink>
-                        </Button>
+                        <ChatLink href={data.workspaceHref} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                            {t('Chat.OpenWorkspace')}
+                        </ChatLink>
                     )}
                 </div>
             )}

@@ -273,16 +273,14 @@ function SharedDetail({ id, conversation, identity }: { id: string; conversation
                     <ReportSubscribeButton canDownload={item.actions.includes('download')} documentId={item.documentId} shareId={id} />
                 )}
                 {item.actions.includes('download') && (
-                    <Button size="sm" variant="outline" asChild>
-                        <a href={path + '?download=1'} download>
-                            {t('download')}
-                        </a>
+                    <Button size="sm" variant="outline" nativeButton={false} render={<a href={path + '?download=1'} download />}>
+                        {t('download')}
                     </Button>
                 )}
                 {item.actions.includes('ask') && <StartReaderWork shareId={id} selection={selection} resume={conversation} disabled={detail.isFetching} refresh={refresh} />}
                 {item.actions.includes('ask') && !conversation && item.questions.length > 0 && (
-                    <Button size="sm" asChild>
-                        <Link href={`/${organization}/work/shared/${id}`}>{t('myWork')}</Link>
+                    <Button size="sm" nativeButton={false} render={<Link href={`/${organization}/work/shared/${id}`} />}>
+                        {t('myWork')}
                     </Button>
                 )}
             </div>

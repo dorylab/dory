@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { AiSetupNotice } from '@/components/ai-setup-notice';
 import { executeActionClient } from '@/lib/actions/client';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Input } from '@/registry/new-york-v4/ui/input';
@@ -221,9 +221,9 @@ function Review({ proposal, refresh, close }: { proposal: KnowledgeProposal; ref
                                     </Button>
                                 </div>
                             )}
-                            <Button asChild variant="link" size="sm">
-                                <ChatLink href={'/' + encodeURIComponent(organization) + '/knowledge'}>{t('manage')}</ChatLink>
-                            </Button>
+                            <ChatLink href={'/' + encodeURIComponent(organization) + '/knowledge'} className={buttonVariants({ variant: 'link', size: 'sm' })}>
+                                {t('manage')}
+                            </ChatLink>
                             <Button variant="ghost" size="sm" onClick={refresh}>
                                 {t('refresh')}
                             </Button>
@@ -234,7 +234,9 @@ function Review({ proposal, refresh, close }: { proposal: KnowledgeProposal; ref
                             <Select
                                 value={target?.id ?? ''}
                                 disabled={busy}
-                                onValueChange={knowledgeModelId => updated({ ...(draft.sourceId ? original : draft), sourceId: undefined, knowledgeModelId })}
+                                onValueChange={knowledgeModelId =>
+                                    knowledgeModelId !== null && updated({ ...(draft.sourceId ? original : draft), sourceId: undefined, knowledgeModelId })
+                                }
                             >
                                 <SelectTrigger className="w-full" aria-label={t('target')}>
                                     <SelectValue placeholder={t('choose')} />
@@ -285,22 +287,21 @@ function Review({ proposal, refresh, close }: { proposal: KnowledgeProposal; ref
                                     </p>
                                     <p className="line-clamp-4 whitespace-pre-wrap text-xs text-muted-foreground">{c.excerpt}</p>
                                     <div className="flex flex-wrap gap-2">
-                                        <Button asChild variant="link" size="sm">
-                                            <ChatLink
-                                                href={
-                                                    c.revision
-                                                        ? versionLink(organization, { knowledgeModelId: draft.knowledgeModelId, sourceId: c.id, revision: c.revision })
-                                                        : '/' +
-                                                          encodeURIComponent(organization) +
-                                                          '/knowledge/' +
-                                                          encodeURIComponent(draft.knowledgeModelId) +
-                                                          '?tab=documents&file=' +
-                                                          encodeURIComponent(c.id)
-                                                }
-                                            >
-                                                {t('open')}
-                                            </ChatLink>
-                                        </Button>
+                                        <ChatLink
+                                            href={
+                                                c.revision
+                                                    ? versionLink(organization, { knowledgeModelId: draft.knowledgeModelId, sourceId: c.id, revision: c.revision })
+                                                    : '/' +
+                                                      encodeURIComponent(organization) +
+                                                      '/knowledge/' +
+                                                      encodeURIComponent(draft.knowledgeModelId) +
+                                                      '?tab=documents&file=' +
+                                                      encodeURIComponent(c.id)
+                                            }
+                                            className={buttonVariants({ variant: 'link', size: 'sm' })}
+                                        >
+                                            {t('open')}
+                                        </ChatLink>
                                         {c.editable && c.relation !== 'duplicate' && (
                                             <Button size="sm" variant="outline" onClick={() => preview.mutate({ ...draft, sourceId: c.id, fileName: c.fileName })}>
                                                 {t('update')}

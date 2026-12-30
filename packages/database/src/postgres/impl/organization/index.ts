@@ -1,7 +1,7 @@
 import { resolveSourceScope, type SourcePolicy } from '@dory/shared/types/source-scope';
 import { changeSourceAccess, sourceDirectory, type ScopeChange } from './source-access';
 export { SourceAccessError } from './source-access';
-import { comparisonRuns, queryRuns, resultSets, resultSetExports, roleSourcePolicies } from '../../schemas';
+import { connections, uploadedSources, comparisonRuns, queryRuns, resultSets, resultSetExports, roleSourcePolicies } from '../../schemas';
 import { getClient } from '@dory/database/postgres/client';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { PostgresDBClient } from '@dory/shared';
@@ -155,7 +155,13 @@ export class PostgresOrganizationsRepository {
 
     async resolveAccess(organizationId: string, userId: string) {
         const [row] = await this.db
-            .select({ organization: organizations, role: organizationMembers.role, permission: organizationRole.permission, policy: roleSourcePolicies.policy })
+            .select({
+                organization: organizations,
+                memberId: organizationMembers.id,
+                role: organizationMembers.role,
+                permission: organizationRole.permission,
+                policy: roleSourcePolicies.policy,
+            })
             .from(organizations)
             .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, organizations.id), eq(organizationMembers.userId, userId)))
             .leftJoin(organizationRole, and(eq(organizationRole.organizationId, organizations.id), eq(organizationRole.role, organizationMembers.role)))
@@ -167,6 +173,14 @@ export class PostgresOrganizationsRepository {
         const { id, name, slug } = row.organization;
         const policy: SourcePolicy = row.role === 'owner' || row.role === 'admin' ? { mode: 'all' } : (row.policy ?? { mode: 'none' });
         const sourceScope = resolveSourceScope(policy, policy.mode === 'rules' ? (await this.sourceDirectory(id)).sources : []);
+        if (sourceScope && row.role === 'member') {
+            const uploads = await this.db
+                .select({ id: connections.id })
+                .from(uploadedSources)
+                .innerJoin(connections, eq(connections.id, uploadedSources.connectionId))
+                .where(and(eq(uploadedSources.memberId, row.memberId), eq(connections.organizationId, id), isNull(connections.deletedAt)));
+            sourceScope.read = [...new Set([...sourceScope.read, ...uploads.map(item => item.id)])];
+        }
         return {
             source: 'local' as const,
             sourceScope,

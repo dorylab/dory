@@ -91,7 +91,7 @@ export function TableIndexesTab({ connectionId, database, table, emptyText }: Ta
     });
 
     return (
-        <TooltipProvider delayDuration={200}>
+        <TooltipProvider delay={200}>
             <div className="space-y-3 pt-1">
                 <div className="border rounded-lg overflow-hidden">
                     <StickyDataTable

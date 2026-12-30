@@ -23,6 +23,8 @@ import {
     type RemoteConfig,
 } from './index.ts';
 
+export { tableContinuationSchema, tableMetadata, tableResult, tableResultPage, type TableResult } from './analysis.ts';
+
 export type DriverOperations = Omit<DriverConnection, 'capabilities'> & Partial<Pick<DriverConnection, 'capabilities'>>;
 export interface DriverDefinition<Config extends DriverConfig | RemoteConfig> {
     /** Accept the driver section of the manifest. Only the two feature lists leave the driver. */
@@ -52,6 +54,7 @@ const scanPage = z.object({
     rows: z.array(z.record(z.string(), z.unknown())),
     nextOffset: z.int().nonnegative(),
     hasMore: z.boolean(),
+    partial: z.boolean().optional(),
     total: z.int().nonnegative().optional(),
 });
 

@@ -38,22 +38,26 @@ export function DataSourceCell({ dataSource, emptyLabel = 'Unknown', className }
     ].filter(row => row.value);
 
     return (
-        <HoverCard openDelay={120} closeDelay={80}>
-            <HoverCardTrigger asChild>
-                <div
-                    className={cn(
-                        'group flex w-fit max-w-[280px] cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
-                        className,
-                    )}
-                    tabIndex={0}
-                >
-                    <div className="flex size-6 shrink-0 items-center justify-center rounded-md border bg-background transition-colors group-hover:border-foreground/30">
-                        <DatabaseTypeIcon type={connectionType} className="max-h-4 max-w-4" fallbackClassName="text-[10px]" />
-                    </div>
-                    <div className="min-w-0">
-                        <div className="truncate font-medium text-foreground transition-colors group-hover:text-foreground" title={connectionLabel}>
-                            {connectionLabel}
-                        </div>
+        <HoverCard>
+            <HoverCardTrigger
+                delay={120}
+                closeDelay={80}
+                render={
+                    <div
+                        className={cn(
+                            'group flex w-fit max-w-[280px] cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
+                            className,
+                        )}
+                        tabIndex={0}
+                    />
+                }
+            >
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-md border bg-background transition-colors group-hover:border-foreground/30">
+                    <DatabaseTypeIcon type={connectionType} className="max-h-4 max-w-4" fallbackClassName="text-[10px]" />
+                </div>
+                <div className="min-w-0">
+                    <div className="truncate font-medium text-foreground transition-colors group-hover:text-foreground" title={connectionLabel}>
+                        {connectionLabel}
                     </div>
                 </div>
             </HoverCardTrigger>

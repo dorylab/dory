@@ -109,9 +109,7 @@ export function MariaDbConnectionFields({ form }: { form: UseFormReturn<any> }) 
                                 </span>
                                 <FieldHelp text="Use your MariaDB server hostname or IP address." />
                             </FormLabel>
-                            <FormControl>
-                                <Input placeholder="db.example.com or mariadb://db.example.com/app_db" {...field} />
-                            </FormControl>
+                            <FormControl render={<Input placeholder="db.example.com or mariadb://db.example.com/app_db" {...field} />} />
                             <FormMessage />
                         </FormItem>
                     )}
@@ -136,9 +134,7 @@ export function MariaDbConnectionFields({ form }: { form: UseFormReturn<any> }) 
                             <span>Default Database</span>
                             <FieldHelp text="Optional default MariaDB database to connect to." />
                         </FormLabel>
-                        <FormControl>
-                            <Input placeholder="app_db" {...field} value={field.value ?? ''} />
-                        </FormControl>
+                        <FormControl render={<Input placeholder="app_db" {...field} value={field.value ?? ''} />} />
                         <FormMessage />
                     </FormItem>
                 )}

@@ -9,7 +9,7 @@ import { useTranslations } from 'next-intl';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { devPath } from '@/lib/apps/development';
 import { useAppError } from '@/lib/apps/client';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
 import { useDevelopment } from './host';
 
@@ -59,9 +59,9 @@ export function DevelopmentProjects() {
                         <Square />
                         {t('stop')}
                     </Button>
-                    <Button size="sm" asChild>
-                        <Link href={workspaceEntry(devPath(organization, id, manifest.workspace.defaultView), manifest)}>{center('open')}</Link>
-                    </Button>
+                    <Link href={workspaceEntry(devPath(organization, id, manifest.workspace.defaultView), manifest)} className={buttonVariants({ size: 'sm' })}>
+                        {center('open')}
+                    </Link>
                 </div>
             ))}
         </div>

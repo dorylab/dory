@@ -2,7 +2,9 @@
 
 Use Node.js 24 or later with npm. For integrated debugging install a Developer Kit enabled Dory Desktop on an Apple Silicon Mac. Keep your editor and terminal open. You can start with a browser alone and sample data. No Dory checkout, signing key, database credentials or custom Electron build is needed once the npm packages and Desktop release are available.
 
-For the [portable 1.1.0 kit](https://github.com/dorylab/dory-apps/releases/download/app-kit-v1.1.0/Dory-App-Kit-1.1.0.zip), unpack the archive and run `node /path/to/kit/create.mjs my-events --template event-explorer --yes` in place of the npx command below. The launcher uses the bundled npm packages and a temporary loopback registry. Other dependencies still come from npm. Commit the generated `vendor/` directory and lockfiles for reproducible installs.
+For the [portable 1.2.0 kit](https://github.com/dorylab/dory-apps/releases/download/app-kit-v1.2.0/Dory-App-Kit-1.2.0.zip), unpack the archive and run `node /path/to/kit/create.mjs my-events --template event-explorer --yes` in place of the npx command below. The launcher uses the bundled npm packages and a temporary loopback registry. Other dependencies still come from npm. Commit the generated `vendor/` directory and lockfiles for reproducible installs.
+
+For a working example of source aggregation, pagination and Knowledge metadata on Dory 0.45.0+, use the [orders-example template](work.md).
 
 ## First ten minutes
 

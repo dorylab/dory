@@ -1,5 +1,9 @@
 import type {
     APP_API_VERSION,
+    MutationCommand,
+    MutationResponse,
+    TaskCommand,
+    TaskResponse,
     AiAuthorization,
     ResultSet,
     BackendAvailability,
@@ -132,6 +136,9 @@ export interface DoryApp<C extends AppContract = AppContract> {
         remove(input: Pick<ConnectionAppView, 'id' | 'version'>, options?: RequestOptions): Promise<void>;
     };
     driver: {
+        /** Host-owned, connection-scoped task. The workspace mediates confirmation. */
+        task<T extends TaskCommand>(args: T, options?: RequestOptions): Promise<TaskResponse<T>>;
+        mutate(change: MutationCommand, options?: RequestOptions): Promise<MutationResponse>;
         invoke<T = unknown>(method: string, args: Record<string, unknown>, options?: RequestOptions): Promise<T>;
     };
     workspace: {
@@ -156,6 +163,7 @@ type Method =
     | 'describeTable'
     | 'scan'
     | 'invoke'
+    | 'pluginTask'
     | 'openView'
     | 'saveResults'
     | 'saveViewState';
@@ -354,6 +362,8 @@ export async function createDoryApp<C extends AppContract = AppContract>(options
             remove: (input, options) => request('removeView', input, options),
         },
         driver: {
+            task: (args, options) => request('pluginTask', args, options),
+            mutate: (change, options) => request('pluginTask', { op: 'change', change }, options),
             invoke: (method, args, options) => request('invoke', { method, args }, options),
         },
         workspace: {

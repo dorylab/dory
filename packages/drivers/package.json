@@ -20,6 +20,7 @@
         "./work-writes": "./src/work-writes.ts",
         "./table-mutations": "./src/table-mutations.ts",
         "./config": "./src/config/index.ts",
+        "./database/duckdb/local-files": "./src/database/duckdb/local-files.ts",
         "./database/duckdb/attachments": "./src/database/duckdb/attachments.ts"
     },
     "scripts": {
@@ -35,7 +36,7 @@
         "@dory/import": "0.1.0",
         "@dory/schema-compare": "0.1.0",
         "@duckdb/node-api": "^1.5.2-r.1",
-        "@getdory/app-protocol": "1.1.0",
+        "@getdory/app-protocol": "1.2.0",
         "better-sqlite3": "^12.11.1",
         "mssql": "^12.8.9",
         "mysql2": "^3.25.0",

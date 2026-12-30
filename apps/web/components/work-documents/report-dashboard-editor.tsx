@@ -92,11 +92,9 @@ export function DashboardEditor({ content, pages, filters, items, onSave }: { it
                 setOpen(next);
             }}
         >
-            <DialogTrigger asChild>
-                <Button size="sm" variant="outline" className="h-7 text-xs" data-testid="report-dashboard-config">
-                    <Settings2 />
-                    {t('configure')}
-                </Button>
+            <DialogTrigger render={<Button size="sm" variant="outline" className="h-7 text-xs" data-testid="report-dashboard-config" />}>
+                <Settings2 />
+                {t('configure')}
             </DialogTrigger>
             <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-3xl">
                 <DialogHeader>
@@ -294,11 +292,7 @@ export function PlacementEditor({
                         setOpen(next);
                     }}
                 >
-                    <DialogTrigger asChild>
-                        <Button size="sm" className="h-7 text-xs" variant="outline" data-testid="report-binding-editor">
-                            {t('binding')}
-                        </Button>
-                    </DialogTrigger>
+                    <DialogTrigger render={<Button size="sm" className="h-7 text-xs" variant="outline" data-testid="report-binding-editor" />}>{t('binding')}</DialogTrigger>
                     <DialogContent className="flex max-h-[85dvh] flex-col">
                         <DialogHeader>
                             <DialogTitle>

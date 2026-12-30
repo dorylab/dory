@@ -66,14 +66,16 @@ export function ConnectionUrlField({ form, type }: { form: UseFormReturn<FieldVa
                     <span className="text-xs font-normal text-muted-foreground">({t('Optional')})</span>
                 </FormLabel>
                 <Tooltip>
-                    <TooltipTrigger asChild>
-                        <button
-                            type="button"
-                            className="inline-flex size-4 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
-                            aria-label={t('Connection URL Help')}
-                        >
-                            <CircleHelp className="size-4" />
-                        </button>
+                    <TooltipTrigger
+                        render={
+                            <button
+                                type="button"
+                                className="inline-flex size-4 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                                aria-label={t('Connection URL Help')}
+                            />
+                        }
+                    >
+                        <CircleHelp className="size-4" />
                     </TooltipTrigger>
                     <TooltipContent side="top" align="start" sideOffset={6} className="max-w-64 text-left leading-relaxed">
                         {t('Connection URL Help')}

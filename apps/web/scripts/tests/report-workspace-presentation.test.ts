@@ -67,7 +67,8 @@ test('mapping covers aggregation, grouping, filters and search without changing 
 test('adoption compares result identity and normalized chart config, not SQL or object key order', () => {
     const evidence = { artifactId: 'data' } as WorkEvidence;
     assert.equal(resultUsedBy([chart], evidence).length, 1);
-    assert.equal(resultUsedBy([chart], evidence, { ...chart.chartSpec!, chartColorPreset: 'blue' }).length, 1);
+    assert.equal(resultUsedBy([chart], evidence, { ...chart.chartSpec!, chartColorPreset: undefined }).length, 1);
+    assert.equal(resultUsedBy([chart], evidence, { ...chart.chartSpec!, chartColorPreset: 'blue' }).length, 0);
     assert.equal(resultUsedBy([chart], evidence, { ...chart.chartSpec!, chartType: 'line' }).length, 0);
     assert.equal(resultUsedBy([chart], { artifactId: 'other' } as WorkEvidence).length, 0);
 });

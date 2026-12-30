@@ -51,8 +51,8 @@ export function FolderItem({
                     'group flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left',
                     'transition-[transform,background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transform-none motion-reduce:transition-none',
                     'border border-transparent hover:border-muted-foreground/20 hover:bg-muted/40',
-                    isDropTarget && 'scale-[1.015] border-primary/35 bg-primary/8 shadow-[0_8px_24px_-18px_hsl(var(--primary)/0.55)]',
-                    isAbsorbing && 'scale-[1.02] border-primary/40 bg-primary/10 shadow-[0_10px_28px_-16px_hsl(var(--primary)/0.6)]',
+                    isDropTarget && 'scale-[1.015] border-primary/35 bg-primary/8 shadow-[0_8px_24px_-18px_color-mix(in_oklab,var(--primary)_55%,transparent)]',
+                    isAbsorbing && 'scale-[1.02] border-primary/40 bg-primary/10 shadow-[0_10px_28px_-16px_color-mix(in_oklab,var(--primary)_60%,transparent)]',
                 )}
             >
                 {dragHandleListeners && (
@@ -96,18 +96,20 @@ export function FolderItem({
                     </span>
                 </button>
                 <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-                    <DropdownMenuTrigger asChild>
-                        <button
-                            type="button"
-                            className={cn(
-                                'h-6 w-6 shrink-0 rounded-sm p-0 transition-opacity',
-                                menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-                            )}
-                            onClick={e => e.stopPropagation()}
-                            aria-label={t('SavedQueries.MoreActions')}
-                        >
-                            <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
-                        </button>
+                    <DropdownMenuTrigger
+                        render={
+                            <button
+                                type="button"
+                                className={cn(
+                                    'h-6 w-6 shrink-0 rounded-sm p-0 transition-opacity',
+                                    menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+                                )}
+                                onClick={e => e.stopPropagation()}
+                                aria-label={t('SavedQueries.MoreActions')}
+                            />
+                        }
+                    >
+                        <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent side="right" align="start" sideOffset={8} className="min-w-32 z-50">
                         <DropdownMenuItem

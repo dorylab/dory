@@ -242,7 +242,7 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                             <Select
                                 value={app.directories.find(d => d.handle === app.selection?.handle)?.handle ?? ''}
                                 disabled={app.busy}
-                                onValueChange={handle => app.pick(app.directories.find(d => d.handle === handle))}
+                                onValueChange={handle => handle !== null && app.pick(app.directories.find(d => d.handle === handle))}
                             >
                                 <SelectTrigger aria-label="Amazon S3 / MinIO">
                                     <SelectValue placeholder="Amazon S3 / MinIO" />
@@ -266,7 +266,7 @@ export function AppConnectionFields({ app }: { app: AppConnectionForm }) {
                             <Select
                                 value={app.selection?.handle ?? ''}
                                 disabled={app.busy || app.loadingDirectories || !app.directories.length}
-                                onValueChange={handle => app.pick(app.directories.find(item => item.handle === handle))}
+                                onValueChange={handle => handle !== null && app.pick(app.directories.find(item => item.handle === handle))}
                             >
                                 <SelectTrigger id="app-directory-label" className="w-full" aria-describedby="app-directory-hint">
                                     <SelectValue placeholder={t(app.loadingDirectories ? 'working' : app.directories.length ? 'selectDatabase' : 'noMountedDatabase')} />

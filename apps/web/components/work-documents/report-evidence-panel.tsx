@@ -16,7 +16,7 @@ import { reportEvidenceGroupText } from '@/lib/work-documents/evidence-groups';
 import { hasCompleteReportSnapshot, hasQueryLimit } from '@/lib/work-documents/evidence-preview';
 import { formatWorkValue } from '@/lib/work-documents/render';
 import { buildReportWorkspacePath, reportRunWorkspacePath, type ReportRunOrigin } from '@/lib/work-documents/workspace-url';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -45,6 +45,7 @@ function EvidenceData({
     onBeforeNavigate: (href: string) => void;
 }) {
     const t = useTranslations('WorkDocuments.Evidence');
+    const chartText = useTranslations('DoryUI.ChartResult');
     const reportT = useTranslations('WorkDocuments.Report');
     const organizationId = useOrganizationId();
     const [mode, setMode] = useState<'snapshot' | 'full'>('snapshot');
@@ -106,6 +107,7 @@ function EvidenceData({
                             {new Date(evidence.capturedAt).toLocaleString(locale)}
                         </time>
                     </div>
+                    {evidence.pluginSource?.scope === 'topK' && <p className="text-xs text-muted-foreground">{chartText('TopK')}</p>}
                     {!inspection.fullResultAvailable && <p className="text-muted-foreground">{t('SnapshotOnly')}</p>}
                     {evidence.rowCount == null && <p className="text-muted-foreground">{t('UnknownRange', { shown: evidence.rows.length })}</p>}
                     {sql && hasQueryLimit(sql) && (
@@ -116,7 +118,7 @@ function EvidenceData({
                 </div>
                 <AppliedKnowledgeList citations={evidence.appliedKnowledge} />
                 <div className="space-y-2" data-testid="report-source-query">
-                    {sql ? <ReportQuery sql={sql} /> : <p className="text-sm text-muted-foreground">{t('NoSql')}</p>}
+                    {sql ? <ReportQuery sql={sql} /> : <p className="text-sm text-muted-foreground">{evidence.pluginSource?.method ?? t('NoSql')}</p>}
                 </div>
                 <div className="space-y-3" data-testid="report-data-preview">
                     <div className="flex flex-wrap items-center gap-2">
@@ -239,34 +241,32 @@ function EvidenceData({
             {(inspection.artifactAvailable || inspection.canOpenWorkspace) && (
                 <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-card px-6 py-4">
                     {inspection.artifactAvailable && (
-                        <Button variant="outline" size="sm" asChild>
-                            <Link
-                                data-report-evidence-navigation
-                                href={artifactHref}
-                                onClick={event => {
-                                    event.preventDefault();
-                                    onBeforeNavigate(artifactHref);
-                                }}
-                            >
-                                <ExternalLink />
-                                {t('OpenArtifact')}
-                            </Link>
-                        </Button>
+                        <Link
+                            data-report-evidence-navigation
+                            href={artifactHref}
+                            onClick={event => {
+                                event.preventDefault();
+                                onBeforeNavigate(artifactHref);
+                            }}
+                            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                        >
+                            <ExternalLink />
+                            {t('OpenArtifact')}
+                        </Link>
                     )}
-                    {inspection.canOpenWorkspace && (
-                        <Button size="sm" asChild>
-                            <Link
-                                data-report-evidence-navigation
-                                href={workspaceHref}
-                                onClick={event => {
-                                    event.preventDefault();
-                                    onBeforeNavigate(workspaceHref);
-                                }}
-                            >
-                                <Braces />
-                                {t('EditSql')}
-                            </Link>
-                        </Button>
+                    {inspection.canOpenWorkspace && !evidence.pluginSource && (
+                        <Link
+                            data-report-evidence-navigation
+                            href={workspaceHref}
+                            onClick={event => {
+                                event.preventDefault();
+                                onBeforeNavigate(workspaceHref);
+                            }}
+                            className={buttonVariants({ size: 'sm' })}
+                        >
+                            <Braces />
+                            {t('EditSql')}
+                        </Link>
                     )}
                 </div>
             )}
@@ -295,6 +295,7 @@ export function ReportEvidencePanel({
     const organizationId = useOrganizationId();
     const [selectedIndex, setSelectedIndex] = useState<number | null>('artifactId' in selection ? 0 : null);
     const list = useRef<HTMLDivElement>(null);
+    const headingRef = useRef<HTMLHeadingElement>(null);
     const scroll = useRef(0);
     const group = 'groupId' in selection ? document.content.evidenceGroups?.find(item => item.id === selection.groupId) : undefined;
     const references = 'artifactId' in selection ? [{ artifactId: selection.artifactId, explanation: undefined }] : (group?.references ?? []);
@@ -330,22 +331,11 @@ export function ReportEvidencePanel({
             <DialogContent
                 className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[960px]"
                 data-testid="report-evidence-panel"
-                onOpenAutoFocus={event => {
-                    const heading = (event.target as HTMLElement).querySelector<HTMLElement>('[data-slot="dialog-title"]');
-                    if (heading) {
-                        event.preventDefault();
-                        heading.focus();
-                    }
-                }}
-                onCloseAutoFocus={event => {
-                    if (returnFocusRef?.current?.isConnected) {
-                        event.preventDefault();
-                        returnFocusRef.current.focus({ preventScroll: true });
-                    }
-                }}
+                initialFocus={headingRef}
+                finalFocus={() => (returnFocusRef?.current?.isConnected ? returnFocusRef.current : true)}
             >
                 <DialogHeader className="shrink-0 gap-1 border-b px-4 py-4 pe-12 text-start sm:px-6 sm:pe-12">
-                    <DialogTitle tabIndex={-1} className="outline-none">
+                    <DialogTitle ref={headingRef} tabIndex={-1} className="outline-none">
                         {t(group ? 'SupportingEvidence' : 'Title')}
                     </DialogTitle>
                     <DialogDescription className="truncate">{document.title}</DialogDescription>

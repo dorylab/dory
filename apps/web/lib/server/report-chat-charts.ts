@@ -108,7 +108,7 @@ export function resolveReportChatCharts(
                 chart: { type: chart.chartType, xKey, yKeys, ...(chart.options ? { options: chart.options } : {}) },
             });
             if (!visual.success) continue;
-            const source = { chart: original, input: record(part.input ?? part.args), presentation: visual.data.chart };
+            const source = { chart: { ...original, source: chart.source, data: chart.data }, input: record(part.input ?? part.args), presentation: visual.data.chart };
             const prior = matches.get(part.toolCallId) ?? [];
             const copy = prior.find(item => sameVisual(item.visual, visual.data));
             if (!copy) prior.push({ visual: visual.data, source });

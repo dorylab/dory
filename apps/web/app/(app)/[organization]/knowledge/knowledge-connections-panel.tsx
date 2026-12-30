@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 
 import { executeActionClient } from '@/lib/actions/client';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { DriveFolderDialog, LocalFolderDialog } from './folder-connector-dialogs';
@@ -154,19 +154,18 @@ export function KnowledgeSourcesPanel({
     function sourceActions(c: KnowledgeConnectorView) {
         return (
             <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="outline" asChild>
-                    <Link
-                        onClick={event => {
-                            if (onView) {
-                                event.preventDefault();
-                                onView(c.id);
-                            }
-                        }}
-                        href={`?tab=documents&folder=${encodeURIComponent(c.id)}`}
-                    >
-                        {t('ViewDocuments')}
-                    </Link>
-                </Button>
+                <Link
+                    onClick={event => {
+                        if (onView) {
+                            event.preventDefault();
+                            onView(c.id);
+                        }
+                    }}
+                    href={`?tab=documents&folder=${encodeURIComponent(c.id)}`}
+                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                >
+                    {t('ViewDocuments')}
+                </Link>
                 {writable(c.provider) && (
                     <>
                         <Button

@@ -68,7 +68,7 @@ export function AddKnowledgeDocumentDialog({ title, text, connectionIds, onClose
                 </DialogHeader>
                 {models.error ? <p role="alert">{models.error.message}</p> : null}
                 {!models.isPending && !options.length ? <p>{w('DocumentNeedsKnowledge')}</p> : null}
-                <Select value={selected} onValueChange={setSelection} disabled={!options.length}>
+                <Select value={selected} onValueChange={value => value !== null && setSelection(value)} disabled={!options.length}>
                     <SelectTrigger className="w-full" aria-label={w('Knowledge')}>
                         <SelectValue placeholder={w('Knowledge')} />
                     </SelectTrigger>

@@ -2,6 +2,7 @@ import { ActionError, isAgentActor, type ActionContext } from '@dory/actions';
 import { isPluginConnection } from '@getdory/app-protocol';
 
 import { isProductionEnvironment, productionWriteError } from '@/lib/server/production-guard';
+import { attachmentReadAccess } from './attachment-access';
 import type { WebActionServices } from './types';
 
 function forbidden(): never {
@@ -18,14 +19,8 @@ export function allowedSources(ctx: ActionContext<WebActionServices>, level: 're
 // A shared query already belongs to a knowledge base. Its model-scoped
 // readers/editors use the same policy as other verified queries. Operations
 // addressed to an installed data source must prove access to its live session.
-const snapshotRegistration = new Set([
-    'knowledge.create',
-    'knowledge.addDataSource',
-    'knowledge.replaceDataSources',
-    'knowledge.saveQuery',
-    'knowledge.editSavedQuery',
-    'knowledge.createVerifiedQuery',
-]);
+const sourceBinding = new Set(['knowledge.create', 'knowledge.addDataSource', 'knowledge.replaceDataSources']);
+const snapshotRegistration = new Set(['knowledge.saveQuery', 'knowledge.editSavedQuery', 'knowledge.createVerifiedQuery']);
 const snapshotLibrary = new Set(['knowledge.listConnectionQueries', 'knowledge.collectQuery', 'knowledge.listQueryMembershipOptions', 'knowledge.queryOptions']);
 
 // Write actions that target a single connection and must never mutate a production source.
@@ -51,12 +46,22 @@ export async function authorizeSourceAction(ctx: ActionContext<WebActionServices
     await authorizeScopedAction(ctx, action, raw);
     const personal = action.startsWith('savedQuery.');
     const register = snapshotRegistration.has(action);
-    if (!personal && !register && !snapshotLibrary.has(action)) return;
+    if (!personal && !register && !sourceBinding.has(action) && !snapshotLibrary.has(action)) return;
     const input = (raw ?? {}) as { connectionId?: string; sourceConnectionId?: string; connectionIds?: string[] };
     const id = personal ? input.connectionId?.trim() || ctx.currentConnectionId?.trim() : (input.sourceConnectionId ?? input.connectionId);
     const ids = new Set((input.connectionIds ?? []).filter(isPluginConnection));
     if (id && isPluginConnection(id)) ids.add(id);
     if (!ids.size) return;
+    if (sourceBinding.has(action)) {
+        const { knowledgePlugins } = await import('@/lib/server/apps/work-agent');
+        const live = await knowledgePlugins(ctx.services.db, { ...ctx.access, userId: ctx.userId, organizationId: ctx.organizationId }, ctx.signal);
+        for (const id of ids) {
+            const source = live.find(row => row.id === id);
+            if (!source) forbidden();
+            if (!ctx.services.agentPreflight) await ctx.services.db.knowledge.registerSnapshotSource(ctx.organizationId, source);
+        }
+        return;
+    }
     const { resolveSnapshotSource } = await import('@/lib/server/apps/snapshot-source');
     for (const id of ids) {
         const source = await resolveSnapshotSource(ctx, id);
@@ -88,16 +93,24 @@ async function authorizeReportRead(ctx: ActionContext<WebActionServices>, allowe
     if (document.content.evidence.some(item => item.attachmentSource || !item.connectionId || !ids.includes(item.connectionId))) forbidden();
 }
 
-const scopedKnowledgeModelActions = new Set([
-    'knowledge.addDataSource',
-    'knowledge.removeDataSource',
-    'knowledge.replaceDataSources',
-    'knowledge.changeDirectory',
-    'knowledge.createKnowledgeSource',
-    'knowledge.createDocumentBatch',
+const interactiveSourceActions = new Set([
+    ...sourceBinding,
+    'knowledge.metadata',
+    'knowledge.inspectSchema',
+    'knowledge.scheduleSchema',
+    'knowledge.previewSchema',
+    'knowledge.applySchema',
+    'knowledge.saveResultDefinition',
     'knowledge.generateDocumentDraft',
+    'knowledge.createDocumentBatch',
     'knowledge.createDocumentGenerationTask',
     'knowledge.retryDocumentGenerationTask',
+]);
+const scopedKnowledgeModelActions = new Set([
+    ...interactiveSourceActions,
+    'knowledge.removeDataSource',
+    'knowledge.changeDirectory',
+    'knowledge.createKnowledgeSource',
     'knowledge.createVerifiedQuery',
     'knowledge.listQuerySources',
     'knowledge.replaceQuerySources',
@@ -177,6 +190,8 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
             'report.update',
             'knowledge.list',
             'knowledge.navigation',
+            'knowledge.listPlugins',
+            'knowledge.resultTargets',
             // Proposal handlers check the persisted handoff, project and current source grants.
             'knowledge.listVersions',
             'knowledge.getVersion',
@@ -236,7 +251,8 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
         if ((source.connectionId && !links.has(source.connectionId)) || (input.connectionId && !links.has(input.connectionId))) forbidden();
         return;
     }
-    if (action.startsWith('artifact.')) {
+    if (action === 'report.component.refresh') await authorizeReportRead(ctx, allowed, raw);
+    if (action.startsWith('artifact.') || action === 'chat.chart.refresh' || action === 'report.component.refresh') {
         const artifactId = input.artifactId ?? input.sourceArtifactId;
         if (!artifactId) forbidden();
         // An attachment is private to a conversation and has no database id to allowlist.
@@ -250,7 +266,8 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
             });
             if (evidence.attachmentSource && !evidence.connectionId) return;
         }
-        await ctx.services.db.artifacts.get({ organizationId: ctx.organizationId, userId: ctx.userId, allowedIds: allowed, artifactId });
+        const owner = action === 'artifact.get' && agentTurn ? await attachmentReadAccess(ctx) : { userId: ctx.userId };
+        await ctx.services.db.artifacts.get({ organizationId: ctx.organizationId, ...owner, allowedIds: allowed, artifactId });
         return;
     }
     if (action === 'chart.runAnalysis') {
@@ -300,6 +317,7 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
         return;
     }
     if (auto && action.startsWith('knowledge.')) return authorizeWorkKnowledge(ctx, allowed, action, raw);
+    if (ctx.actor.type === 'user' && interactiveSourceActions.has(action)) return authorizeWorkKnowledge(ctx, allowed, action, raw);
     const resultId = action.startsWith('resultSet.') ? input.resultSetId : undefined;
     const sessionId = ['query.session.get', 'query.resultSets.list', 'query.resultSet.viewState.update'].includes(action) ? input.sessionId : undefined;
     if (resultId || sessionId) {

@@ -8,6 +8,7 @@ import { schema } from '@dory/database/schema';
 import { proxyAuthRequest, shouldProxyAuthRequest } from '@/lib/auth/auth-proxy';
 import { ensureOrganizationDefaults } from '@/lib/demo/organization-defaults';
 import { getRuntimeForServer } from '@dory/shared/runtime';
+import { demoEmail, legacyDemoEmails } from '@dory/shared/utils/upload-account';
 import { serializeSignedCookie } from 'better-call';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -15,12 +16,10 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const DEMO_USER = {
-    email: 'demo@getdory.dev',
+    email: demoEmail,
     password: 'demo',
     name: 'Demo User',
 };
-
-const LEGACY_DEMO_EMAILS = ['demo@example.com', 'demo@dory.local'];
 
 export async function POST(req: NextRequest) {
     const runtime = getRuntimeForServer() ?? 'web';
@@ -40,7 +39,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (!existing) {
-        for (const legacyEmail of LEGACY_DEMO_EMAILS) {
+        for (const legacyEmail of legacyDemoEmails) {
             const legacyUser = await ctx.internalAdapter.findUserByEmail(legacyEmail, {
                 includeAccounts: true,
             });
@@ -65,10 +64,7 @@ export async function POST(req: NextRequest) {
     let userId: string;
 
     if (!existing) {
-        const createdUser = await ctx.internalAdapter.createUser(
-            { email: DEMO_USER.email, name: DEMO_USER.name, emailVerified: true },
-            { method: 'email-password' },
-        );
+        const createdUser = await ctx.internalAdapter.createUser({ email: DEMO_USER.email, name: DEMO_USER.name, emailVerified: true }, { method: 'email-password' });
 
         userId = createdUser.id;
 

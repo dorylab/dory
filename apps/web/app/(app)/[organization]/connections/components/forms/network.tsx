@@ -75,9 +75,7 @@ export function RemoteNetworkSection({ form, section, disabled }: { form: UseFor
                             render={({ field }) => (
                                 <FormItem className="flex items-center gap-2">
                                     <FormLabel>{t('Enable')}</FormLabel>
-                                    <FormControl>
-                                        <Switch checked={field.value} onCheckedChange={field.onChange} disabled={disabled} />
-                                    </FormControl>
+                                    <FormControl render={<Switch checked={field.value} onCheckedChange={field.onChange} disabled={disabled} />} />
                                 </FormItem>
                             )}
                         />
@@ -89,9 +87,7 @@ export function RemoteNetworkSection({ form, section, disabled }: { form: UseFor
                                 render={({ field }) => (
                                     <FormItem>
                                         <FormLabel>{t('ConnectionContent.SSH Host Key Fingerprint')}</FormLabel>
-                                        <FormControl>
-                                            <Input placeholder="SHA256:…" {...field} />
-                                        </FormControl>
+                                        <FormControl render={<Input placeholder="SHA256:…" {...field} />} />
                                     </FormItem>
                                 )}
                             />

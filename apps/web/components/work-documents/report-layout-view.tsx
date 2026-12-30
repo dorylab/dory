@@ -64,24 +64,26 @@ export function VisualActions({ visual, onPrompt, canEdit, onSql, onEvidence }: 
     if (!onPrompt && !onSql && !onEvidence) return null;
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 shrink-0 text-muted-foreground"
-                    title={t('actions', { name: visual.title })}
-                    aria-label={t('actions', { name: visual.title })}
-                    data-testid="report-visual-actions"
-                >
-                    <MessageCirclePlus className="size-4" />
-                </Button>
+            <DropdownMenuTrigger
+                render={
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 shrink-0 text-muted-foreground"
+                        title={t('actions', { name: visual.title })}
+                        aria-label={t('actions', { name: visual.title })}
+                        data-testid="report-visual-actions"
+                    />
+                }
+            >
+                <MessageCirclePlus className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-                {onPrompt && <DropdownMenuItem onSelect={() => onPrompt(visual.id, 'ask')}>{t('ask')}</DropdownMenuItem>}
-                {onPrompt && canEdit && <DropdownMenuItem onSelect={() => onPrompt(visual.id, 'edit')}>{t('edit')}</DropdownMenuItem>}
-                {onPrompt && <DropdownMenuItem onSelect={() => onPrompt(visual.id, 'ask', true)}>{t('newWork')}</DropdownMenuItem>}
-                {onEvidence && <DropdownMenuItem onSelect={() => onEvidence(visual.evidenceId)}>{t('evidence')}</DropdownMenuItem>}
-                {onSql && <DropdownMenuItem onSelect={() => onSql({ artifactId: visual.evidenceId, componentId: visual.id })}>{e('OpenWorkspace')}</DropdownMenuItem>}
+                {onPrompt && <DropdownMenuItem onClick={() => onPrompt(visual.id, 'ask')}>{t('ask')}</DropdownMenuItem>}
+                {onPrompt && canEdit && <DropdownMenuItem onClick={() => onPrompt(visual.id, 'edit')}>{t('edit')}</DropdownMenuItem>}
+                {onPrompt && <DropdownMenuItem onClick={() => onPrompt(visual.id, 'ask', true)}>{t('newWork')}</DropdownMenuItem>}
+                {onEvidence && <DropdownMenuItem onClick={() => onEvidence(visual.evidenceId)}>{t('evidence')}</DropdownMenuItem>}
+                {onSql && <DropdownMenuItem onClick={() => onSql({ artifactId: visual.evidenceId, componentId: visual.id })}>{e('OpenWorkspace')}</DropdownMenuItem>}
             </DropdownMenuContent>
         </DropdownMenu>
     );

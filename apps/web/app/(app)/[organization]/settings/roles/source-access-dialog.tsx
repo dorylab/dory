@@ -35,7 +35,7 @@ function GrantIcon({ kind, type }: { kind?: TargetKind; type?: string }) {
 
 function ScopeSelect<T extends string>({ label, value, options, change }: { label: string; value: T; options: { id: T; name: string }[]; change: (id: T) => void }) {
     return (
-        <Select value={value} onValueChange={id => change(id as T)}>
+        <Select value={value} onValueChange={id => id !== null && change(id as T)}>
             <SelectTrigger aria-label={label}>
                 <SelectValue />
             </SelectTrigger>
@@ -234,13 +234,11 @@ function ScopeEditor({ org, canRead, close, formDraft }: EditorProps) {
                                                     </TableCell>
                                                     <TableCell>
                                                         <DropdownMenu>
-                                                            <DropdownMenuTrigger asChild>
-                                                                <Button variant="ghost" size="icon-sm" aria-label={t('actions') + ' · ' + name}>
-                                                                    <EllipsisVertical />
-                                                                </Button>
+                                                            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t('actions') + ' · ' + name} />}>
+                                                                <EllipsisVertical />
                                                             </DropdownMenuTrigger>
                                                             <DropdownMenuContent align="end">
-                                                                <DropdownMenuItem onSelect={() => setRows(rows.filter((_, index) => index !== i))}>{t('remove')}</DropdownMenuItem>
+                                                                <DropdownMenuItem onClick={() => setRows(rows.filter((_, index) => index !== i))}>{t('remove')}</DropdownMenuItem>
                                                             </DropdownMenuContent>
                                                         </DropdownMenu>
                                                     </TableCell>
@@ -314,7 +312,14 @@ function ScopeEditor({ org, canRead, close, formDraft }: EditorProps) {
     );
 }
 
-export function SourceAccessDialog({ org, role, canRead, close, restoreFocus, formDraft }: EditorProps & { role: string; restoreFocus: (event: Event) => void }) {
+export function SourceAccessDialog({
+    org,
+    role,
+    canRead,
+    close,
+    restoreFocus,
+    formDraft,
+}: EditorProps & { role: string; restoreFocus: React.ComponentProps<typeof DialogContent>['finalFocus'] }) {
     const t = useTranslations('SourceAccess');
     const common = useTranslations('Common');
     return (
@@ -326,7 +331,7 @@ export function SourceAccessDialog({ org, role, canRead, close, restoreFocus, fo
         >
             <DialogContent
                 closeLabel={common('close')}
-                onCloseAutoFocus={restoreFocus}
+                finalFocus={restoreFocus}
                 aria-describedby={undefined}
                 className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-2xl"
             >

@@ -164,12 +164,16 @@ export function QueryInsightsFilterBar({ users = [], databases = [], onRefresh, 
                 
                 <DatabaseUsersSelect value={filters.user} users={resolvedUsers} onChange={v => set('user', v as any)} className="w-[168px]" triggerSize="control" />
 
-                
-                <DatabasesSelect className="w-[168px]" value={filters.database} databases={resolvedDatabases.map(db => ({ value: db, label: db }))} onChange={v => set('database', v as any)} triggerSize="control" />
+                <DatabasesSelect
+                    className="w-[168px]"
+                    value={filters.database}
+                    databases={resolvedDatabases.map(db => ({ value: db, label: db }))}
+                    onChange={v => set('database', v as any)}
+                    triggerSize="control"
+                />
 
-                
-                <Select value={filters.queryType} onValueChange={v => set('queryType', v as QueryType)}>
-                        <SelectTrigger size="control" className="w-[168px]">
+                <Select value={filters.queryType} onValueChange={v => v !== null && set('queryType', v as QueryType)}>
+                    <SelectTrigger size="control" className="w-[168px]">
                         <SelectValue placeholder={t('Filters.QueryTypePlaceholder')} />
                     </SelectTrigger>
                     <SelectContent>
@@ -185,12 +189,11 @@ export function QueryInsightsFilterBar({ users = [], databases = [], onRefresh, 
                 {enableDynamicThreshold ? (
                     <div className="flex items-center gap-2">
                         <ToggleGroup
-                            type="single"
                             size="control"
-                            value={thresholdMode}
-                            onValueChange={val => {
+                            value={[thresholdMode]}
+                            onValueChange={([val]) => {
                                 if (!val) return;
-                                setThresholdMode(val as ThresholdMode);
+                                setThresholdMode(val);
                             }}
                         >
                             <ToggleGroupItem value="dynamic">
@@ -226,8 +229,7 @@ export function QueryInsightsFilterBar({ users = [], databases = [], onRefresh, 
                     </div>
                 )}
 
-                
-                <Select value={filters.timeRange} onValueChange={v => set('timeRange', v as TimeRange)}>
+                <Select value={filters.timeRange} onValueChange={v => v !== null && set('timeRange', v as TimeRange)}>
                     <SelectTrigger size="control" className="w-[130px]">
                         <SelectValue />
                     </SelectTrigger>

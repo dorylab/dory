@@ -158,6 +158,7 @@ async function dispatch({ sessionId, method, params, context }: DriverRequest, s
                 page.nextOffset !== call.params.offset + page.rows.length ||
                 typeof page.hasMore !== 'boolean' ||
                 (page.hasMore && page.rows.length === 0) ||
+                (page.partial !== undefined && typeof page.partial !== 'boolean') ||
                 (page.total !== undefined && (!Number.isSafeInteger(page.total) || page.total < 0))
             )
                 throw new Error('DRIVER_ERROR');

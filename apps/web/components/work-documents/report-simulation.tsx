@@ -58,11 +58,9 @@ export function SimulationEditor({ source, initial, onSave }: { source: WorkEvid
                 setOpen(next);
             }}
         >
-            <DialogTrigger asChild>
-                <Button variant="outline" size="sm" className="mt-2 h-7 gap-1 px-2 text-xs" data-testid="report-simulation-editor">
-                    <Calculator className="size-3.5" />
-                    {t('configure')}
-                </Button>
+            <DialogTrigger render={<Button variant="outline" size="sm" className="mt-2 h-7 gap-1 px-2 text-xs" data-testid="report-simulation-editor" />}>
+                <Calculator className="size-3.5" />
+                {t('configure')}
             </DialogTrigger>
             <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-3xl">
                 <DialogHeader>

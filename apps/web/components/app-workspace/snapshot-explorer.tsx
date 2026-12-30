@@ -24,7 +24,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useExplorerRead } from './driver-query';
 import { useFrameBridge } from '@/components/app-development/frame';
 import { viewTarget } from '@/lib/apps/workspace';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { useWorkspaceMemory } from './workspace-memory';
 import { AppFailure } from './session';
@@ -75,15 +76,17 @@ export default function SnapshotExplorer({ session, organization }: { session: A
                 <Panel id="sidebar" minSize="15%" maxSize="40%">
                     <div className="flex h-full min-h-0 flex-col gap-2 bg-background p-2">
                         {back && (
-                            <Button asChild variant="ghost" size="sm" className="min-w-0 justify-start">
-                                <Link href={back}>
-                                    <ArrowLeft />
-                                    <span className="truncate">{t('backTo', { name: manifest.name })}</span>
-                                </Link>
-                            </Button>
+                            <Link href={back} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'min-w-0 justify-start')}>
+                                <ArrowLeft />
+                                <span className="truncate">{t('backTo', { name: manifest.name })}</span>
+                            </Link>
                         )}
                         {scoped && (
-                            <Select value={database ?? ''} disabled={!databases.data?.length} onValueChange={value => void setTarget({ database: value, table: null })}>
+                            <Select
+                                value={database ?? ''}
+                                disabled={!databases.data?.length}
+                                onValueChange={value => value !== null && void setTarget({ database: value, table: null })}
+                            >
                                 <SelectTrigger aria-label={t('database')}>
                                     <SelectValue placeholder={t('database')} />
                                 </SelectTrigger>

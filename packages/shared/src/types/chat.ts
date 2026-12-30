@@ -189,6 +189,7 @@ export interface ChatMessageInsert {
 }
 
 export interface ChatRepository {
+    readChartMessage(params: { organizationId: string; userId: string; sessionId: string; messageId: string }): Promise<ChatMessageRecord | null>;
     updateChartPresentation(params: ChatChartUpdate & { organizationId: string; userId: string }): Promise<ChartOverride>;
     init(): Promise<void>;
 

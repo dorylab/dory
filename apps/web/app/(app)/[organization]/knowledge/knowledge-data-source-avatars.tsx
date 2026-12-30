@@ -43,37 +43,39 @@ export function KnowledgeDataSourceAvatars({ sources }: { sources: DataSource[] 
     if (!sources.length) return null;
     return (
         <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
-                <button
-                    type="button"
-                    aria-label={sources.map(source => source.name).join(' · ')}
-                    className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    onPointerEnter={event => {
-                        if (event.pointerType === 'mouse') show();
-                    }}
-                    onPointerLeave={event => {
-                        if (event.pointerType === 'mouse') scheduleClose();
-                    }}
-                    onFocus={event => {
-                        if (event.currentTarget.matches(':focus-visible')) show();
-                    }}
-                >
-                    <AvatarGroup aria-hidden="true">
-                        {sources.slice(0, 3).map(source => (
-                            <Avatar key={source.connectionId}>
-                                <AvatarFallback>{Array.from(source.name.trim().normalize())[0]?.toUpperCase() || '?'}</AvatarFallback>
-                            </Avatar>
-                        ))}
-                        {sources.length > 3 && <AvatarGroupCount>+{sources.length - 3}</AvatarGroupCount>}
-                    </AvatarGroup>
-                </button>
+            <PopoverTrigger
+                render={
+                    <button
+                        type="button"
+                        aria-label={sources.map(source => source.name).join(' · ')}
+                        className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        onPointerEnter={event => {
+                            if (event.pointerType === 'mouse') show();
+                        }}
+                        onPointerLeave={event => {
+                            if (event.pointerType === 'mouse') scheduleClose();
+                        }}
+                        onFocus={event => {
+                            if (event.currentTarget.matches(':focus-visible')) show();
+                        }}
+                    />
+                }
+            >
+                <AvatarGroup aria-hidden="true">
+                    {sources.slice(0, 3).map(source => (
+                        <Avatar key={source.connectionId}>
+                            <AvatarFallback>{Array.from(source.name.trim().normalize())[0]?.toUpperCase() || '?'}</AvatarFallback>
+                        </Avatar>
+                    ))}
+                    {sources.length > 3 && <AvatarGroupCount>+{sources.length - 3}</AvatarGroupCount>}
+                </AvatarGroup>
             </PopoverTrigger>
             <PopoverContent
                 aria-label={t('ConnectedTo')}
                 align="start"
                 className="w-fit max-w-[min(22rem,calc(100vw-2rem))] p-3"
-                onOpenAutoFocus={event => event.preventDefault()}
-                onCloseAutoFocus={event => event.preventDefault()}
+                initialFocus={false}
+                finalFocus={false}
                 onPointerEnter={() => clearTimeout(closeTimer.current)}
                 onPointerLeave={event => {
                     if (event.pointerType === 'mouse') scheduleClose();

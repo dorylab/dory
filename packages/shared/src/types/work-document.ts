@@ -26,6 +26,7 @@ export type RunReportStatus = { status: 'idle' | 'running' } | { status: 'failed
 export type WorkEvidence = {
     /** Original saved evidence for a separate automation refresh batch. */
     sourceArtifactId?: string;
+    pluginSource?: import('./plugin-result').PluginResultSource | null;
     appliedKnowledge?: import('./knowledge-citation').AppliedKnowledge[];
     snapshotId?: string;
     sourceDatabaseName?: string | null;

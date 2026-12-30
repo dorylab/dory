@@ -63,7 +63,7 @@ export const MessageAction = ({ tooltip, children, label, variant = 'ghost', siz
         return (
             <TooltipProvider>
                 <Tooltip>
-                    <TooltipTrigger asChild>{button}</TooltipTrigger>
+                    <TooltipTrigger render={button} />
                     <TooltipContent>
                         <p>{tooltip}</p>
                     </TooltipContent>

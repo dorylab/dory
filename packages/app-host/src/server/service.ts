@@ -238,9 +238,14 @@ export async function createAppService(storage: string, trust: Trust, driverBoot
         async session(scope, id) {
             return { ...active(scope, id), page: sessions.get(id)!.page, fingerprint: sessions.get(id)!.fingerprint };
         },
-        async call(scope, id, requestId, call, workWrite = false) {
+        async call(scope, id, requestId, call, workMode = false) {
             const session = active(scope, id);
-            const result = await drivers.call(id, requestId, call, workWrite ? { workWrite: true } : isRemoteConsolePage(session, sessions.get(id)?.page));
+            const result = await drivers.call(
+                id,
+                requestId,
+                call,
+                workMode === 'workSqlRead' ? workMode : workMode === true ? { workWrite: true } : isRemoteConsolePage(session, sessions.get(id)?.page),
+            );
             active(scope, id);
             return result;
         },

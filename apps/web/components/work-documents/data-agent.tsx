@@ -406,7 +406,11 @@ export function DataAgent() {
         <>
             <Popover
                 open={resourcesOpen}
-                onOpenChange={open => {
+                onOpenChange={(open, details) => {
+                    if (editingReport && (details.reason === 'outside-press' || details.reason === 'focus-out')) {
+                        details.cancel();
+                        return;
+                    }
                     // Closing the resource popover must not undo selecting a report.
                     if (open || resourcesOpen) void navigatePanel(open ? 'resources' : 'closed');
                 }}
@@ -437,18 +441,20 @@ export function DataAgent() {
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
                             {search.button}
-                            <PopoverTrigger asChild>
-                                <Button
-                                    ref={resourcesButton}
-                                    variant="ghost"
-                                    size="sm"
-                                    title={t('Resources.Title')}
-                                    aria-label={t('Resources.Title')}
-                                    aria-expanded={resourcesOpen}
-                                >
-                                    <ListTree className="size-5" />
-                                    <span className="hidden sm:inline">{workT('Outputs')}</span>
-                                </Button>
+                            <PopoverTrigger
+                                render={
+                                    <Button
+                                        ref={resourcesButton}
+                                        variant="ghost"
+                                        size="sm"
+                                        title={t('Resources.Title')}
+                                        aria-label={t('Resources.Title')}
+                                        aria-expanded={resourcesOpen}
+                                    />
+                                }
+                            >
+                                <ListTree className="size-5" />
+                                <span className="hidden sm:inline">{workT('Outputs')}</span>
                             </PopoverTrigger>
                             <Button
                                 variant="outline"
@@ -589,7 +595,6 @@ export function DataAgent() {
                         context={<WorkContextSummary messages={liveMessages} scope={scope} sourceNames={Object.fromEntries(connections.map(item => [item.id, item.name]))} />}
                         open={resourcesOpen}
                         detailVisible={panel === 'query' || panel === 'artifact'}
-                        editing={editingReport}
                         reports={reports.data?.documents ?? []}
                         messages={liveMessages.length ? liveMessages : (history.data?.messages ?? [])}
                         busy={busy}
@@ -1157,46 +1162,43 @@ function AgentConversation({
                                         </div>
                                     )}
                                 <WorkSqlMessage.Provider value={message.id}>
-                                    {writes.renderReply(
-                                        message.id,
-                                        <MessageRenderer
-                                            sessionId={chatId}
-                                            onChartUpdated={(toolCallId, entry) =>
-                                                setMessages(previous =>
-                                                    previous.map(item =>
-                                                        item.id === message.id
-                                                            ? {
-                                                                  ...item,
-                                                                  metadata: {
-                                                                      ...(item.metadata as Record<string, unknown> | undefined),
-                                                                      chartOverrides: {
-                                                                          ...((item.metadata as { chartOverrides?: Record<string, unknown> } | undefined)?.chartOverrides ?? {}),
-                                                                          [toolCallId]: entry,
-                                                                      },
+                                    <MessageRenderer
+                                        sessionId={chatId}
+                                        onChartUpdated={(toolCallId, entry) =>
+                                            setMessages(previous =>
+                                                previous.map(item =>
+                                                    item.id === message.id
+                                                        ? {
+                                                              ...item,
+                                                              metadata: {
+                                                                  ...(item.metadata as Record<string, unknown> | undefined),
+                                                                  chartOverrides: {
+                                                                      ...((item.metadata as { chartOverrides?: Record<string, unknown> } | undefined)?.chartOverrides ?? {}),
+                                                                      [toolCallId]: entry,
                                                                   },
-                                                              }
-                                                            : item,
-                                                    ),
-                                                )
-                                            }
-                                            message={message}
-                                            userAttachment={sqlChanges.has(message.id) ? <SqlHandoffHistoryCard key="sql-handoff" card={sqlChanges.get(message.id)} /> : null}
-                                            messageIndex={index}
-                                            reports={reports}
-                                            messages={thread}
-                                            status={preparing ? 'submitted' : status}
-                                            showRunLinks={false}
-                                            onSelectSuggestion={value => setText(previous => (previous ? previous + '\n' + value : value))}
-                                            suggestionsDisabled={Boolean(preparing) || busy || blocked || !ready || !!reportTarget || missingTarget || !!answerSource}
-                                            onOpenReport={onOpenReport}
-                                            onContinue={
-                                                reportTarget || missingTarget || answerSource
-                                                    ? undefined
-                                                    : messageId => void submit({ text: t('ContinueUnfinished'), files: [] }, messageId)
-                                            }
-                                            onCopySql={sql => navigator.clipboard.writeText(sql)}
-                                        />,
-                                    )}
+                                                              },
+                                                          }
+                                                        : item,
+                                                ),
+                                            )
+                                        }
+                                        message={message}
+                                        userAttachment={sqlChanges.has(message.id) ? <SqlHandoffHistoryCard key="sql-handoff" card={sqlChanges.get(message.id)} /> : null}
+                                        messageIndex={index}
+                                        reports={reports}
+                                        messages={thread}
+                                        status={preparing ? 'submitted' : status}
+                                        showRunLinks={false}
+                                        onSelectSuggestion={value => setText(previous => (previous ? previous + '\n' + value : value))}
+                                        suggestionsDisabled={Boolean(preparing) || busy || blocked || !ready || !!reportTarget || missingTarget || !!answerSource}
+                                        onOpenReport={onOpenReport}
+                                        onContinue={
+                                            reportTarget || missingTarget || answerSource
+                                                ? undefined
+                                                : messageId => void submit({ text: t('ContinueUnfinished'), files: [] }, messageId)
+                                        }
+                                        onCopySql={sql => navigator.clipboard.writeText(sql)}
+                                    />
                                 </WorkSqlMessage.Provider>
                                 {queueEnabled && index < messages.length && (
                                     <WorkTurnActions

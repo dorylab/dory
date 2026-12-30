@@ -8,6 +8,7 @@ import { ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '
 import { ToggleGroup, ToggleGroupItem } from '@/registry/new-york-v4/ui/toggle-group';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 
+import { chartPalette } from '@/lib/charts/palette';
 import type { QueryTimelinePoint, TimeRange } from '@dory/shared/types/monitoring';
 import { fillTimelineBuckets, formatNumber } from '../../utils';
 import { useLocale, useTranslations } from 'next-intl';
@@ -18,18 +19,20 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
     const t = useTranslations('Monitoring');
     const locale = useLocale();
     const [mode, setMode] = React.useState<SeriesMode>('both');
+    const gradientId = React.useId();
+    const [p95Color, p50Color, slowColor, throughputColor] = chartPalette();
     const chartConfig: ChartConfig = {
         p50: {
             label: t('Charts.P50Duration'),
-            color: 'var(--primary)',
+            color: p50Color,
         },
         p95: {
             label: t('Charts.P95Duration'),
-            color: 'var(--primary)',
+            color: p95Color,
         },
         qpm: {
             label: t('Charts.QPM'),
-            color: 'var(--primary)',
+            color: throughputColor,
         },
         errorCount: {
             label: t('Charts.ErrorCount'),
@@ -37,7 +40,7 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
         },
         slowCount: {
             label: t('Charts.SlowQueries'),
-            color: 'var(--primary)',
+            color: slowColor,
         },
     };
 
@@ -102,11 +105,10 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                     </div>
 
                     <ToggleGroup
-                        type="single"
-                        value={mode}
-                        onValueChange={value => {
+                        value={[mode]}
+                        onValueChange={([value]) => {
                             if (!value) return;
-                            setMode(value as SeriesMode);
+                            setMode(value);
                         }}
                         size="sm"
                         className="hidden gap-1 sm:flex"
@@ -122,12 +124,12 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                         <ChartContainer config={chartConfig} className="aspect-auto h-[250px] w-full">
                             <AreaChart data={data}>
                                 <defs>
-                                    <linearGradient id="fillP95" x1="0" y1="0" x2="0" y2="1">
+                                    <linearGradient id={`${gradientId}-P95`} x1="0" y1="0" x2="0" y2="1">
                                         <stop offset="5%" stopColor="var(--color-p95)" stopOpacity={0.9} />
                                         <stop offset="95%" stopColor="var(--color-p95)" stopOpacity={0.1} />
                                     </linearGradient>
 
-                                    <linearGradient id="fillP50" x1="0" y1="0" x2="0" y2="1">
+                                    <linearGradient id={`${gradientId}-P50`} x1="0" y1="0" x2="0" y2="1">
                                         <stop offset="5%" stopColor="var(--color-p50)" stopOpacity={0.5} />
                                         <stop offset="95%" stopColor="var(--color-p50)" stopOpacity={0.05} />
                                     </linearGradient>
@@ -155,14 +157,20 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                                     }
                                 />
 
-                                <Legend verticalAlign="top" height={28} iconType="circle" wrapperStyle={{ fontSize: 11, opacity: 0.8 }} />
+                                <Legend
+                                    verticalAlign="top"
+                                    height={28}
+                                    iconType="circle"
+                                    wrapperStyle={{ fontSize: 11 }}
+                                    formatter={value => <span className="text-foreground">{value}</span>}
+                                />
 
                                 {(mode === 'both' || mode === 'p95') && (
                                     <Area
                                         dataKey="p95"
                                         name={String(chartConfig.p95.label)}
                                         type="natural"
-                                        fill="url(#fillP95)"
+                                        fill={`url(#${gradientId}-P95)`}
                                         stroke="var(--color-p95)"
                                         strokeWidth={2}
                                         dot={false}
@@ -175,7 +183,7 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                                         dataKey="p50"
                                         name={String(chartConfig.p50.label)}
                                         type="natural"
-                                        fill="url(#fillP50)"
+                                        fill={`url(#${gradientId}-P50)`}
                                         stroke="var(--color-p50)"
                                         strokeWidth={1.5}
                                         dot={false}
@@ -202,9 +210,9 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                         <ChartContainer config={chartConfig} className="aspect-auto h-[250px] w-full">
                             <AreaChart data={data}>
                                 <defs>
-                                    <linearGradient id="fillQps" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="var(--color-qps)" stopOpacity={0.7} />
-                                        <stop offset="95%" stopColor="var(--color-qps)" stopOpacity={0.05} />
+                                    <linearGradient id={`${gradientId}-Qpm`} x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor="var(--color-qpm)" stopOpacity={0.7} />
+                                        <stop offset="95%" stopColor="var(--color-qpm)" stopOpacity={0.05} />
                                     </linearGradient>
                                 </defs>
 
@@ -228,7 +236,7 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                                     dataKey="qpm"
                                     name={String(chartConfig.qpm.label)}
                                     type="natural"
-                                    fill="url(#fillQpm)"
+                                    fill={`url(#${gradientId}-Qpm)`}
                                     stroke="var(--color-qpm)"
                                     strokeWidth={1.8}
                                     dot={false}
@@ -253,9 +261,9 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                         <ChartContainer config={chartConfig} className="aspect-auto h-[250px] w-full">
                             <AreaChart data={data}>
                                 <defs>
-                                    <linearGradient id="fillErrorQps" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="var(--color-errorQps)" stopOpacity={0.8} />
-                                        <stop offset="95%" stopColor="var(--color-errorQps)" stopOpacity={0.08} />
+                                    <linearGradient id={`${gradientId}-ErrorCount`} x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor="var(--color-errorCount)" stopOpacity={0.8} />
+                                        <stop offset="95%" stopColor="var(--color-errorCount)" stopOpacity={0.08} />
                                     </linearGradient>
                                 </defs>
 
@@ -279,7 +287,7 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                                     dataKey="errorCount"
                                     name={String(chartConfig.errorCount.label)}
                                     type="natural"
-                                    fill="url(#fillErrorCount)"
+                                    fill={`url(#${gradientId}-ErrorCount)`}
                                     stroke="var(--color-errorCount)"
                                     strokeWidth={1.8}
                                     dot={false}
@@ -305,7 +313,7 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                         <ChartContainer config={chartConfig} className="aspect-auto h-[250px] w-full">
                             <AreaChart data={data}>
                                 <defs>
-                                    <linearGradient id="fillSlow" x1="0" y1="0" x2="0" y2="1">
+                                    <linearGradient id={`${gradientId}-Slow`} x1="0" y1="0" x2="0" y2="1">
                                         <stop offset="5%" stopColor="var(--color-slowCount)" stopOpacity={0.7} />
                                         <stop offset="95%" stopColor="var(--color-slowCount)" stopOpacity={0.05} />
                                     </linearGradient>
@@ -331,7 +339,7 @@ export function QueryTimeline({ points, loading, timeRange }: { points: QueryTim
                                     dataKey="slowCount"
                                     name={String(chartConfig.slowCount.label)}
                                     type="natural"
-                                    fill="url(#fillSlow)"
+                                    fill={`url(#${gradientId}-Slow)`}
                                     stroke="var(--color-slowCount)"
                                     strokeWidth={1.8}
                                     dot={false}

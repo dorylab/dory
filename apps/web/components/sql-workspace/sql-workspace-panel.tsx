@@ -43,15 +43,13 @@ export function SqlWorkspacePanel({
                     </div>
                 </div>
                 <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={actionsLabel}>
-                            <MoreHorizontal />
-                        </Button>
+                    <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={actionsLabel} />}>
+                        <MoreHorizontal />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-48">
                         <DropdownMenuGroup>
                             {actions.map(action => (
-                                <DropdownMenuItem key={action.label} disabled={action.disabled} onSelect={action.onSelect}>
+                                <DropdownMenuItem key={action.label} disabled={action.disabled} onClick={action.onSelect}>
                                     {action.icon}
                                     {action.label}
                                 </DropdownMenuItem>

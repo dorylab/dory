@@ -17,7 +17,7 @@ const offline = async () => {
     throw Error('Unexpected catalog request');
 };
 
-async function install(api, bytes, manifest) {
+export async function install(api, bytes, manifest) {
     const token = await api.startImport('archive', actor);
     const chunk = 1024 * 1024;
     for (let offset = 0; offset < bytes.length; offset += chunk) {

@@ -21,7 +21,7 @@ test('chart policy is capability-based, including attachment-only chats', async 
     assert.doesNotMatch(disabled.instructions, /Proactively visualize/);
 });
 
-for (const name of ['sqlRunner', 'queryAttachment']) {
+for (const name of ['sqlRunner', 'queryAttachment', 'pluginSource', 'lanceDB']) {
     for (const ok of [true, false])
         test(`${name}: chart decision reminder follows successful queries only (${ok})`, async () => {
             const prompts: string[] = [];
@@ -47,9 +47,11 @@ for (const name of ['sqlRunner', 'queryAttachment']) {
                         inputSchema: z.object({}),
                         execute: async () => ({
                             ok,
-                            type: 'sql-result',
+                            ...(['pluginSource', 'lanceDB'].includes(name)
+                                ? { pluginSource: { appId: 'example', driverId: 'test', method: 'monthly', scope: 'complete', replayable: false } }
+                                : { type: 'sql-result' }),
                             columns: [{ name: 'year' }, { name: 'revenue' }],
-                            previewRows: ok
+                            [name === 'sqlRunner' || name === 'queryAttachment' ? 'previewRows' : 'rows']: ok
                                 ? [
                                       { year: 2025, revenue: 2 },
                                       { year: 2025, revenue: 1 },

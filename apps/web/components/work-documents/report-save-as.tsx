@@ -61,11 +61,9 @@ export function ReportSaveAsButton({ document, disabled, chatId, onSaved }: Prop
                 setDraft({ requestId: newTokenId(), id: document.id, revision: document.revision, title, chatId });
             }}
         >
-            <DialogTrigger asChild>
-                <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" disabled={unavailable}>
-                    <CopyPlus />
-                    {t('Action')}
-                </Button>
+            <DialogTrigger render={<Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" disabled={unavailable} />}>
+                <CopyPlus />
+                {t('Action')}
             </DialogTrigger>
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>

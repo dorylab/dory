@@ -1,4 +1,4 @@
-import { pluginWriteInput } from '@dory/app-host/work-agent';
+import { pluginWriteInput, singleRecordValues } from '@dory/app-host/work-agent';
 import { tool } from 'ai';
 import { verifyPluginWrite } from './work-plugin-verification';
 import { reviewable } from './work-action-approval';
@@ -6,7 +6,7 @@ import { directWorkChange } from './work-change';
 import { compileWorkWrites, executeWorkStep, workImportInput, workWriteInput } from '@dory/drivers/work-writes';
 import { newEntityId } from '@dory/shared/id';
 import type { WorkWriteBatchStatus, WorkWriteChoice, WorkWriteStep } from '@dory/shared/types/work-write';
-import { ownerOf, writeAccess, type WriteContext } from './work-write-access';
+import { requiresPluginApproval, ownerOf, writeAccess, type WriteContext } from './work-write-access';
 import { PartialWriteError } from '@dory/import';
 import { executeWorkImport, planRandomImport, randomImportRequest, requestedInsertCount } from './work-import';
 import { runWithSqlAudit } from './sql-audit';
@@ -47,8 +47,13 @@ export function writeFailure(error: unknown): 'unknown' | 'failed' {
 export function workWriteService(resolveAccess: typeof writeAccess = writeAccess) {
     async function decideWrite(ctx: WriteContext, id: string, approve: boolean, automaticRevision?: string) {
         const repo = ctx.db.chat.writes;
-        const { state } = await resolveAccess(ctx);
-        if (!state.revision || (automaticRevision ? automaticRevision !== state.revision || state.mode !== 'full' : state.mode !== 'ask'))
+        const { state, plugins } = await resolveAccess(ctx);
+        const explicitPlugin =
+            !automaticRevision &&
+            state.mode === 'full' &&
+            state.revision &&
+            (await repo.list(ownerOf(ctx), state.revision)).some(b => b.id === id && b.status === 'pending' && requiresPluginApproval(b, plugins));
+        if (!state.revision || (automaticRevision ? automaticRevision !== state.revision || state.mode !== 'full' : state.mode !== 'ask' && !explicitPlugin))
             throw new Error('Authorization expired.');
         const batch = await repo.claim(ownerOf(ctx), id, state.revision, approve);
         if (!batch) throw new Error('Write expired or already processed.');
@@ -152,8 +157,10 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
 
     function pluginTool(ctx: WriteContext, turn: Turn, mode: 'ask' | 'full', revision: string) {
         const description =
-            'Submit one explicitly requested plugin change per connection each turn. Use insert, update or delete as advertised by pluginSource describe. Copy the table, ID and version from query. For older drivers use the exact advertised method and arguments. ' +
-            (mode === 'ask' ? 'Wait for approval in Work.' : 'Authorized changes execute immediately.');
+            'Submit one explicitly requested plugin change per connection each turn. Use insert, update or delete as advertised by pluginSource describe. Use the exact table from listTables and follow the advertised ID and version requirements. ' +
+            singleRecordValues +
+            ' For older drivers use the exact advertised method and arguments. ' +
+            (mode === 'ask' ? 'Wait for approval in Work.' : 'Drivers with approval set to always require user confirmation even in full mode.');
         const execute = async (raw: unknown) => {
             try {
                 const { connectionId, method, args } = pluginWriteInput.parse(raw);
@@ -161,9 +168,21 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 const target = current.plugins.find(t => t.connectionId === connectionId);
                 if (!target || current.requestId !== turn.requestId || current.state.mode !== mode || current.state.revision !== revision || ctx.req.signal.aborted)
                     throw new Error('Inactive turn.');
+                const params: Record<string, unknown> = JSON.parse(args);
+                if ((method === 'insert' || method === 'update') && Array.isArray(params?.values)) {
+                    const [record] = params.values;
+                    const retryable = params.values.length === 1 && record !== null && typeof record === 'object' && !Array.isArray(record);
+                    return {
+                        status: 'denied' as const,
+                        retryable,
+                        error: { code: 'INVALID_INPUT', message: singleRecordValues },
+                        instruction: retryable
+                            ? 'Nothing submitted. Retry with the single record as values, removing only the outer array. Keep the target and fields unchanged.'
+                            : 'Nothing submitted. Do not split a batch or select a record. Ask the user to specify one record.',
+                    };
+                }
                 await target.validate(method, args, ctx.req.signal);
                 // Show exactly the canonical JSON that will be sent to the driver.
-                const params: Record<string, unknown> = JSON.parse(args);
                 if (!reviewable(params)) throw Error('Sensitive parameters');
                 const name = params.table ?? params.index ?? params.collection;
                 const table = [params.database, name]
@@ -185,7 +204,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 });
                 if (!batch) return { status: 'duplicate', instruction: 'Already proposed. Do not repeat. Check the Work card.' };
                 await record(ctx, batch, 'pending');
-                if (mode === 'full') return await decideWrite(ctx, batch.id, true, revision);
+                if (mode === 'full' && !target.requiresApproval) return await decideWrite(ctx, batch.id, true, revision);
                 return { status: 'pending', id: batch.id, instruction: 'No change executed. Await user approval in Work. End this turn.' };
             } catch {
                 return { status: 'unavailable', instruction: 'Check the Work card and source. Do not retry or claim success.' };

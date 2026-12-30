@@ -92,8 +92,16 @@ export function registerConnectionImport(host: Host) {
     });
     async function invoke(event: IpcMainInvokeEvent, operation: string, sessionId: string, ...args: unknown[]) {
         const auth = await authorize(host, event);
-        if (operation === 'discover') {
+        if (operation === 'discover' || operation === 'openProject') {
             ensure(!current?.busy);
+            let folder: string | undefined;
+            if (operation === 'openProject') {
+                const pick = await dialog.showOpenDialog(auth.window, { properties: ['openDirectory'] });
+                if (pick.canceled) return null;
+                folder = pick.filePaths[0];
+                ensure(folder && (await authorize(host, event)).owner === auth.owner && !current?.busy);
+            }
+            const requested = folder ? sources.filter(source => source === 'dbeaver' || source === 'datagrip') : sources;
             const session: Session = {
                 id: randomUUID(),
                 owner: auth.owner,
@@ -106,8 +114,8 @@ export function registerConnectionImport(host: Host) {
             };
             current = session;
             const summaries = await Promise.all(
-                sources.map(async source => {
-                    const found = await scan(source, env);
+                requested.map(async source => {
+                    const found = await scan(source, env, folder);
                     session.scans.set(source, found);
                     return found.summary;
                 }),

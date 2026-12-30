@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type ReactElement } from 'react';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuGroup,
     DropdownMenuLabel,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
@@ -53,10 +54,10 @@ type Props = {
     editorReady: boolean;
     onInsert: (type: WorkVisual['type']) => void;
 };
-function IconHint({ label, children }: { label: string; children: ReactNode }) {
+function IconHint({ label, children }: { label: string; children: ReactElement }) {
     return (
         <Tooltip>
-            <TooltipTrigger asChild>{children}</TooltipTrigger>
+            <TooltipTrigger render={children} />
             <TooltipContent side="bottom">{label}</TooltipContent>
         </Tooltip>
     );
@@ -83,13 +84,15 @@ export function ReportToolbar(p: Props) {
     }
     const exports = (
         <>
-            <DropdownMenuLabel>
-                {layoutT(p.layout ?? 'document')} · v{p.document.version ?? p.document.revision}
-            </DropdownMenuLabel>
-            <DropdownMenuItem onSelect={() => p.onExport('html')}>HTML</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => p.onExport('pdf')}>{t('ExportPdf')}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => p.onExport('markdown')}>{t('ExportMarkdown')}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => p.onExport('mdx')}>Dory MDX ZIP</DropdownMenuItem>
+            <DropdownMenuGroup>
+                <DropdownMenuLabel>
+                    {layoutT(p.layout ?? 'document')} · v{p.document.version ?? p.document.revision}
+                </DropdownMenuLabel>
+            </DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => p.onExport('html')}>HTML</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => p.onExport('pdf')}>{t('ExportPdf')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => p.onExport('markdown')}>{t('ExportMarkdown')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => p.onExport('mdx')}>Dory MDX ZIP</DropdownMenuItem>
         </>
     );
     return (
@@ -119,22 +122,24 @@ export function ReportToolbar(p: Props) {
                 </div>
             </div>
             <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button
-                        className="report-status h-6 max-w-40 shrink-0 gap-1 px-1.5 text-[11px]"
-                        variant="ghost"
-                        size="sm"
-                        disabled={p.unavailable}
-                        aria-label={r('VersionMenu')}
-                    >
-                        <span className="truncate">{r('VersionMenu')}</span>
-                        <ChevronDown className="size-3 shrink-0" />
-                    </Button>
+                <DropdownMenuTrigger
+                    render={
+                        <Button
+                            className="report-status h-6 max-w-40 shrink-0 gap-1 px-1.5 text-[11px]"
+                            variant="ghost"
+                            size="sm"
+                            disabled={p.unavailable}
+                            aria-label={r('VersionMenu')}
+                        />
+                    }
+                >
+                    <span className="truncate">{r('VersionMenu')}</span>
+                    <ChevronDown className="size-3 shrink-0" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="max-h-[70dvh] max-w-[calc(100vw-2rem)] overflow-y-auto">
                     <DropdownMenuRadioGroup value={String(p.document.revision)} onValueChange={value => p.onVersion(value === String(p.latestRevision) ? null : Number(value))}>
                         {[...days].map(([day, entries]) => (
-                            <div key={day}>
+                            <DropdownMenuGroup key={day}>
                                 <DropdownMenuLabel>{day}</DropdownMenuLabel>
                                 {entries.map(item => (
                                     <div key={item.revision}>
@@ -147,11 +152,11 @@ export function ReportToolbar(p: Props) {
                                             {item.revision === p.latestRevision && ` · ${t('VersionHistory.Latest')}`}
                                         </DropdownMenuRadioItem>
                                         {p.canWork && item.sourceChatId && (
-                                            <DropdownMenuItem onSelect={() => p.onSourceChat(item.sourceChatId!)}>{t('VersionHistory.OpenChat')}</DropdownMenuItem>
+                                            <DropdownMenuItem onClick={() => p.onSourceChat(item.sourceChatId!)}>{t('VersionHistory.OpenChat')}</DropdownMenuItem>
                                         )}
                                     </div>
                                 ))}
-                            </div>
+                            </DropdownMenuGroup>
                         ))}
                     </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
@@ -185,22 +190,24 @@ export function ReportToolbar(p: Props) {
             </Button>
             {p.editing && (
                 <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            size="icon"
-                            variant="ghost"
-                            className="report-toolbar-secondary size-7 shrink-0"
-                            disabled={!p.editorReady}
-                            data-report-insert
-                            aria-label={r('InsertComponent')}
-                            title={r('InsertComponent')}
-                        >
-                            <Plus className="size-3.5" />
-                        </Button>
+                    <DropdownMenuTrigger
+                        render={
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="report-toolbar-secondary size-7 shrink-0"
+                                disabled={!p.editorReady}
+                                data-report-insert
+                                aria-label={r('InsertComponent')}
+                                title={r('InsertComponent')}
+                            />
+                        }
+                    >
+                        <Plus className="size-3.5" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                         {(['metric', 'chart', 'table'] as const).map(type => (
-                            <DropdownMenuItem key={type} onSelect={() => p.onInsert(type)}>
+                            <DropdownMenuItem key={type} onClick={() => p.onInsert(type)}>
                                 {r(type === 'metric' ? 'Metric' : type === 'chart' ? 'Chart' : 'Table')}
                             </DropdownMenuItem>
                         ))}
@@ -210,11 +217,9 @@ export function ReportToolbar(p: Props) {
             {!p.historical &&
                 (compact ? (
                     <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs" aria-label={r('Mode')}>
-                                {r(p.mode === 'view' ? 'ViewMode' : p.mode === 'blocks' ? 'BlockMode' : 'SourceMode')}
-                                <ChevronDown className="ml-1 size-3" />
-                            </Button>
+                        <DropdownMenuTrigger render={<Button size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs" aria-label={r('Mode')} />}>
+                            {r(p.mode === 'view' ? 'ViewMode' : p.mode === 'blocks' ? 'BlockMode' : 'SourceMode')}
+                            <ChevronDown className="ml-1 size-3" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             <DropdownMenuRadioGroup value={p.mode} onValueChange={value => p.onMode(value as ReportMode)}>
@@ -260,10 +265,10 @@ export function ReportToolbar(p: Props) {
             )}
             <DropdownMenu>
                 <IconHint label={t('Export')}>
-                    <DropdownMenuTrigger asChild>
-                        <Button size="icon" className="report-toolbar-secondary size-7 shrink-0" variant="ghost" aria-label={t('Export')} disabled={!p.canExport}>
-                            <Download className="size-3.5" />
-                        </Button>
+                    <DropdownMenuTrigger
+                        render={<Button size="icon" className="report-toolbar-secondary size-7 shrink-0" variant="ghost" aria-label={t('Export')} disabled={!p.canExport} />}
+                    >
+                        <Download className="size-3.5" />
                     </DropdownMenuTrigger>
                 </IconHint>
                 <DropdownMenuContent align="end">{exports}</DropdownMenuContent>
@@ -271,10 +276,8 @@ export function ReportToolbar(p: Props) {
             {!p.editing && !p.unavailable && !p.dirty && !p.document.archivedAt && <ReportShareButton compact={compact} document={p.document} layout={p.layout ?? 'document'} />}
             {(compact || p.moreActions) && (
                 <Popover>
-                    <PopoverTrigger asChild>
-                        <Button size="icon" className="size-7 shrink-0" variant="ghost" data-report-more aria-label={r('More')} title={r('More')}>
-                            <MoreHorizontal className="size-3.5" />
-                        </Button>
+                    <PopoverTrigger render={<Button size="icon" className="size-7 shrink-0" variant="ghost" data-report-more aria-label={r('More')} title={r('More')} />}>
+                        <MoreHorizontal className="size-3.5" />
                     </PopoverTrigger>
                     <PopoverContent
                         align="end"
@@ -293,14 +296,10 @@ export function ReportToolbar(p: Props) {
                         )}
                         {compact && p.editing && (
                             <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" disabled={!p.editorReady}>
-                                        {r('InsertComponent')}
-                                    </Button>
-                                </DropdownMenuTrigger>
+                                <DropdownMenuTrigger render={<Button variant="ghost" disabled={!p.editorReady} />}>{r('InsertComponent')}</DropdownMenuTrigger>
                                 <DropdownMenuContent>
                                     {(['metric', 'chart', 'table'] as const).map(type => (
-                                        <DropdownMenuItem key={type} onSelect={() => p.onInsert(type)}>
+                                        <DropdownMenuItem key={type} onClick={() => p.onInsert(type)}>
                                             {r(type === 'metric' ? 'Metric' : type === 'chart' ? 'Chart' : 'Table')}
                                         </DropdownMenuItem>
                                     ))}
@@ -309,11 +308,7 @@ export function ReportToolbar(p: Props) {
                         )}
                         {compact && (
                             <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" disabled={!p.canExport}>
-                                        {t('Export')}
-                                    </Button>
-                                </DropdownMenuTrigger>
+                                <DropdownMenuTrigger render={<Button variant="ghost" disabled={!p.canExport} />}>{t('Export')}</DropdownMenuTrigger>
                                 <DropdownMenuContent>{exports}</DropdownMenuContent>
                             </DropdownMenu>
                         )}

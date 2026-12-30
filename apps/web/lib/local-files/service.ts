@@ -3,6 +3,11 @@ import path from 'node:path';
 
 import { buildReadSql, fingerprintSourceStat, inspectSource, normalizeDatasetSchemaName, normalizeRelationName, statSource } from '@dory/files';
 import type { DBService } from '@dory/database';
+import type { DbExecutor } from '@dory/database/types';
+import { createLocalDatabaseFile } from '@dory/drivers/database';
+import { DatabaseError } from '@dory/shared/errors/DatabaseError';
+import { includesSources } from '@dory/shared/types/source-scope';
+import { withLocalFilesTransaction, type LocalFilesTransaction } from '@dory/drivers/database/duckdb/local-files';
 import type { BaseConnection } from '@dory/drivers/core';
 import type {
     DatasetColumnSnapshot,
@@ -10,16 +15,21 @@ import type {
     LocalFileRelationManifest,
     LocalFileRelationMode,
     LocalFilesCreateRequest,
+    LocalFilesGroupRequest,
     LocalFilesInspectRequest,
     LocalFilesRefreshRequest,
     LocalFilesUpdateRequest,
 } from '@dory/shared/types/local-files';
 import { newEntityId } from '@dory/shared/id';
-import { getRuntimeForServer, isDesktopRuntime } from '@dory/shared/runtime';
+import { getRuntimeForServer } from '@dory/shared/runtime';
 
 import { getOrCreateConnectionPool } from '@/lib/connection/connection-service';
+import { checkLocalFileSource, getWorkspacePath } from '@/lib/connection/duckdb-paths';
+import { fallbackNames } from '@/lib/connection/fallback-names';
+import { desktopGroup, groupRelations } from './group';
+import { withStagedSources } from './staging';
 
-type LocalFilesContext = {
+export type LocalFilesContext = {
     db: DBService;
     userId: string;
     organizationId: string;
@@ -39,15 +49,32 @@ type RefreshRelationInput = {
     relationName: string;
     previousSourceFingerprint?: string | null;
     manifest: LocalFileRelationManifest;
+    preparedSnapshots?: DatasetColumnSnapshot[];
+    cacheTable?: string;
 };
 
 const DATASET_CONNECTION_OPTION_MODE = 'localFilesDataset';
 
-function assertLocalFilesRuntime() {
-    if (isDesktopRuntime()) return;
+async function requireDatasetAccess(ctx: LocalFilesContext, target: 'create' | 'inspect' | 'rebind' | { connectionId: string; level: 'read' | 'write' }) {
+    if (getRuntimeForServer() === 'desktop') return;
+    const access = await ctx.db.organizations.resolveAccess(ctx.organizationId, ctx.userId);
+    const denied = () => new DatabaseError('Data source access denied.', 403);
+    if (!access?.permissions.imports.run || access.sourceScope === undefined) throw denied();
+    if (typeof target === 'object') {
+        if (!includesSources(access.sourceScope, [target.connectionId], target.level)) throw denied();
+        return;
+    }
+    // Choosing a server path can change which data a connection exposes.
+    // Scoped importers can refresh their saved source, but cannot retarget it.
+    const { connection, workspace } = access.permissions;
+    if (access.sourceScope !== null || !workspace.write) throw denied();
+    const allowed = { create: connection.create, rebind: connection.update, inspect: connection.create || connection.update };
+    if (!allowed[target]) throw denied();
+}
 
+function assertLocalFilesRuntime() {
     const runtime = getRuntimeForServer();
-    if (runtime && runtime !== 'web' && runtime !== 'docker') {
+    if (runtime && runtime !== 'desktop' && runtime !== 'web' && runtime !== 'docker') {
         throw new Error('Open Files are only available in desktop or self-hosted web runtime');
     }
 }
@@ -74,29 +101,17 @@ function sourceDescriptorFromPath(backend: string, filePath: string) {
     };
 }
 
-function localFilesConnectionOptions(input: { datasetId?: string | null; schemaName?: string | null; sourcePath: string; sourceType: string }) {
+function localFilesConnectionOptions(input: { datasetId?: string | null; schemaName?: string | null; fileCount?: number; sourcePath: string; sourceType: string }) {
     return JSON.stringify({
         mode: DATASET_CONNECTION_OPTION_MODE,
         managedBy: 'local-files',
-        createIfMissing: true,
+        createIfMissing: getRuntimeForServer() === 'desktop',
         datasetId: input.datasetId ?? null,
         schemaName: input.schemaName ?? null,
+        fileCount: input.fileCount,
         sourcePath: input.sourcePath,
         sourceType: input.sourceType,
     });
-}
-
-function getStorageRoot() {
-    return process.env.DORY_LOCAL_FILES_STORAGE_DIR?.trim() || path.join(process.cwd(), 'localdata', 'local-files');
-}
-
-function getWorkspacePath(organizationId: string, connectionId?: string) {
-    const safeOrganizationId = organizationId.replace(/[^a-zA-Z0-9_-]/g, '_');
-    if (connectionId) {
-        const safeConnectionId = connectionId.replace(/[^a-zA-Z0-9_-]/g, '_');
-        return path.join(getStorageRoot(), safeOrganizationId, 'datasets', safeConnectionId, 'workspace.duckdb');
-    }
-    return path.join(getStorageRoot(), safeOrganizationId, 'workspace.duckdb');
 }
 
 function schemaNameForDataset(name: string, connectionId: string, explicitSchemaName?: string) {
@@ -132,15 +147,17 @@ export function isLocalFilesDatasetConnection(connection: { type?: string | null
     return options.managedBy === 'local-files' && options.mode === DATASET_CONNECTION_OPTION_MODE;
 }
 
-async function cleanupIncompleteLocalFilesConnection(ctx: LocalFilesContext, name: string) {
-    const existingConnections = await ctx.db.connections.list(ctx.organizationId);
-    const incompleteConnection = existingConnections.find(item => {
-        if (item.connection.name !== name || !isLocalFilesDatasetConnection(item.connection)) return false;
-        const options = parseOptions(item.connection.options);
-        return typeof options.datasetId !== 'string' || !options.datasetId;
+export async function matchingLocalFiles(ctx: LocalFilesContext, filePath: string) {
+    assertLocalFilesRuntime();
+    await requireDatasetAccess(ctx, 'create');
+    checkLocalFileSource(ctx.organizationId, { backend: 'serverPath', filePath });
+    // An old installation can have several independent connections to one
+    // path. Preserve them, and never implicitly refresh a cached dataset.
+    const matches = await ctx.db.localFiles.matchingSources(ctx.organizationId, filePath.trim());
+    return matches.flatMap(({ id, name, options }) => {
+        const config = parseOptions(options);
+        return config.managedBy === 'local-files' && config.mode === DATASET_CONNECTION_OPTION_MODE && config.datasetId && !config.fileCount ? [{ id, name }] : [];
     });
-    if (!incompleteConnection?.connection?.id) return;
-    await ctx.db.connections.delete(ctx.organizationId, incompleteConnection.connection.id);
 }
 
 function inferSemantic(columnName: string, columnType: string): string | null {
@@ -161,10 +178,14 @@ async function getWorkspaceConnection(ctx: LocalFilesContext, connectionId: stri
     if (!poolEntry) {
         throw new Error('Failed to initialize Local Files DuckDB workspace');
     }
+    if (getRuntimeForServer() !== 'desktop' && (poolEntry.config.type !== 'duckdb' || poolEntry.config.path !== getWorkspacePath(ctx.organizationId, connectionId))) {
+        throw new DatabaseError('Invalid Local Files workspace.', 403);
+    }
     return poolEntry.instance;
 }
 
 async function loadDuckDbExtensions(connection: BaseConnection) {
+    if (getRuntimeForServer() !== 'desktop') return;
     try {
         await connection.command('LOAD excel');
         return;
@@ -179,14 +200,18 @@ async function loadDuckDbExtensions(connection: BaseConnection) {
     }
 }
 
-async function createOrReplaceRelationViews(connection: BaseConnection, schemaName: string, relations: LocalFileRelationManifest[]) {
-    await connection.command(`CREATE SCHEMA IF NOT EXISTS ${quoteIdentifier(schemaName)}`);
-    for (const relation of relations) {
-        await materializeRelation(connection, schemaName, relation);
-    }
+function withDatasetTransaction<T>(ctx: LocalFilesContext, connection: BaseConnection, action: (tx: LocalFilesTransaction) => Promise<T>) {
+    return withStagedSources(ctx.organizationId, stage =>
+        withLocalFilesTransaction(connection, tx =>
+            action({
+                ...tx,
+                cache: async (schema, table, relation, createOnly) => tx.cache(schema, table, { ...relation, duckdbPath: await stage(relation.duckdbPath) }, createOnly),
+            }),
+        ),
+    );
 }
 
-async function materializeRelation(connection: BaseConnection, schemaName: string, relation: LocalFileRelationManifest) {
+async function materializeRelation(connection: LocalFilesTransaction, schemaName: string, relation: LocalFileRelationManifest, cacheTable?: string, createOnly = false) {
     const relationName = normalizeRelationName(relation.relationName);
     if (relation.mode === 'materialized') {
         throw new Error('Materialized Local Files relations are reserved for a future release');
@@ -194,20 +219,26 @@ async function materializeRelation(connection: BaseConnection, schemaName: strin
 
     await connection.command(`CREATE SCHEMA IF NOT EXISTS ${quoteIdentifier(schemaName)}`);
 
-    if (relation.mode === 'cached') {
-        const tableName = physicalTableName(relationName);
-        await connection.command(`CREATE OR REPLACE TABLE ${qualifiedRelation(schemaName, tableName)} AS ${buildReadSql({ ...relation, relationName })}`);
-        await connection.command(`CREATE OR REPLACE VIEW ${qualifiedRelation(schemaName, relationName)} AS SELECT * FROM ${qualifiedRelation(schemaName, tableName)}`);
+    const desktop = getRuntimeForServer() === 'desktop';
+    if (relation.mode === 'cached' || !desktop) {
+        const tableName = cacheTable ?? physicalTableName(relationName);
+        if (desktop) {
+            await connection.command(`CREATE OR REPLACE TABLE ${qualifiedRelation(schemaName, tableName)} AS ${buildReadSql({ ...relation, relationName })}`);
+        } else {
+            await connection.cache(schemaName, tableName, relation, createOnly);
+        }
+        const create = createOnly ? 'CREATE VIEW' : 'CREATE OR REPLACE VIEW';
+        await connection.command(`${create} ${qualifiedRelation(schemaName, relationName)} AS SELECT * FROM ${qualifiedRelation(schemaName, tableName)}`);
         return;
     }
 
     await connection.command(`CREATE OR REPLACE VIEW ${qualifiedRelation(schemaName, relationName)} AS ${buildReadSql({ ...relation, relationName })}`);
 }
 
-async function dropRelation(connection: BaseConnection, schemaName: string, relation: { relationName: string; mode?: string | null; physicalTableName?: string | null }) {
+async function dropRelation(connection: LocalFilesTransaction, schemaName: string, relation: { relationName: string; mode?: string | null; physicalTableName?: string | null }) {
     const relationName = normalizeRelationName(relation.relationName);
     await connection.command(`DROP VIEW IF EXISTS ${qualifiedRelation(schemaName, relationName)}`);
-    if (relation.mode === 'cached') {
+    if (relation.mode === 'cached' && (relation.physicalTableName || getRuntimeForServer() === 'desktop')) {
         await connection.command(`DROP TABLE IF EXISTS ${qualifiedRelation(schemaName, relation.physicalTableName ?? physicalTableName(relationName))}`);
     }
 }
@@ -220,7 +251,7 @@ function parseNullable(value: string | undefined): boolean | null {
     return null;
 }
 
-async function collectColumnSnapshots(connection: BaseConnection, schemaName: string, relationName: string): Promise<DatasetColumnSnapshot[]> {
+async function collectColumnSnapshots(connection: LocalFilesTransaction, schemaName: string, relationName: string): Promise<DatasetColumnSnapshot[]> {
     const qualified = qualifiedRelation(schemaName, relationName);
     const describe = await connection.query<DescribeRow>(`DESCRIBE SELECT * FROM ${qualified}`);
     const summarize = await connection.query<Record<string, unknown>>(`SUMMARIZE SELECT * FROM ${qualified}`);
@@ -251,27 +282,6 @@ async function collectColumnSnapshots(connection: BaseConnection, schemaName: st
     return snapshots;
 }
 
-async function refreshSnapshots(ctx: LocalFilesContext, connection: BaseConnection, datasetId: string, schemaName: string, relations: Array<{ id: string; relationName: string }>) {
-    for (const relation of relations) {
-        const snapshots = await collectColumnSnapshots(connection, schemaName, relation.relationName);
-        await ctx.db.localFiles.replaceColumnSnapshots(
-            relation.id,
-            snapshots.map((snapshot, index) => ({
-                organizationId: ctx.organizationId,
-                datasetId,
-                relationId: relation.id,
-                columnName: snapshot.name,
-                columnType: snapshot.type,
-                nullable: snapshot.nullable == null ? null : snapshot.nullable ? 'true' : 'false',
-                detectedSemantic: snapshot.detectedSemantic,
-                sampleValues: safeJsonStringify(snapshot.sampleValues),
-                summary: safeJsonStringify(snapshot.summary ?? {}),
-                ordinalPosition: index,
-            })),
-        );
-    }
-}
-
 function columnSignature(columns: DatasetColumnSnapshot[]) {
     return columns.map(column => `${column.name}:${column.type}:${column.nullable}`).join('|');
 }
@@ -280,9 +290,15 @@ function existingColumnSignature(rows: Array<{ columnName: string; columnType: s
     return rows.map(column => `${column.columnName}:${column.columnType}:${column.nullable == null ? 'null' : column.nullable === 'true'}`).join('|');
 }
 
-async function runRefreshPipeline(ctx: LocalFilesContext, connection: BaseConnection, relation: RefreshRelationInput, reason: string) {
-    const stat = await statSource(relation.manifest.source);
-    const sourceFingerprint = fingerprintSourceStat(stat);
+async function resolveRefreshSource(ctx: LocalFilesContext, manifest: LocalFileRelationManifest) {
+    checkLocalFileSource(ctx.organizationId, manifest.source);
+    const stat = await statSource(manifest.source);
+    return { ...manifest, duckdbPath: stat.path, sourceType: stat.sourceType, sourceFingerprint: fingerprintSourceStat(stat) };
+}
+
+async function runRefreshPipeline(ctx: LocalFilesContext, connection: LocalFilesTransaction, relation: RefreshRelationInput, reason: string) {
+    const manifest = relation.preparedSnapshots ? relation.manifest : await resolveRefreshSource(ctx, relation.manifest);
+    const { sourceFingerprint } = manifest;
     const operation = await ctx.db.localFiles.createRefreshOperation({
         organizationId: ctx.organizationId,
         datasetId: relation.datasetId,
@@ -293,13 +309,9 @@ async function runRefreshPipeline(ctx: LocalFilesContext, connection: BaseConnec
     });
 
     try {
-        const manifest = {
-            ...relation.manifest,
-            sourceFingerprint,
-        };
-        await materializeRelation(connection, relation.schemaName, manifest);
+        if (!relation.preparedSnapshots) await materializeRelation(connection, relation.schemaName, manifest, relation.cacheTable);
 
-        const nextSnapshots = await collectColumnSnapshots(connection, relation.schemaName, relation.relationName);
+        const nextSnapshots = relation.preparedSnapshots ?? (await collectColumnSnapshots(connection, relation.schemaName, relation.relationName));
         const previousSnapshots = await ctx.db.localFiles.getColumnSnapshotsForRelation(relation.id);
         const schemaDriftStatus = previousSnapshots?.length && existingColumnSignature(previousSnapshots) !== columnSignature(nextSnapshots) ? 'changed' : 'none';
 
@@ -353,73 +365,94 @@ async function runRefreshPipeline(ctx: LocalFilesContext, connection: BaseConnec
 
 export async function inspectLocalFiles(ctx: LocalFilesContext, request: LocalFilesInspectRequest) {
     assertLocalFilesRuntime();
+    await requireDatasetAccess(ctx, 'inspect');
+    checkLocalFileSource(ctx.organizationId, request.source);
     const source = await statSource(request.source);
-    const relations = await inspectSource(request.source);
+    const relations =
+        source.sourceType === 'excel' && getRuntimeForServer() !== 'desktop'
+            ? await withStagedSources(ctx.organizationId, async stage => {
+                  const sheets = await inspectSource({ backend: 'serverPath', filePath: await stage(source.path) });
+                  return sheets.map(sheet => ({ ...sheet, source: request.source, duckdbPath: source.path, sourceFingerprint: fingerprintSourceStat(source) }));
+              })
+            : await inspectSource(request.source);
     return {
         source,
         relations,
     };
 }
 
-export async function createLocalFilesDataset(ctx: LocalFilesContext, request: LocalFilesCreateRequest) {
+export async function createLocalFilesDataset(ctx: LocalFilesContext, input: LocalFilesCreateRequest | LocalFilesGroupRequest) {
     assertLocalFilesRuntime();
-    const source = await statSource(request.source);
+    await requireDatasetAccess(ctx, 'create');
+    if ('files' in input) {
+        if (getRuntimeForServer() !== 'desktop') throw new DatabaseError('Local file batches require Desktop.', 403);
+        const { files, name } = desktopGroup.parse(input);
+        const groups = [];
+        for (const { filePath, tableName } of files) {
+            const source = { backend: 'serverPath' as const, filePath };
+            checkLocalFileSource(ctx.organizationId, source);
+            groups.push({ tableName, source: await statSource(source), relations: await inspectSource(source) });
+        }
+        if (new Set(groups.map(group => group.source.path)).size !== files.length) throw new DatabaseError('Select distinct files.', 400);
+        const relations = groupRelations(groups);
+        return createDataset(
+            ctx,
+            { name, source: relations[0].source, relations },
+            groups.map(group => group.source),
+        );
+    }
+    checkLocalFileSource(ctx.organizationId, input.source);
+    return createDataset(ctx, input, [await statSource(input.source)]);
+}
+
+async function createDataset(ctx: LocalFilesContext, request: LocalFilesCreateRequest, sources: Awaited<ReturnType<typeof statSource>>[]) {
+    const source = sources[0];
+    const fileCount = sources.length > 1 ? sources.length : undefined;
     const connectionId = newEntityId();
     const workspacePath = getWorkspacePath(ctx.organizationId, connectionId);
     await fs.mkdir(path.dirname(workspacePath), { recursive: true });
-    await cleanupIncompleteLocalFilesConnection(ctx, request.name.trim());
-    let visibleConnection = await ctx.db.connections.create(ctx.userId, ctx.organizationId, {
-        connection: {
-            id: connectionId,
-            type: 'duckdb',
-            engine: 'duckdb',
-            name: request.name.trim(),
-            description: 'Open Files dataset',
-            host: null,
-            port: null,
-            httpPort: null,
-            database: null,
-            path: workspacePath,
-            options: localFilesConnectionOptions({
-                sourcePath: source.path,
-                sourceType: source.sourceType,
-            }),
-            status: 'Connected',
-            environment: 'local-files',
-            tags: 'local-files',
+    const name = request.name.trim();
+    const connection = {
+        id: connectionId,
+        organizationId: ctx.organizationId,
+        type: 'duckdb',
+        engine: 'duckdb',
+        name,
+        description: 'Open Files dataset',
+        host: null,
+        port: null,
+        path: workspacePath,
+        options: localFilesConnectionOptions({ fileCount, sourcePath: source.path, sourceType: source.sourceType }),
+        status: 'Connected',
+        environment: 'local-files',
+        tags: 'local-files',
+    } as const;
+    let visibleConnection = await ctx.db.connections.create(
+        ctx.userId,
+        ctx.organizationId,
+        {
+            connection,
+            identities: [{ organizationId: ctx.organizationId, connectionId, name: 'DuckDB', username: 'duckdb', isDefault: true }],
         },
-        identities: [
-            {
-                name: 'DuckDB',
-                username: 'duckdb',
-                role: null,
-                isDefault: true,
-                database: null,
-            },
-        ],
-        ssh: {
-            enabled: false,
-            host: null,
-            port: null,
-            username: null,
-            authMethod: null,
-        },
-    } as any);
+        { fallbackNames: fallbackNames(name, connectionId) },
+    );
 
     try {
+        if (getRuntimeForServer() !== 'desktop') await createLocalDatabaseFile('duckdb', workspacePath);
         const connection = await getWorkspaceConnection(ctx, visibleConnection.connection.id);
         await loadDuckDbExtensions(connection);
 
-        const schemaName = schemaNameForDataset(request.name, visibleConnection.connection.id, request.schemaName);
+        const schemaName = schemaNameForDataset(visibleConnection.connection.name, visibleConnection.connection.id, request.schemaName);
         const requestedMode: LocalFileRelationMode = request.mode ?? 'virtual';
         const relations = request.relations.map(relation => ({
             ...relation,
+            ...(fileCount ? {} : { source: request.source, duckdbPath: source.path, sourceType: source.sourceType }),
             relationName: normalizeRelationName(relation.relationName),
-            mode: relation.mode ?? requestedMode,
+            mode: getRuntimeForServer() === 'desktop' ? (relation.mode ?? requestedMode) : ('cached' as const),
         }));
 
         const created = await ctx.db.localFiles.createDatasetWithRelations({
-            fileAsset: {
+            fileAssets: sources.map(source => ({
                 organizationId: ctx.organizationId,
                 createdByUserId: ctx.userId,
                 backend: source.backend,
@@ -427,15 +460,16 @@ export async function createLocalFilesDataset(ctx: LocalFilesContext, request: L
                 path: source.path,
                 sizeBytes: String(source.sizeBytes),
                 mtimeMs: String(Math.round(source.mtimeMs)),
-            },
+            })),
             dataset: {
                 organizationId: ctx.organizationId,
                 createdByUserId: ctx.userId,
                 connectionId: visibleConnection.connection.id,
-                name: request.name.trim(),
+                name: visibleConnection.connection.name,
                 schemaName,
             },
             relations: relations.map(relation => ({
+                sourcePath: relation.duckdbPath,
                 organizationId: ctx.organizationId,
                 sourceType: relation.sourceType,
                 sheetName: relation.sheetName ?? null,
@@ -452,23 +486,25 @@ export async function createLocalFilesDataset(ctx: LocalFilesContext, request: L
             })),
         });
 
-        for (const createdRelation of created.relations) {
-            const manifest = relations.find(relation => relation.relationName === createdRelation.relationName);
-            if (!manifest) continue;
-            await runRefreshPipeline(
-                ctx,
-                connection,
-                {
-                    id: createdRelation.id,
-                    datasetId: created.dataset.id,
-                    schemaName,
-                    relationName: createdRelation.relationName,
-                    previousSourceFingerprint: null,
-                    manifest,
-                },
-                'create',
-            );
-        }
+        await withDatasetTransaction(ctx, connection, async tx => {
+            for (const createdRelation of created.relations) {
+                const manifest = relations.find(relation => relation.relationName === createdRelation.relationName);
+                if (!manifest) continue;
+                await runRefreshPipeline(
+                    ctx,
+                    tx,
+                    {
+                        id: createdRelation.id,
+                        datasetId: created.dataset.id,
+                        schemaName,
+                        relationName: createdRelation.relationName,
+                        previousSourceFingerprint: null,
+                        manifest,
+                    },
+                    'create',
+                );
+            }
+        });
         await ctx.db.localFiles.markDatasetRefresh(ctx.organizationId, created.dataset.id, { status: 'success' });
         await ctx.db.localFiles.markRelationsRefreshed(
             created.relations.map(relation => relation.id),
@@ -477,6 +513,7 @@ export async function createLocalFilesDataset(ctx: LocalFilesContext, request: L
         visibleConnection = await ctx.db.connections.patchConnectionFields(ctx.organizationId, visibleConnection.connection.id, {
             options: localFilesConnectionOptions({
                 datasetId: created.dataset.id,
+                fileCount,
                 schemaName: created.dataset.schemaName,
                 sourcePath: source.path,
                 sourceType: source.sourceType,
@@ -569,6 +606,7 @@ export async function getLocalFilesDataset(ctx: LocalFilesContext, request: { da
     if (!record) {
         throw new Error('Local Files dataset not found');
     }
+    await requireDatasetAccess(ctx, { connectionId: record.dataset.connectionId, level: 'read' });
     return toDatasetDetail(record);
 }
 
@@ -579,13 +617,12 @@ export async function updateLocalFilesDataset(ctx: LocalFilesContext, datasetId:
         throw new Error('Local Files dataset not found');
     }
 
+    await requireDatasetAccess(ctx, 'rebind');
+    if (existing.fileAssets.length > 1) throw new DatabaseError('Cannot replace multiple files with a single file.', 409);
+    checkLocalFileSource(ctx.organizationId, request.source);
     const source = await statSource(request.source);
     const connection = await getWorkspaceConnection(ctx, existing.dataset.connectionId);
     await loadDuckDbExtensions(connection);
-
-    for (const relation of existing.relations) {
-        await dropRelation(connection, existing.dataset.schemaName, relation);
-    }
 
     const requestedMode: LocalFileRelationMode = request.mode ?? 'virtual';
     const sourceFingerprint = fingerprintSourceStat(source);
@@ -596,77 +633,105 @@ export async function updateLocalFilesDataset(ctx: LocalFilesContext, datasetId:
         sourceFingerprint,
         sourceType: source.sourceType,
         relationName: normalizeRelationName(relation.relationName),
-        mode: relation.mode ?? requestedMode,
+        mode: getRuntimeForServer() === 'desktop' ? (relation.mode ?? requestedMode) : ('cached' as const),
     }));
 
-    const updated = await ctx.db.localFiles.replaceDatasetSourceAndRelations(ctx.organizationId, datasetId, {
-        fileAsset: {
-            organizationId: ctx.organizationId,
-            createdByUserId: ctx.userId,
-            backend: source.backend,
-            sourceType: source.sourceType,
-            path: source.path,
-            sizeBytes: String(source.sizeBytes),
-            mtimeMs: String(Math.round(source.mtimeMs)),
-        },
-        dataset: {
-            name: request.name.trim(),
-        },
-        relations: relations.map(relation => ({
-            organizationId: ctx.organizationId,
-            sourceType: relation.sourceType,
-            sheetName: relation.sheetName ?? null,
-            relationName: relation.relationName,
-            mode: relation.mode,
-            duckdbSchema: existing.dataset.schemaName,
-            duckdbRelation: relation.relationName,
-            physicalTableName: relation.mode === 'cached' ? physicalTableName(relation.relationName) : null,
-            sourceFingerprint: relation.sourceFingerprint,
-            lastSourceFingerprint: null,
-            schemaDriftStatus: 'unknown',
-            refreshStrategy: 'manual',
-            readSql: buildReadSql(relation),
-        })),
-    });
+    if (!relations.length || new Set(relations.map(r => r.relationName)).size !== relations.length) throw new Error('Expected unique Local Files relations.');
+    const desktop = getRuntimeForServer() === 'desktop';
+    return withDatasetTransaction(ctx, connection, async tx => {
+        const schema = existing.dataset.schemaName;
+        for (const relation of existing.relations) await dropRelation(tx, schema, relation);
+        // Finish all fallible file reads before replacing application metadata.
+        const snapshots = new Map<string, DatasetColumnSnapshot[]>();
+        const cacheNames = new Map<string, string>();
+        for (const relation of relations) {
+            // Never derive a Web cache name from a view name. That table may belong to the user.
+            const table = desktop ? physicalTableName(relation.relationName) : `_dory_${newEntityId()}_cache`;
+            cacheNames.set(relation.relationName, table);
+            await materializeRelation(tx, schema, relation, table, !desktop);
+            snapshots.set(relation.relationName, await collectColumnSnapshots(tx, schema, relation.relationName));
+        }
+        const save = async (files: DBService['localFiles'], executor?: DbExecutor) => {
+            const updated = await files.replaceDatasetSourceAndRelations(ctx.organizationId, datasetId, {
+                fileAsset: {
+                    organizationId: ctx.organizationId,
+                    createdByUserId: ctx.userId,
+                    backend: source.backend,
+                    sourceType: source.sourceType,
+                    path: source.path,
+                    sizeBytes: String(source.sizeBytes),
+                    mtimeMs: String(Math.round(source.mtimeMs)),
+                },
+                dataset: {
+                    name: request.name.trim(),
+                },
+                relations: relations.map(relation => ({
+                    organizationId: ctx.organizationId,
+                    sourceType: relation.sourceType,
+                    sheetName: relation.sheetName ?? null,
+                    relationName: relation.relationName,
+                    mode: relation.mode,
+                    duckdbSchema: existing.dataset.schemaName,
+                    duckdbRelation: relation.relationName,
+                    physicalTableName: relation.mode === 'cached' ? cacheNames.get(relation.relationName) : null,
+                    sourceFingerprint: relation.sourceFingerprint,
+                    lastSourceFingerprint: null,
+                    schemaDriftStatus: 'unknown',
+                    refreshStrategy: 'manual',
+                    readSql: buildReadSql(relation),
+                })),
+            });
 
-    for (const updatedRelation of updated.relations) {
-        const manifest = relations.find(relation => relation.relationName === updatedRelation.relationName);
-        if (!manifest) continue;
-        await runRefreshPipeline(
-            ctx,
-            connection,
-            {
-                id: updatedRelation.id,
-                datasetId: updated.dataset.id,
-                schemaName: updated.dataset.schemaName,
-                relationName: updatedRelation.relationName,
-                previousSourceFingerprint: null,
-                manifest,
-            },
-            'manual',
-        );
-    }
-    await ctx.db.localFiles.markDatasetRefresh(ctx.organizationId, updated.dataset.id, { status: 'success' });
-    await ctx.db.localFiles.markRelationsRefreshed(
-        updated.relations.map(relation => relation.id),
-        { status: 'ready' },
-    );
-    const connectionItem = await ctx.db.connections.patchConnectionFields(ctx.organizationId, updated.dataset.connectionId, {
-        name: updated.dataset.name,
-        options: localFilesConnectionOptions({
-            datasetId: updated.dataset.id,
-            schemaName: updated.dataset.schemaName,
-            sourcePath: source.path,
-            sourceType: source.sourceType,
-        }),
+            for (const updatedRelation of updated.relations) {
+                const manifest = relations.find(relation => relation.relationName === updatedRelation.relationName);
+                if (!manifest) continue;
+                await runRefreshPipeline(
+                    { ...ctx, db: { ...ctx.db, localFiles: files } },
+                    tx,
+                    {
+                        id: updatedRelation.id,
+                        datasetId: updated.dataset.id,
+                        schemaName: updated.dataset.schemaName,
+                        relationName: updatedRelation.relationName,
+                        previousSourceFingerprint: null,
+                        manifest,
+                        preparedSnapshots: snapshots.get(updatedRelation.relationName),
+                    },
+                    'manual',
+                );
+            }
+            if (desktop) await tx.commit();
+            await files.markDatasetRefresh(ctx.organizationId, updated.dataset.id, { status: 'success' });
+            await files.markRelationsRefreshed(
+                updated.relations.map(relation => relation.id),
+                { status: 'ready' },
+            );
+            const connectionItem = await ctx.db.connections.patchConnectionFields(
+                ctx.organizationId,
+                updated.dataset.connectionId,
+                {
+                    name: updated.dataset.name,
+                    options: localFilesConnectionOptions({
+                        datasetId: updated.dataset.id,
+                        schemaName: updated.dataset.schemaName,
+                        sourcePath: source.path,
+                        sourceType: source.sourceType,
+                    }),
+                },
+                executor,
+            );
+            // All Web metadata writes (including the unique connection name) must
+            // succeed before committing the new views. A DuckDB failure aborts them.
+            if (!desktop) await tx.commit();
+            return {
+                connection: connectionItem,
+                dataset: updated.dataset,
+                fileAsset: updated.fileAsset,
+                relations: updated.relations,
+            };
+        };
+        return desktop ? save(ctx.db.localFiles) : ctx.db.localFiles.withRebindTransaction(save);
     });
-
-    return {
-        connection: connectionItem,
-        dataset: updated.dataset,
-        fileAsset: updated.fileAsset,
-        relations: updated.relations,
-    };
 }
 
 export async function refreshLocalFilesDataset(ctx: LocalFilesContext, request: LocalFilesRefreshRequest) {
@@ -676,50 +741,57 @@ export async function refreshLocalFilesDataset(ctx: LocalFilesContext, request: 
         throw new Error('Local Files dataset not found');
     }
 
+    await requireDatasetAccess(ctx, { connectionId: record.dataset.connectionId, level: 'write' });
     const connection = await getWorkspaceConnection(ctx, record.dataset.connectionId);
     await loadDuckDbExtensions(connection);
 
-    const relations = record.relations.map(relation => {
+    const upgrades: { id: string; physicalTableName: string }[] = [];
+    const inputs: RefreshRelationInput[] = record.relations.map(relation => {
         const asset = record.fileAssets.find(item => item.id === relation.fileAssetId);
+        if (!asset?.path) throw new Error('Local Files source asset not found');
+        let cacheTable = relation.physicalTableName ?? undefined;
+        if (getRuntimeForServer() !== 'desktop' && relation.mode === 'virtual') {
+            // Use a stable, relation-specific name so retries never overwrite
+            // a user table named after the old view.
+            cacheTable = `_dory_${relation.id}_cache`;
+            upgrades.push({ id: relation.id, physicalTableName: cacheTable });
+        }
         return {
-            sourceType: relation.sourceType as LocalFileRelationManifest['sourceType'],
-            source: {
-                backend: 'serverPath' as const,
-                filePath: asset?.path ?? '',
-            },
-            duckdbPath: asset?.path ?? '',
-            sheetName: relation.sheetName ?? undefined,
-            relationName: relation.relationName,
-            mode: relation.mode as LocalFileRelationMode,
-            sourceFingerprint: relation.sourceFingerprint ?? '',
-            previousSourceFingerprint: relation.lastSourceFingerprint,
             id: relation.id,
+            datasetId: record.dataset.id,
+            schemaName: record.dataset.schemaName,
+            relationName: relation.relationName,
+            previousSourceFingerprint: relation.lastSourceFingerprint,
+            cacheTable,
+            manifest: {
+                sourceType: relation.sourceType as LocalFileRelationManifest['sourceType'],
+                source: sourceDescriptorFromPath(asset.backend, asset.path),
+                duckdbPath: asset.path,
+                sheetName: relation.sheetName ?? undefined,
+                relationName: relation.relationName,
+                mode: relation.mode as LocalFileRelationMode,
+                sourceFingerprint: relation.sourceFingerprint ?? '',
+            },
         };
     });
-    if (relations.some(relation => !relation.duckdbPath)) {
-        throw new Error('Local Files source asset not found');
-    }
-
-    for (const relation of relations) {
-        await runRefreshPipeline(
-            ctx,
-            connection,
-            {
-                id: relation.id,
-                datasetId: record.dataset.id,
-                schemaName: record.dataset.schemaName,
-                relationName: relation.relationName,
-                previousSourceFingerprint: relation.previousSourceFingerprint,
-                manifest: relation,
-            },
-            'manual',
-        );
-    }
+    await withDatasetTransaction(ctx, connection, async tx => {
+        // A failed later sheet must not publish the earlier sheets' new
+        // column snapshots or fingerprints during a legacy conversion.
+        if (upgrades.length) {
+            for (const input of inputs) {
+                input.manifest = await resolveRefreshSource(ctx, input.manifest);
+                await materializeRelation(tx, input.schemaName, input.manifest, input.cacheTable);
+                input.preparedSnapshots = await collectColumnSnapshots(tx, input.schemaName, input.relationName);
+            }
+        }
+        for (const input of inputs) await runRefreshPipeline(ctx, tx, input, 'manual');
+    });
+    // Publish the new mode only after the workspace transaction commits.
+    await ctx.db.localFiles.markVirtualRelationsCached(ctx.organizationId, record.dataset.id, upgrades);
     await ctx.db.localFiles.markDatasetRefresh(ctx.organizationId, record.dataset.id, { status: 'success' });
     await ctx.db.localFiles.markRelationsRefreshed(
         record.relations.map(relation => relation.id),
         { status: 'ready' },
     );
-
-    return record;
+    return upgrades.length ? ((await ctx.db.localFiles.getDataset(ctx.organizationId, record.dataset.id)) ?? record) : record;
 }

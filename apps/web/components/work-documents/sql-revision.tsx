@@ -54,7 +54,7 @@ export const SqlRevision = memo(function SqlRevision({ before, after }: { before
                 </p>
             )}
             <CollapsibleTrigger className="group flex cursor-pointer items-center gap-1 rounded font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                <ChevronDown className="size-3.5 -rotate-90 group-data-[state=open]:rotate-0" />
+                <ChevronDown className="size-3.5 -rotate-90 group-aria-expanded:rotate-0" />
                 {t('Both')}
             </CollapsibleTrigger>
             <CollapsibleContent className="min-w-0 space-y-2">

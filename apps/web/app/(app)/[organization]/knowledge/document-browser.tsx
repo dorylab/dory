@@ -57,6 +57,7 @@ import { buildDocumentDirectory, getRootFolders, ROOT, storedFolderId, type Dire
 import type { KnowledgeModelView } from './knowledge-page.client';
 import { DirectoryFolderIcon, SourceLogo } from './source-logo';
 import dynamic from 'next/dynamic';
+import { StructureChecks } from './structure-checks';
 import { KnowledgeGuide } from './knowledge-guide';
 import { SourceEditor, SourceViewer, UploadSourcesDialog, markdownFileAccept, useAcceptedUploadFiles, type KnowledgeSourceSummary } from './knowledge-sources-panel';
 
@@ -115,8 +116,8 @@ const locationParsers = {
 };
 const emptyDirectory: DirectoryData = { canWrite: false, folders: [], connectors: [] };
 
-function keepDialogFocus(event: Event) {
-    if (document.querySelector('[role="dialog"][data-state="open"]')) event.preventDefault();
+function shouldRestoreMenuFocus() {
+    return !document.querySelector('[role="dialog"][data-open]');
 }
 
 export function DocumentBrowser({ workspace, alternate, model, organization, sources, directory, directoryPending, directoryError, sourcesPending, sourcesError }: Props) {
@@ -372,15 +373,15 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
     function creationItems(onCreate: (kind: 'folder' | 'document' | 'upload') => void) {
         return (
             <>
-                <DropdownMenuItem onSelect={() => onCreate('document')}>
+                <DropdownMenuItem onClick={() => onCreate('document')}>
                     <FilePlus2 />
                     {t('Create')}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onCreate('folder')}>
+                <DropdownMenuItem onClick={() => onCreate('folder')}>
                     <FolderPlus />
                     {t('NewFolder')}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onCreate('upload')}>
+                <DropdownMenuItem onClick={() => onCreate('upload')}>
                     <Upload />
                     {t('ImportMarkdown')}
                 </DropdownMenuItem>
@@ -390,14 +391,12 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
     function actions(entry: Entry, fixedDocument?: DirectoryDocument) {
         return (
             <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button size="icon-sm" variant="ghost" aria-label={t('Actions', { name: entry.name })}>
-                        <MoreHorizontal />
-                    </Button>
+                <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={t('Actions', { name: entry.name })} />}>
+                    <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                     {fixedDocument && (
-                        <DropdownMenuItem onSelect={() => navigate(fixedDocument.parentId, fixedDocument, true)}>
+                        <DropdownMenuItem onClick={() => navigate(fixedDocument.parentId, fixedDocument, true)}>
                             <Pencil />
                             {knowledge('KnowledgeSources.Edit')}
                         </DropdownMenuItem>
@@ -410,16 +409,16 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                     )}
                     {!fixedDocument && entry.id !== ROOT && (
                         <>
-                            <DropdownMenuItem onSelect={() => ask({ operation: 'rename', entry })}>
+                            <DropdownMenuItem onClick={() => ask({ operation: 'rename', entry })}>
                                 <Pencil />
                                 {t('Rename')}
                             </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => ask({ operation: 'move', entry })}>
+                            <DropdownMenuItem onClick={() => ask({ operation: 'move', entry })}>
                                 <FolderInput />
                                 {t('Move')}
                             </DropdownMenuItem>
                             {entry.kind === 'folder' && (
-                                <DropdownMenuItem onSelect={() => ask({ operation: 'delete', entry })}>
+                                <DropdownMenuItem onClick={() => ask({ operation: 'delete', entry })}>
                                     <Trash2 />
                                     {t('Delete')}
                                 </DropdownMenuItem>
@@ -563,9 +562,9 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                     <Link2 />
                     {t('ConnectExternal')}
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="data-[state=closed]:animate-none">
+                <DropdownMenuSubContent className="data-closed:animate-none">
                     {providers.map(provider => (
-                        <DropdownMenuItem key={provider} disabled={!canConnect(provider)} onSelect={() => selectAction(provider)}>
+                        <DropdownMenuItem key={provider} disabled={!canConnect(provider)} onClick={() => selectAction(provider)}>
                             <SourceLogo provider={provider} className="size-4" />
                             {labels[provider]}
                         </DropdownMenuItem>
@@ -585,13 +584,11 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
         }
         return (
             <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                    <Button size="icon-sm" variant="ghost" aria-label={knowledge('ActionsForModel', { name: target.name })}>
-                        <MoreHorizontal />
-                    </Button>
+                <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={knowledge('ActionsForModel', { name: target.name })} />}>
+                    <MoreHorizontal />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="data-[state=closed]:animate-none" onCloseAutoFocus={keepDialogFocus}>
-                    <DropdownMenuItem onSelect={() => selectAction('settings')}>
+                <DropdownMenuContent align="end" className="data-closed:animate-none" finalFocus={shouldRestoreMenuFocus}>
+                    <DropdownMenuItem onClick={() => selectAction('settings')}>
                         <Settings />
                         {common('settings')}
                     </DropdownMenuItem>
@@ -789,21 +786,19 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                 }}
             />
             <DropdownMenu modal={false} open={addContentOpen} onOpenChange={setAddContentOpen}>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline" disabled={loading || Boolean(loadError)}>
-                        <Plus />
-                        {t('AddContent')}
-                    </Button>
+                <DropdownMenuTrigger render={<Button variant="outline" disabled={loading || Boolean(loadError)} />}>
+                    <Plus />
+                    {t('AddContent')}
                 </DropdownMenuTrigger>
                 {/* Unmount the menu before a dialog takes focus so its dismissal handlers release the trigger. */}
                 {addContentOpen && (
-                    <DropdownMenuContent align="end" onCloseAutoFocus={keepDialogFocus}>
+                    <DropdownMenuContent align="end" finalFocus={shouldRestoreMenuFocus}>
                         {creationItems(kind => {
                             if (kind === 'upload') markdownInput.current?.click();
                             else createInFolder(kind, targetFolder);
                         })}
                         {sourceMenu(runModelAction)}
-                        <DropdownMenuItem onSelect={() => setGenerationOpenedAt(Date.now())}>
+                        <DropdownMenuItem onClick={() => setGenerationOpenedAt(Date.now())}>
                             <Database />
                             {knowledge('Generation.Title')}…
                         </DropdownMenuItem>
@@ -887,7 +882,14 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                             </span>
                         )}
                     </nav>
-                    {workspace.header(addContentMenu)}
+                    {workspace.header(
+                        <>
+                            {workspace.navigation.canWrite && data.canWrite && dataSources.length > 0 && (
+                                <StructureChecks key={modelId} organizationId={organization} knowledgeModelId={modelId} sources={dataSources} />
+                            )}
+                            {addContentMenu}
+                        </>,
+                    )}
                 </header>
                 <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4 sm:p-5">
                     {loadError && (
@@ -1036,7 +1038,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                         <AlertDialogCancel>{t('KeepEditing')}</AlertDialogCancel>
                         <AlertDialogAction
                             onClick={event => {
-                                event.preventDefault();
+                                event.preventBaseUIHandler();
                                 if (pendingPath) {
                                     setDirty(false);
                                     setPendingPath(null);
@@ -1129,7 +1131,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                             {prompt.operation === 'move' ? (
                                 <label className="block space-y-2 text-sm">
                                     <span>{t('Destination', { name: prompt.entry.name })}</span>
-                                    <Select value={targets.some(folder => folder.id === value) ? value : ''} onValueChange={setValue}>
+                                    <Select value={targets.some(folder => folder.id === value) ? value : ''} onValueChange={value => value !== null && setValue(value)}>
                                         <SelectTrigger className="w-full" aria-label={t('Destination', { name: prompt.entry.name })}>
                                             <SelectValue placeholder={t('ChooseFolder')} />
                                         </SelectTrigger>

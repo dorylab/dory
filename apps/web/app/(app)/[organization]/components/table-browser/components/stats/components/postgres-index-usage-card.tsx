@@ -111,9 +111,7 @@ export default function PostgresIndexUsageCard({ indexUsage, loading }: Props) {
                 {label}
                 {tooltip && (
                     <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Info className="h-3 w-3 opacity-40 cursor-help shrink-0" />
-                        </TooltipTrigger>
+                        <TooltipTrigger render={<Info className="h-3 w-3 opacity-40 cursor-help shrink-0" />} />
                         <TooltipContent className="max-w-xs text-xs leading-snug">{tooltip}</TooltipContent>
                     </Tooltip>
                 )}
@@ -123,7 +121,7 @@ export default function PostgresIndexUsageCard({ indexUsage, loading }: Props) {
     );
 
     return (
-        <TooltipProvider delayDuration={200}>
+        <TooltipProvider delay={200}>
             <div className="space-y-3">
                 <h3 className="text-sm font-medium">{t('Index usage')}</h3>
 

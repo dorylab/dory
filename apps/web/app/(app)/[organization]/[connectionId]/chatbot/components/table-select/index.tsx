@@ -1,10 +1,11 @@
-import { cn } from "@dory/web-utils";
-import { Button } from "@/registry/new-york-v4/ui/button";
-import { Popover } from "@/registry/new-york-v4/ui/popover";
-import { PopoverContent, PopoverTrigger } from "@radix-ui/react-popover";
-import { TableIcon, ChevronsUpDown, Check } from "lucide-react";
-import { useState, useMemo } from "react";
-import { useTranslations } from "next-intl";
+'use client';
+
+import { cn } from '@dory/web-utils';
+import { Button } from '@/registry/new-york-v4/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
+import { TableIcon, ChevronsUpDown, Check } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { useTranslations } from 'next-intl';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/registry/new-york-v4/ui/command';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 
@@ -21,7 +22,7 @@ export function TableSelect({ value, tables, onChange, disabled = false, loading
     const [query, setQuery] = useState('');
     const t = useTranslations('Chatbot');
 
-    const safeTables = Array.isArray(tables) ? tables : [];
+    const safeTables = useMemo(() => tables ?? [], [tables]);
 
     const selected = useMemo(() => safeTables.find(table => table.value === value) || null, [safeTables, value]);
 
@@ -43,21 +44,19 @@ export function TableSelect({ value, tables, onChange, disabled = false, loading
 
     return (
         <Popover open={open} onOpenChange={nextOpen => !disabled && setOpen(nextOpen)}>
-            <PopoverTrigger asChild>
-                <Button variant="outline" role="combobox" aria-expanded={open} className="w-full h-8 justify-between" disabled={disabled}>
-                    <span className="flex items-center gap-2 min-w-0">
-                        <TableIcon className="h-4 w-4 shrink-0" />
-                        <span className="truncate text-sm max-w-[220px]">
-                            {selected ? selected.label : disabled ? t('TableSelect.SelectDatabaseFirst') : t('TableSelect.SelectTable')}
-                        </span>
+            <PopoverTrigger disabled={disabled} render={<Button variant="outline" role="combobox" aria-expanded={open} className="w-full h-8 justify-between" />}>
+                <span className="flex items-center gap-2 min-w-0">
+                    <TableIcon className="h-4 w-4 shrink-0" />
+                    <span className="truncate text-sm max-w-[220px]">
+                        {selected ? selected.label : disabled ? t('TableSelect.SelectDatabaseFirst') : t('TableSelect.SelectTable')}
                     </span>
-                    <span className="flex items-center gap-1">
-                        {loading && <DelayedLoader variant="inline" className="h-4 w-4 text-muted-foreground" />}
-                        <ChevronsUpDown className="h-4 w-4 opacity-50 shrink-0" />
-                    </span>
-                </Button>
+                </span>
+                <span className="flex items-center gap-1">
+                    {loading && <DelayedLoader variant="inline" className="h-4 w-4 text-muted-foreground" />}
+                    <ChevronsUpDown className="h-4 w-4 opacity-50 shrink-0" />
+                </span>
             </PopoverTrigger>
-            <PopoverContent align="start" className="p-0 w-[var(--radix-popover-trigger-width)] z-30">
+            <PopoverContent align="start" className="p-0 w-[var(--anchor-width)] z-30">
                 <Command shouldFilter={false}>
                     <CommandInput placeholder={t('TableSelect.SearchTables')} value={query} onValueChange={setQuery} className="h-9" disabled={disabled} />
                     <CommandList className="max-h-64">

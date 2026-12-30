@@ -30,8 +30,24 @@ export type ChartPresentation = {
 export type ChartResultPart = ChartPresentation & {
     type: 'chart';
     data: Record<string, unknown>[];
-    source?: { toolCallId?: string; artifactId?: string; rowCount?: number; truncated?: boolean; columns?: string[]; sql?: string; database?: string };
+    source?: {
+        pluginSource?: import('./plugin-result').PluginResultSource;
+        toolCallId?: string;
+        artifactId?: string;
+        rowCount?: number;
+        truncated?: boolean;
+        columns?: string[];
+        sql?: string;
+        database?: string;
+    };
     dataState?: 'ready' | 'empty' | 'missing' | 'invalid-fields' | 'incomplete' | 'duplicate-x';
 };
-export type ChartOverride = { version: number; presentation: ChartPresentation | null };
-export type ChatChartUpdate = { sessionId: string; messageId: string; toolCallId: string; expectedVersion: number; presentation: ChartPresentation | null };
+export type ChartOverride = { version: number; presentation: ChartPresentation | null; snapshot?: Pick<ChartResultPart, 'data' | 'source'> };
+export type ChatChartUpdate = {
+    sessionId: string;
+    messageId: string;
+    toolCallId: string;
+    expectedVersion: number;
+    snapshot?: ChartOverride['snapshot'];
+    presentation: ChartPresentation | null;
+};

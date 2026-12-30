@@ -256,18 +256,20 @@ function SchemaValueDiff({
 
     return (
         <Popover>
-            <PopoverTrigger asChild>
-                <button
-                    type="button"
-                    className={cn(
-                        'group flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-left font-mono text-xs transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                        className,
-                    )}
-                    aria-label={`${objectPath}: ${currentLabel} → ${desiredLabel}`}
-                >
-                    <span className="min-w-0 flex-1 truncate">{displayValue ?? '—'}</span>
-                    <Maximize2 className="size-3 shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
-                </button>
+            <PopoverTrigger
+                render={
+                    <button
+                        type="button"
+                        className={cn(
+                            'group flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-left font-mono text-xs transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            className,
+                        )}
+                        aria-label={`${objectPath}: ${currentLabel} → ${desiredLabel}`}
+                    />
+                }
+            >
+                <span className="min-w-0 flex-1 truncate">{displayValue ?? '—'}</span>
+                <Maximize2 className="size-3 shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
             </PopoverTrigger>
             <PopoverContent align="center" sideOffset={8} className="w-[min(64rem,calc(100vw-2rem))] overflow-hidden p-0">
                 <div className="border-b px-4 py-3">
@@ -285,17 +287,19 @@ function SchemaValueDiff({
 function TextPreview({ value, label, className }: { value: string; label: string; className?: string }) {
     return (
         <Popover>
-            <PopoverTrigger asChild>
-                <button
-                    type="button"
-                    className={cn(
-                        'group flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-left font-mono text-xs transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                        className,
-                    )}
-                >
-                    <span className="min-w-0 flex-1 truncate">{value}</span>
-                    <Maximize2 className="size-3 shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
-                </button>
+            <PopoverTrigger
+                render={
+                    <button
+                        type="button"
+                        className={cn(
+                            'group flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-left font-mono text-xs transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            className,
+                        )}
+                    />
+                }
+            >
+                <span className="min-w-0 flex-1 truncate">{value}</span>
+                <Maximize2 className="size-3 shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
             </PopoverTrigger>
             <PopoverContent align="start" sideOffset={8} className="w-[min(36rem,calc(100vw-2rem))] overflow-hidden p-0">
                 <div className="border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground">{label}</div>
@@ -413,7 +417,7 @@ export function SchemaDiffViewer({ resultSetId, organization }: { resultSetId: s
                     onChange={event => void setState({ search: event.target.value, page: 1 })}
                     placeholder={t('Changes.Search')}
                 />
-                <Select value={state.risk} onValueChange={risk => void setState({ risk, page: 1 })}>
+                <Select value={state.risk} onValueChange={risk => risk !== null && void setState({ risk, page: 1 })}>
                     <SelectTrigger className="w-[145px]">
                         <SelectValue />
                     </SelectTrigger>
@@ -425,7 +429,7 @@ export function SchemaDiffViewer({ resultSetId, organization }: { resultSetId: s
                         ))}
                     </SelectContent>
                 </Select>
-                <Select value={state.object} onValueChange={object => void setState({ object, page: 1 })}>
+                <Select value={state.object} onValueChange={object => object !== null && void setState({ object, page: 1 })}>
                     <SelectTrigger className="w-[170px]">
                         <SelectValue />
                     </SelectTrigger>
@@ -438,15 +442,13 @@ export function SchemaDiffViewer({ resultSetId, organization }: { resultSetId: s
                     </SelectContent>
                 </Select>
                 <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button variant="outline" disabled={exportMutation.isPending}>
-                            {exportMutation.isPending ? <DelayedLoader variant="inline" /> : <Download />}
-                            {t('Changes.Export')}
-                        </Button>
+                    <DropdownMenuTrigger render={<Button variant="outline" disabled={exportMutation.isPending} />}>
+                        {exportMutation.isPending ? <DelayedLoader variant="inline" /> : <Download />}
+                        {t('Changes.Export')}
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => exportMutation.mutate('csv')}>CSV</DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => exportMutation.mutate('parquet')}>Parquet</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => exportMutation.mutate('csv')}>CSV</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => exportMutation.mutate('parquet')}>Parquet</DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>

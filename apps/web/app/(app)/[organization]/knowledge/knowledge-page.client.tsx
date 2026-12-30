@@ -17,7 +17,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent } from '@/registry/new-york-v4/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/registry/new-york-v4/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
@@ -75,7 +75,19 @@ type VerifiedQuery = {
 };
 
 const modelKey = (modelId: string) => ['knowledge-model', modelId] as const;
-const connectionIdOf = (item: ConnectionListItem) => item.connection.id!;
+type SourceChoice = { connection: { id?: string; name: string; engine: string } };
+function usePluginChoices(organizationId: string, enabled: boolean) {
+    const plugins = useQuery({
+        queryKey: ['knowledge-plugins', organizationId],
+        meta: { silentError: true },
+        enabled,
+        retry: false,
+        queryFn: ({ signal }) => executeActionClient<{ plugins: { id: string; name: string; driverId: string }[] }>('knowledge.listPlugins', {}, { organizationId, signal }),
+    });
+    return plugins.data?.plugins?.map(({ id, name, driverId }) => ({ connection: { id, name, engine: driverId } })) ?? [];
+}
+
+const connectionIdOf = (item: SourceChoice) => item.connection.id!;
 function relativeTime(value: string) {
     const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
     const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -91,15 +103,15 @@ export function CreateKnowledgeModelDialog({
     controlledOpen,
     onOpenChange,
     onCreated,
-    onCloseAutoFocus,
+    finalFocus,
 }: {
-    connections: ConnectionListItem[];
-    trigger?: React.ReactNode;
+    connections: SourceChoice[];
+    trigger?: React.ReactElement;
     initialConnectionId?: string;
     controlledOpen?: boolean;
     onOpenChange?: (value: boolean) => void;
     onCreated?: (model: KnowledgeModelView) => void;
-    onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>['onCloseAutoFocus'];
+    finalFocus?: React.ComponentProps<typeof DialogContent>['finalFocus'];
 }) {
     const t = useTranslations('Knowledge');
     const [ownOpen, setOwnOpen] = useState(false);
@@ -122,16 +134,18 @@ export function CreateKnowledgeModelDialog({
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             {controlledOpen === undefined && (
-                <DialogTrigger asChild>
-                    {trigger ?? (
-                        <Button>
-                            <Plus />
-                            {t('NewModel')}
-                        </Button>
-                    )}
-                </DialogTrigger>
+                <DialogTrigger
+                    render={
+                        trigger ?? (
+                            <Button>
+                                <Plus />
+                                {t('NewModel')}
+                            </Button>
+                        )
+                    }
+                />
             )}
-            <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+            <DialogContent finalFocus={finalFocus}>
                 <DialogHeader>
                     <DialogTitle>{t('NewModel')}</DialogTitle>
                     <DialogDescription>{t('CreateDescription')}</DialogDescription>
@@ -186,7 +200,7 @@ function EditKnowledgeModelDialog({
 }: {
     model: KnowledgeModelView | null;
     organization: string;
-    connections: ConnectionListItem[];
+    connections: SourceChoice[];
     onOpenChange: (open: boolean) => void;
     onUpdated: (model: KnowledgeModelView) => void;
 }) {
@@ -271,19 +285,19 @@ function DeleteKnowledgeModelDialog({
     isPending,
     onCancel,
     onConfirm,
-    onCloseAutoFocus,
+    finalFocus,
 }: {
     modelName: string | null;
     isPending: boolean;
     onCancel: () => void;
     onConfirm: () => void;
-    onCloseAutoFocus?: (event: Event) => void;
+    finalFocus?: React.ComponentProps<typeof AlertDialogContent>['finalFocus'];
 }) {
     const t = useTranslations('Knowledge');
 
     return (
         <AlertDialog open={modelName !== null} onOpenChange={open => !open && !isPending && onCancel()}>
-            <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
+            <AlertDialogContent finalFocus={finalFocus}>
                 <AlertDialogHeader>
                     <AlertDialogTitle>{t('DeleteModelTitle')}</AlertDialogTitle>
                     <AlertDialogDescription>{t('DeleteModelDescription', { name: modelName ?? '' })}</AlertDialogDescription>
@@ -291,9 +305,9 @@ function DeleteKnowledgeModelDialog({
                 <AlertDialogFooter>
                     <AlertDialogCancel disabled={isPending}>{t('Cancel')}</AlertDialogCancel>
                     <AlertDialogAction
-                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        variant="destructive"
                         onClick={event => {
-                            event.preventDefault();
+                            event.preventBaseUIHandler();
                             onConfirm();
                         }}
                         disabled={isPending}
@@ -325,8 +339,9 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
         enabled: !models.length && navigation.canWrite,
         queryFn: () => executeActionClient<{ connections: ConnectionListItem[] }>('connection.list', {}, { organizationId: organization }),
     });
+    const plugins = usePluginChoices(organization, navigation.canWrite && !models.length);
     if (models.length) return <DelayedLoader variant="skeleton" className="p-6" label={t('LoadingModel')} />;
-    const sources = connections.data?.connections;
+    const sources = connections.data || plugins.length ? [...(connections.data?.connections ?? []), ...plugins] : undefined;
     const canCreate = navigation.canWrite && Boolean(sources?.length);
     const openCreate = (event: React.MouseEvent<HTMLButtonElement>) => {
         createTrigger.current = event.currentTarget;
@@ -345,12 +360,10 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
         nextStep = (
             <>
                 <p className="text-sm text-muted-foreground">{t('Landing.SourceRequired')}</p>
-                <Button asChild>
-                    <Link href={`/${organizationSlug}/connections`}>
-                        {t('Landing.GoToSources')}
-                        <ArrowRight />
-                    </Link>
-                </Button>
+                <Link href={`/${organizationSlug}/connections`} className={buttonVariants()}>
+                    {t('Landing.GoToSources')}
+                    <ArrowRight />
+                </Link>
             </>
         );
     } else if (navigation.canWrite && connections.isError) {
@@ -366,9 +379,7 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
             </>
         );
     } else if (navigation.canWrite) {
-        nextStep = (
-            <DelayedLoader variant="skeleton" className="min-h-9 p-4" label={t('Landing.LoadingSources')} />
-        );
+        nextStep = <DelayedLoader variant="skeleton" className="min-h-9 p-4" label={t('Landing.LoadingSources')} />;
     }
     return (
         <main className="flex h-full min-h-0 flex-col overflow-y-auto md:flex-row">
@@ -414,10 +425,7 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
                     connections={sources}
                     controlledOpen={creating}
                     onOpenChange={setCreating}
-                    onCloseAutoFocus={event => {
-                        event.preventDefault();
-                        createTrigger.current?.focus();
-                    }}
+                    finalFocus={createTrigger}
                     onCreated={model => {
                         void client.invalidateQueries({ queryKey: ['knowledge-models', organization] });
                         router.push('/' + organizationSlug + '/knowledge/' + model.id);
@@ -480,6 +488,8 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
         queryKey: ['connections', organization],
         queryFn: () => executeActionClient<{ connections: ConnectionListItem[] }>('connection.list', {}, { organizationId: organization }),
     });
+    const plugins = usePluginChoices(organization, navigation.canWrite);
+    const choices = [...(connections.data?.connections ?? []), ...plugins];
     const setModel = (model: KnowledgeModelView) => queryClient.setQueryData(modelKey(knowledgeModelId), model);
     const deleteModel = useMutation({
         mutationFn: () => executeActionClient('knowledge.delete', { knowledgeModelId }, { organizationId: organization, confirmationToken: 'knowledge.delete' }),
@@ -587,14 +597,12 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                                     {addContent}
                                     {navigation.canWrite && (
                                         <DropdownMenu>
-                                            <DropdownMenuTrigger asChild>
-                                                <Button ref={modelActionsRef} variant="outline" size="icon" aria-label={t('ModelActions')}>
-                                                    <MoreHorizontal />
-                                                </Button>
+                                            <DropdownMenuTrigger render={<Button ref={modelActionsRef} variant="outline" size="icon" aria-label={t('ModelActions')} />}>
+                                                <MoreHorizontal />
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent align="end">
-                                                <DropdownMenuItem onSelect={() => setEditingModel(model)}>{common('edit')}</DropdownMenuItem>
-                                                <DropdownMenuItem variant="destructive" onSelect={() => setDeleteDialogOpen(true)}>
+                                                <DropdownMenuItem onClick={() => setEditingModel(model)}>{common('edit')}</DropdownMenuItem>
+                                                <DropdownMenuItem variant="destructive" onClick={() => setDeleteDialogOpen(true)}>
                                                     {common('delete')}
                                                 </DropdownMenuItem>
                                             </DropdownMenuContent>
@@ -714,7 +722,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                 <CreateKnowledgeModelDialog
                     controlledOpen={creating}
                     onOpenChange={setCreating}
-                    connections={connections.data?.connections ?? []}
+                    connections={choices}
                     onCreated={created => {
                         void queryClient.invalidateQueries({ queryKey: ['knowledge-models', organization] });
                         router.push('/' + organizationSlug + '/knowledge/' + created.id);
@@ -723,7 +731,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                 <EditKnowledgeModelDialog
                     model={editingModel}
                     organization={organization}
-                    connections={connections.data?.connections ?? []}
+                    connections={choices}
                     onOpenChange={open => !open && setEditingModel(null)}
                     onUpdated={updated => {
                         setModel(updated);
@@ -755,10 +763,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                     isPending={deleteModel.isPending}
                     onCancel={() => setDeleteDialogOpen(false)}
                     onConfirm={() => deleteModel.mutate()}
-                    onCloseAutoFocus={event => {
-                        event.preventDefault();
-                        modelActionsRef.current?.focus();
-                    }}
+                    finalFocus={modelActionsRef}
                 />
             </main>
         </div>

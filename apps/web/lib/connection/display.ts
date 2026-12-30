@@ -64,6 +64,7 @@ export function getConnectionLocationLabel(connection?: ConnectionListItem['conn
 
     if (connection.type === 'duckdb') {
         const options = parseConnectionOptions(connection.options);
+        if (options.managedBy === 'local-files' && typeof options.uploadName === 'string') return options.uploadName;
         if (options.managedBy === 'local-files' && options.mode === 'localFilesDataset' && typeof options.sourcePath === 'string') {
             return options.sourcePath;
         }

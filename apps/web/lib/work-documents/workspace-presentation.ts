@@ -121,7 +121,7 @@ export function sameChartSpec(left: WorkspaceChartSpec | undefined, right: Works
         left.description === right.description &&
         left.metricLabel === right.metricLabel &&
         canonicalValue(left.options ?? {}) === canonicalValue(right.options ?? {}) &&
-        (left.chartColorPreset ?? 'blue') === (right.chartColorPreset ?? 'blue') &&
+        left.chartColorPreset === right.chartColorPreset &&
         canonicalValue(left.filters ?? []) === canonicalValue(right.filters ?? []) &&
         (left.search?.text ?? '') === (right.search?.text ?? '') &&
         JSON.stringify(left.search?.columns ?? []) === JSON.stringify(right.search?.columns ?? [])

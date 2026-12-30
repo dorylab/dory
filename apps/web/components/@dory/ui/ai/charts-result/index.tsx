@@ -1,11 +1,11 @@
 'use client';
 
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactElement } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ChartCanvas } from '@/components/charts/chart-canvas';
-import { NONE_VALUE, CHART_COLOR_PRESETS } from '@/components/charts/chart-shared';
+import { NONE_VALUE } from '@/components/charts/chart-shared';
 import { chartPlot } from '@dory/shared/utils/chart-plot';
 import { useTheme } from 'next-themes';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
@@ -13,10 +13,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/
 import type { ChartPresentation, ChartResultPart } from '@dory/shared/types/chat-chart';
 import { chartAxis, chartRows, chartSeries, chartTimeRange, formatChartNumber, hasDuplicateChartX } from '@dory/shared/utils/chat-chart';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Code2, Download, Pencil, Table2 } from 'lucide-react';
+import { BarChart3, Code2, Download, Pencil, RefreshCw, Table2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { flushSync } from 'react-dom';
 
+import { chartPalette } from '@/lib/charts/palette';
 import { executeActionClient } from '@/lib/actions/client';
 import { shareCsv, shareFilename } from '@/lib/work-documents/share';
 
@@ -29,24 +30,36 @@ export type ChartResultCardProps = {
     source?: 'tool' | 'auto';
     variant?: 'card' | 'bare';
     onFollowUp?: (prompt: string) => void;
+    onRefresh?: () => void;
+    refreshing?: boolean;
     onSave?: (presentation: ChartPresentation | null) => Promise<void>;
     organizationId?: string;
     interactive?: boolean;
     seriesVisibility?: { isHidden: (index: number) => boolean; toggle: (index: number) => void };
-    onPointSelect?: (value:string)=>void;
+    onPointSelect?: (value: string) => void;
 };
-const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
 
-function IconHint({ label, children }: { label: string; children: ReactNode }) {
+function IconHint({ label, children }: { label: string; children: ReactElement }) {
     return (
         <Tooltip>
-            <TooltipTrigger asChild>{children}</TooltipTrigger>
+            <TooltipTrigger render={children} />
             <TooltipContent>{label}</TooltipContent>
         </Tooltip>
     );
 }
 
-export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, organizationId, interactive = true, onPointSelect, seriesVisibility }: ChartResultCardProps) {
+export function ChartResultCard({
+    result,
+    variant = 'card',
+    onFollowUp,
+    onSave,
+    onRefresh,
+    refreshing,
+    organizationId,
+    interactive = true,
+    onPointSelect,
+    seriesVisibility,
+}: ChartResultCardProps) {
     const t = useTranslations('DoryUI.ChartResult');
     const locale = useLocale();
     const [view, setView] = useState<'chart' | 'data' | 'source'>('chart');
@@ -63,11 +76,11 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
     const x = chartAxis(result);
     const series = chartSeries(result);
     const { resolvedTheme } = useTheme();
-    const preset = CHART_COLOR_PRESETS.find(item => item.value === result.options?.colorPreset);
-    const palette = preset?.colors[resolvedTheme === 'dark' ? 'dark' : 'light'] ?? COLORS;
+    const preset = result.options?.colorPreset;
+    const palette = chartPalette(preset, resolvedTheme);
     const plot = useMemo(() => chartPlot(result, t('Count')), [result, t]);
     const colors = Object.fromEntries(
-        plot.series.map((item, index) => [item.key, (!preset && result.chartType !== 'heatmap' && series[index]?.color) || palette[index % palette.length]]),
+        plot.series.map((item, index) => [item.key, result.chartType === 'heatmap' ? palette[0] : (!preset && series[index]?.color) || palette[index % palette.length]]),
     );
     const config = Object.fromEntries(plot.series.map(item => [item.key, { label: item.label, color: colors[item.key] }]));
     const columns = [...new Set([x, result.chartType === 'heatmap' ? result.groupKey : undefined, ...series.map(item => item.key)].filter((key): key is string => Boolean(key)))];
@@ -75,7 +88,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
     const number = (value: unknown, compact = false) => formatChartNumber(value, format, locale, compact);
     const source = useQuery({
         queryKey: ['chart-source', organizationId, result.source?.artifactId],
-        enabled: view === 'source' && !result.source?.sql?.trim() && Boolean(organizationId && result.source?.artifactId),
+        enabled: view === 'source' && !result.source?.pluginSource && !result.source?.sql?.trim() && Boolean(organizationId && result.source?.artifactId),
         queryFn: ({ signal }) =>
             executeActionClient<{ title: string; connectionName?: string | null; resultSet?: { sql?: string | null } | null }>(
                 'artifact.get',
@@ -122,16 +135,24 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
             <div className="flex h-[var(--chart-editor-plot-height,20rem)] min-w-0 flex-col">
                 <ChartCanvas
                     presentationOnly={!onPointSelect}
-                    onApplyChartFilter={onPointSelect ? filters=>{
-                        const first=filters[0];
-                        if (first?.kind==='exact' && first.raw!=null)onPointSelect(String(first.raw));
-                    }:undefined}
+                    onApplyChartFilter={
+                        onPointSelect
+                            ? filters => {
+                                  const first = filters[0];
+                                  if (first?.kind === 'exact' && first.raw != null) onPointSelect(String(first.raw));
+                              }
+                            : undefined
+                    }
                     formatValues
                     options={result.options}
                     chartType={result.chartType}
                     chartConfig={config}
                     chartColors={palette}
-                    aggregated={{ ...plot, ...(onPointSelect?{data:plot.data.map(datum=>({...datum,__xFilter:{col:x,kind:'exact',raw:datum.xLabel}}))}:{}), series: plot.series.filter((item, index) => !isHidden(item.key, index)) }}
+                    aggregated={{
+                        ...plot,
+                        ...(onPointSelect ? { data: plot.data.map(datum => ({ ...datum, __xFilter: { col: x, kind: 'exact', raw: datum.xLabel } })) } : {}),
+                        series: plot.series.filter((item, index) => !isHidden(item.key, index)),
+                    }}
                     effectiveGroupKey={NONE_VALUE}
                     xAxisLabel={result.options?.xAxisLabel ?? x ?? ''}
                     yAxisLabel={result.options?.yAxisLabel ?? plot.series[0]?.label ?? ''}
@@ -143,7 +164,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                 {result.chartType === 'pie'
                     ? rows.map((row, index) => (
                           <span key={index} className="flex items-center gap-2 text-xs">
-                              <span className="size-2 rounded-sm" style={{ backgroundColor: palette[index % palette.length] }} />
+                              <span className="size-2.5 shrink-0 rounded-sm ring-1 ring-foreground/10" style={{ backgroundColor: palette[index % palette.length] }} />
                               {String(row[x ?? ''])}
                           </span>
                       ))
@@ -153,9 +174,13 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                               key={item.key}
                               className={`flex items-center gap-2 rounded px-2 py-1 text-xs focus-visible:outline focus-visible:outline-ring ${isHidden(item.key, index) ? 'opacity-40' : ''}`}
                               aria-pressed={!isHidden(item.key, index)}
-                              onClick={() => seriesVisibility ? seriesVisibility.toggle(index) : setHidden(previous => (previous.includes(item.key) ? previous.filter(key => key !== item.key) : [...previous, item.key]))}
+                              onClick={() =>
+                                  seriesVisibility
+                                      ? seriesVisibility.toggle(index)
+                                      : setHidden(previous => (previous.includes(item.key) ? previous.filter(key => key !== item.key) : [...previous, item.key]))
+                              }
                           >
-                              <span className="size-2 rounded-sm" style={{ backgroundColor: colors[item.key] }} />
+                              <span className="size-2.5 shrink-0 rounded-sm ring-1 ring-foreground/10" style={{ backgroundColor: colors[item.key] }} />
                               {item.label ?? item.key}
                           </button>
                       ))}
@@ -168,11 +193,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
             <header className="flex min-w-0 items-center gap-2 px-3 py-2" data-chart-header>
                 {interactive ? (
                     <Tooltip>
-                        <TooltipTrigger asChild>
-                            <h3 tabIndex={0} className="!m-0 min-w-0 flex-1 truncate !text-sm font-semibold">
-                                {result.title ?? t('Title')}
-                            </h3>
-                        </TooltipTrigger>
+                        <TooltipTrigger render={<h3 tabIndex={0} className="!m-0 min-w-0 flex-1 truncate !text-sm font-semibold" />}>{result.title ?? t('Title')}</TooltipTrigger>
                         <TooltipContent className="max-w-sm whitespace-normal">
                             <p>{result.title ?? t('Title')}</p>
                             {result.description && <p>{result.description}</p>}
@@ -222,17 +243,22 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                         </IconHint>
                         <DropdownMenu>
                             <IconHint label={t('Download')}>
-                                <DropdownMenuTrigger asChild>
-                                    <Button size="icon" className="size-8" variant="ghost" aria-label={t('Download')} disabled={exporting}>
-                                        <Download className="size-4" />
-                                    </Button>
+                                <DropdownMenuTrigger render={<Button size="icon" className="size-8" variant="ghost" aria-label={t('Download')} disabled={exporting} />}>
+                                    <Download className="size-4" />
                                 </DropdownMenuTrigger>
                             </IconHint>
                             <DropdownMenuContent align="end">
-                                <DropdownMenuItem onSelect={() => void exportPng()}>{t('DownloadPng')}</DropdownMenuItem>
-                                <DropdownMenuItem onSelect={exportCsv}>{t('DownloadCsv')}</DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => void exportPng()}>{t('DownloadPng')}</DropdownMenuItem>
+                                <DropdownMenuItem onClick={exportCsv}>{t('DownloadCsv')}</DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
+                        {onRefresh && (
+                            <IconHint label={t('Refresh')}>
+                                <Button size="icon" className="size-8" variant="ghost" aria-label={t('Refresh')} onClick={onRefresh} disabled={refreshing}>
+                                    <RefreshCw className={refreshing ? 'size-4 animate-spin' : 'size-4'} />
+                                </Button>
+                            </IconHint>
+                        )}
                         {onSave && (
                             <IconHint label={t('Edit')}>
                                 <Button size="icon" className="size-8" variant="ghost" aria-label={t('Edit')} onClick={() => setEditing(true)}>
@@ -252,6 +278,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                 {!interactive && result.description && <p className="text-sm text-muted-foreground">{result.description}</p>}
                 {!interactive && timeRange && <p className="text-xs text-muted-foreground">{t('TimeRange', { start: timeRange[0], end: timeRange[1] })}</p>}
                 {result.source?.truncated && <p className="mt-1 text-xs text-muted-foreground">{t('Preview')}</p>}
+                {result.source?.pluginSource?.scope === 'topK' && <p className="mt-1 text-xs text-muted-foreground">{t('TopK')}</p>}
                 {hasDuplicateChartX(result) && (
                     <p role="status" className="mt-2 text-sm text-muted-foreground">
                         {t('DuplicateX')}
@@ -300,7 +327,11 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                     </div>
                 ) : (
                     <div className="pt-2 text-sm">
-                        {sql?.trim() ? (
+                        {result.source?.pluginSource ? (
+                            <p className="break-words py-3 text-muted-foreground">
+                                {result.source.pluginSource.driverId} · {result.source.pluginSource.method} · {result.source.artifactId}
+                            </p>
+                        ) : sql?.trim() ? (
                             <SmartCodeBlock copyLabel={t('CopySql')} value={sql} type="sql" showLineNumbers maxHeightClassName="max-h-80" />
                         ) : source.isFetching ? (
                             <DelayedLoader className="py-3" label={t('LoadingSource')} />
@@ -319,6 +350,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                         {result.description && <p className="mt-1 text-sm text-muted-foreground">{result.description}</p>}
                         {timeRange && <p className="mt-1 text-xs text-muted-foreground">{t('TimeRange', { start: timeRange[0], end: timeRange[1] })}</p>}
                         {result.source?.truncated && <p className="mt-1 text-xs text-muted-foreground">{t('Preview')}</p>}
+                        {result.source?.pluginSource?.scope === 'topK' && <p className="mt-1 text-xs text-muted-foreground">{t('TopK')}</p>}
                         {renderChart()}
                     </div>
                 </div>

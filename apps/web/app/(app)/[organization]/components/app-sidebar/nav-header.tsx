@@ -11,27 +11,27 @@ import {
 } from "@/registry/new-york-v4/ui/navigation-menu"
 
 export function NavHeader() {
-  const pathname = usePathname()
+    const pathname = usePathname();
 
-  return (
-    <NavigationMenu className="hidden sm:flex">
-      <NavigationMenuList className="gap-2 *:data-[slot=navigation-menu-item]:h-7 **:data-[slot=navigation-menu-link]:py-1 **:data-[slot=navigation-menu-link]:font-medium">
-        <NavigationMenuItem>
-          <NavigationMenuLink asChild data-active={pathname === "/"}>
-            <Link href="/">Home</Link>
-          </NavigationMenuLink>
-        </NavigationMenuItem>
-        <NavigationMenuItem>
-          <NavigationMenuLink asChild data-active={pathname === "/charts"}>
-            <Link href="/charts">Charts</Link>
-          </NavigationMenuLink>
-        </NavigationMenuItem>
-        <NavigationMenuItem>
-          <NavigationMenuLink asChild data-active={pathname === "/forms"}>
-            <Link href="/forms">Forms</Link>
-          </NavigationMenuLink>
-        </NavigationMenuItem>
-      </NavigationMenuList>
-    </NavigationMenu>
-  )
+    return (
+        <NavigationMenu className="hidden sm:flex">
+            <NavigationMenuList className="gap-2 *:data-[slot=navigation-menu-item]:h-7 **:data-[slot=navigation-menu-link]:py-1 **:data-[slot=navigation-menu-link]:font-medium">
+                <NavigationMenuItem>
+                    <NavigationMenuLink render={<Link href="/" />} active={pathname === '/'}>
+                        Home
+                    </NavigationMenuLink>
+                </NavigationMenuItem>
+                <NavigationMenuItem>
+                    <NavigationMenuLink render={<Link href="/charts" />} active={pathname === '/charts'}>
+                        Charts
+                    </NavigationMenuLink>
+                </NavigationMenuItem>
+                <NavigationMenuItem>
+                    <NavigationMenuLink render={<Link href="/forms" />} active={pathname === '/forms'}>
+                        Forms
+                    </NavigationMenuLink>
+                </NavigationMenuItem>
+            </NavigationMenuList>
+        </NavigationMenu>
+    );
 }

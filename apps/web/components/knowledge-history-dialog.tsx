@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 
 import { executeActionClient } from '@/lib/actions/client';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/registry/new-york-v4/ui/dialog';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { SqlDiff } from '@/components/work-documents/sql-diff';
@@ -208,11 +208,9 @@ export function KnowledgeHistoryDialog({ previewHref, organization, knowledgeMod
                         {review ? t('Back') : t('Close')}
                     </Button>
                     {previewHref && !loading && !unavailable && (
-                        <Button size="sm" asChild>
-                            <Link href={previewHref(target.revision)} prefetch={false}>
-                                {links('KnowledgeVersion', { version: target.revision })}
-                            </Link>
-                        </Button>
+                        <Link href={previewHref(target.revision)} prefetch={false} className={buttonVariants({ size: 'sm' })}>
+                            {links('KnowledgeVersion', { version: target.revision })}
+                        </Link>
                     )}
                     {!previewHref &&
                         !loading &&

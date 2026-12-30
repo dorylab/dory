@@ -27,7 +27,8 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from '@/registry/new-york-v4/ui/alert-dialog';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
 import { AiReviewCard } from '../components/ai-review-card';
 import { ComparisonHighlights } from '../components/comparison-highlights';
@@ -149,12 +150,10 @@ export function ComparisonDetailClient({ organization, comparisonId }: { organiz
             <main className="container mx-auto flex flex-col gap-4 px-12 pt-8 pb-12 lg:px-12 xl:px-8 2xl:px-4">
                 <header className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0">
-                        <Button asChild variant="ghost" size="sm" className="-ml-3 mb-2">
-                            <Link href={`/${encodeURIComponent(organization)}/comparisons`}>
-                                <ArrowLeft />
-                                {t('Back')}
-                            </Link>
-                        </Button>
+                        <Link href={`/${encodeURIComponent(organization)}/comparisons`} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), '-ml-3 mb-2')}>
+                            <ArrowLeft />
+                            {t('Back')}
+                        </Link>
                         <div className="flex flex-wrap items-center gap-2">
                             <h1 className="text-2xl font-semibold">{comparison.name}</h1>
                             <ComparisonRunStatus run={latestRun} />
@@ -171,21 +170,24 @@ export function ComparisonDetailClient({ organization, comparisonId }: { organiz
                             {runMutation.isPending ? <DelayedLoader variant="inline" /> : <Play />}
                             {t('Detail.RunNow')}
                         </Button>
-                        <Button asChild variant="outline" aria-disabled={active}>
+                        {active ? (
+                            <Button variant="outline" disabled>
+                                <Pencil />
+                                {t('Edit.Action')}
+                            </Button>
+                        ) : (
                             <Link
                                 href={`/${encodeURIComponent(organization)}/comparisons/${encodeURIComponent(comparisonId)}/edit`}
-                                className={active ? 'pointer-events-none opacity-50' : undefined}
+                                className={buttonVariants({ variant: 'outline' })}
                             >
                                 <Pencil />
                                 {t('Edit.Action')}
                             </Link>
-                        </Button>
+                        )}
                         <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                                <Button variant="outline" className="text-destructive hover:text-destructive" disabled={active}>
-                                    <Trash2 />
-                                    {t('Delete')}
-                                </Button>
+                            <AlertDialogTrigger render={<Button variant="outline" className="text-destructive hover:text-destructive" disabled={active} />}>
+                                <Trash2 />
+                                {t('Delete')}
                             </AlertDialogTrigger>
                             <AlertDialogContent>
                                 <AlertDialogHeader>

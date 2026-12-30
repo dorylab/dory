@@ -24,6 +24,8 @@ import type {
     ConnectionTlsUpsertInput,
 } from '@dory/shared/types/connections';
 import { DbExecutor } from '@dory/database/types';
+import { uploadedSources } from '../../schemas/local-files';
+import { uploadActor } from '../local-files/upload-access';
 import { getClient } from '../../client';
 
 export class ConnectionDuplicateNameError extends Error {
@@ -276,7 +278,12 @@ export class PostgresConnectionsRepository {
 
     /* ---------------- Create: create Connection + default Identity + SSH -------------------- */
 
-    async create(userId: string, organizationId: string, payload: ConnectionPayload, options?: { fallbackNames: readonly string[] }): Promise<ConnectionListItem> {
+    async create(
+        userId: string,
+        organizationId: string,
+        payload: ConnectionPayload,
+        options?: { fallbackNames: readonly string[]; upload?: Pick<typeof uploadedSources.$inferInsert, 'memberId' | 'revision' | 'tables'> },
+    ): Promise<ConnectionListItem> {
         const { connection, identities, ssh, tls } = payload;
         try {
             return await this.db.transaction(async tx => {
@@ -308,6 +315,12 @@ export class PostgresConnectionsRepository {
 
                 if (!created) {
                     throw new DatabaseError(translateDatabase('Database.Errors.ConnectionCreateFailed'), 500);
+                }
+
+                if (options?.upload) {
+                    const actor = await uploadActor(tx, organizationId, userId, true);
+                    if (actor.memberId !== options.upload.memberId) throw new DatabaseError('Upload permission changed.', 403);
+                    await tx.insert(uploadedSources).values({ ...options.upload, connectionId: created.id });
                 }
 
                 // SSH (optional)
@@ -490,6 +503,8 @@ export class PostgresConnectionsRepository {
     }
 
     async update(organizationId: string, connectionId: string, payload: ConnectionPayload): Promise<ConnectionListItem> {
+        const [upload] = await this.db.select({ id: uploadedSources.connectionId }).from(uploadedSources).where(eq(uploadedSources.connectionId, connectionId));
+        if (upload) throw new DatabaseError('Use Upload new version to change an uploaded source.', 403);
         const connectionPayload = { ...(payload.connection ?? {}) } as any;
         // Avoid writing id back
         if ('id' in connectionPayload) {
@@ -551,8 +566,13 @@ export class PostgresConnectionsRepository {
         return this.toConnectionListItem(this.db, organizationId, updatedConnection);
     }
 
-    async patchConnectionFields(organizationId: string, connectionId: string, payload: Partial<typeof connections.$inferInsert>): Promise<ConnectionListItem> {
-        const [updatedConnection] = await this.db
+    async patchConnectionFields(
+        organizationId: string,
+        connectionId: string,
+        payload: Partial<typeof connections.$inferInsert>,
+        db: DbExecutor = this.db,
+    ): Promise<ConnectionListItem> {
+        const [updatedConnection] = await db
             .update(connections)
             .set(payload)
             .where(and(eq(connections.id, connectionId), eq(connections.organizationId, organizationId), isNull(connections.deletedAt)))
@@ -562,20 +582,26 @@ export class PostgresConnectionsRepository {
             throw new ConnectionNotFoundError();
         }
 
-        return this.toConnectionListItem(this.db, organizationId, updatedConnection);
+        return this.toConnectionListItem(db, organizationId, updatedConnection);
     }
 
-    async delete(organizationId: string, connectionId: string): Promise<any> {
-        const deleted = await this.db
-            .delete(connections)
-            .where(and(eq(connections.id, connectionId), eq(connections.organizationId, organizationId), isNull(connections.deletedAt)))
-            .returning({ id: connections.id });
-
-        if (!deleted[0]) {
-            throw new ConnectionNotFoundError();
-        }
-
-        return deleted[0];
+    async delete(organizationId: string, connectionId: string) {
+        return this.db.transaction(async tx => {
+            // Serialize with upload publication before the cascade removes the
+            // trusted revision. Never use a client-supplied path for cleanup.
+            const [upload] = await tx
+                .select({ revision: uploadedSources.revision })
+                .from(uploadedSources)
+                .innerJoin(connections, eq(uploadedSources.connectionId, connections.id))
+                .where(and(eq(connections.organizationId, organizationId), eq(connections.id, connectionId)))
+                .for('update', { of: uploadedSources });
+            const [deleted] = await tx
+                .delete(connections)
+                .where(and(eq(connections.id, connectionId), eq(connections.organizationId, organizationId), isNull(connections.deletedAt)))
+                .returning({ id: connections.id });
+            if (!deleted) throw new ConnectionNotFoundError();
+            return { ...deleted, uploadRevision: upload?.revision };
+        });
     }
 
     /**

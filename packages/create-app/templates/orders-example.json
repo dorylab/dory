@@ -1,0 +1,21 @@
+{
+    "capabilities": ["catalog.list", "schema.read", "data.scan", "data.query"],
+    "reads": [
+        {
+            "method": "monthly",
+            "description": "Aggregate all orders by month. Supply {table:\"orders\",status?:\"valid\"|\"cancelled\"}."
+        },
+        {
+            "method": "stores",
+            "description": "Read all stores in one month with stable pagination. Supply {table:\"orders\",month:\"2025-01\"}."
+        },
+        {
+            "method": "search",
+            "description": "Find the first K matching stores. Supply {table:\"orders\",topK:number}."
+        },
+        {
+            "method": "describeMetadata",
+            "description": "Read declared fields for {table:\"orders\"}."
+        }
+    ]
+}

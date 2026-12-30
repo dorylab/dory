@@ -172,6 +172,10 @@ export async function writeAccess(ctx: WriteContext, options: { preview?: Analys
     return { state, targets, plugins, requestId: options.requestId ?? previous?.requestId, changed };
 }
 
+export function requiresPluginApproval(b: { steps: { kind: string }[]; connectionId: string; database: string }, plugins: Awaited<ReturnType<typeof inspect>>['plugins']) {
+    return b.steps.length === 1 && b.steps[0].kind === 'plugin' && plugins.some(p => p.requiresApproval && p.connectionId === b.connectionId && p.database === b.database);
+}
+
 export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
     const owner = ownerOf(ctx);
     const chat = owner.sessionId ? await ctx.db.chat.readSession(owner) : null;
@@ -191,7 +195,7 @@ export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
             .filter(
                 b =>
                     b.status !== 'pending' ||
-                    (state.mode === 'ask' &&
+                    ((state.mode === 'ask' || (state.mode === 'full' && requiresPluginApproval(b, plugins))) &&
                         (!b.steps.some(step => step.kind === 'plugin') || requestId === b.requestId) &&
                         visible.some(t => t.connectionId === b.connectionId && t.database === b.database)),
             )

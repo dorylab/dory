@@ -55,21 +55,25 @@ export function SnapshotSavedQueries({
             const label = sourceTitle(entry);
             const title = entry.title || label;
             return (
-                <HoverCard key={index + title} openDelay={200} closeDelay={120}>
-                    <HoverCardTrigger asChild>
-                        <div className="group flex w-full items-start gap-1.5 rounded-md border border-transparent px-2 py-1.5 hover:border-muted-foreground/20 hover:bg-muted/40">
-                            <QuerySummary title={title} sql={entry.sql} onSelect={() => onOpen(entry)} />
-                            <Button
-                                size="icon-xs"
-                                variant="ghost"
-                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                                disabled={saving || !access?.permissions.workspace.write}
-                                aria-label={t('SqlConsole.SavedQueries.Delete')}
-                                onClick={() => onRemove(entry)}
-                            >
-                                <Trash2 />
-                            </Button>
-                        </div>
+                <HoverCard key={index + title}>
+                    <HoverCardTrigger
+                        delay={200}
+                        closeDelay={120}
+                        render={
+                            <div className="group flex w-full items-start gap-1.5 rounded-md border border-transparent px-2 py-1.5 hover:border-muted-foreground/20 hover:bg-muted/40" />
+                        }
+                    >
+                        <QuerySummary title={title} sql={entry.sql} onSelect={() => onOpen(entry)} />
+                        <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                            disabled={saving || !access?.permissions.workspace.write}
+                            aria-label={t('SqlConsole.SavedQueries.Delete')}
+                            onClick={() => onRemove(entry)}
+                        >
+                            <Trash2 />
+                        </Button>
                     </HoverCardTrigger>
                     <QueryPreview title={title} subtitle={entry.title ? label : undefined} sql={entry.sql}>
                         {entry.description && <p className="text-sm">{entry.description}</p>}

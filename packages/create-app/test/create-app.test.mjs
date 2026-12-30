@@ -124,7 +124,7 @@ test('every backend template ships contract tests and scopes method permissions 
         const manifest = resolveProjectManifest(await json(join(root, 'dory.manifest.json')));
         for (const method of Object.values(manifest.backend.methods)) assert.deepEqual(method.views, [manifest.workspace.defaultView]);
         const pkg = await json(join(root, 'package.json'));
-        assert.equal(pkg.dependencies['@getdory/app-backend'], '1.1.0');
+        assert.equal(pkg.dependencies['@getdory/app-backend'], '1.2.0');
         const config = projectConfigSchema.parse(await json(join(root, 'dory.config.json')));
         assert.equal(config.backend.language, 'typescript');
         assert.equal((await json(join(root, 'dory.manifest.json'))).backend.runtime, undefined);
@@ -154,6 +154,29 @@ test('unsupported backend languages and the previous boolean option fail before 
     assert.deepEqual(await readdir(cwd), []);
 });
 
+test('the read-only orders starter uses the project name for the app and driver identity', async t => {
+    const cwd = await mkdtemp(join(tmpdir(), 'dory-orders-'));
+    t.after(() => rm(cwd, { recursive: true, force: true }));
+    for (const slug of ['northwind', 'acme']) {
+        generate(cwd, slug, '--template', 'orders-example');
+        const root = join(cwd, slug);
+        const app = resolveProjectManifest(await json(join(root, 'dory.manifest.json')));
+        assert.equal(app.id, 'local.' + slug);
+        assert.equal(app.driver.id, 'local-' + slug);
+        assert.equal(app.driver.httpEndpoint, 'endpoint');
+        assert.deepEqual(app.driver.capabilities, ['catalog.list', 'schema.read', 'data.scan', 'data.query']);
+        assert.deepEqual(app.driver.methods, ['monthly', 'stores', 'search', 'describeMetadata']);
+        assert.deepEqual(
+            app.driver.reads.map(read => read.method),
+            app.driver.methods,
+        );
+        const files = await readdir(root, { recursive: true });
+        assert.ok(files.includes('driver/src/orders.ts'));
+        assert.ok(files.includes('tests/driver/orders.test.ts'));
+        assert.ok(!files.includes('driver/src/items.ts'));
+    }
+});
+
 test('Explorer drivers share a single manifest with their SDK, without UI or backend projects', async t => {
     const cwd = await mkdtemp(join(tmpdir(), 'dory-explorer-'));
     t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -174,8 +197,8 @@ test('Explorer drivers share a single manifest with their SDK, without UI or bac
         assert.deepEqual(app.driver.methods, []);
         assert.equal(config.backend, undefined);
         assert.equal(config.frontend, undefined);
-        assert.equal(pkg.dependencies['@getdory/app-protocol'], '1.1.0');
-        assert.equal(pkg.devDependencies['@getdory/app-kit'], '1.1.0');
+        assert.equal(pkg.dependencies['@getdory/app-protocol'], '1.2.0');
+        assert.equal(pkg.devDependencies['@getdory/app-kit'], '1.2.0');
         assert.equal(pkg.dependencies.react, undefined);
         assert.equal(pkg.devDependencies.vite, undefined);
         assert.match(pkg.scripts.test, /^node --test /);

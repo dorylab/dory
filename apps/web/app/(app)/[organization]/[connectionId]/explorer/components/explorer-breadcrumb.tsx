@@ -21,9 +21,7 @@ export function ExplorerBreadcrumb({ items }: ExplorerBreadcrumbProps) {
                 {items.map((item, index) => (
                     <Fragment key={`${item.label}-${item.href}`}>
                         <BreadcrumbItem>
-                            <BreadcrumbLink asChild>
-                                <Link href={item.href}>{item.label}</Link>
-                            </BreadcrumbLink>
+                            <BreadcrumbLink render={<Link href={item.href} />}>{item.label}</BreadcrumbLink>
                         </BreadcrumbItem>
                         {index < items.length - 1 ? <BreadcrumbSeparator /> : null}
                     </Fragment>

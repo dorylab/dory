@@ -1,7 +1,7 @@
 import type { ChartResultPart } from '@dory/shared/types/chat-chart';
 import { chartNumber, isChartTimeAxis, readStoredChart, validateChartPresentation } from '@dory/shared/utils/chat-chart';
 
-import { getSqlResultFromPart, isSqlToolPart, record, toolResultValue } from './sql-result';
+import { getSqlResultFromPart, isQueryToolPart, record, toolResultValue } from './sql-result';
 
 type Message = { role: string; content?: unknown; parts?: unknown[] };
 type ChartConfig = Omit<ChartResultPart, 'type' | 'data'>;
@@ -14,13 +14,15 @@ export function latestChartQuery(messages: readonly Message[]) {
         const parts = message.parts ?? message.content;
         if (!Array.isArray(parts)) continue;
         for (const value of [...parts].reverse()) {
-            if (!isSqlToolPart(value)) continue;
+            if (!isQueryToolPart(value)) continue;
             const part = record(value);
             const output = toolResultValue(part);
             const artifacts = Array.isArray(output.artifactIds) ? output.artifactIds : Array.isArray(output.artifacts) ? output.artifacts.map(item => record(item).artifactId) : [];
+            const result = getSqlResultFromPart(part);
             return {
-                result: getSqlResultFromPart(part),
+                result,
                 source: {
+                    ...(result?.plugin ? { pluginSource: result.plugin.source } : {}),
                     toolCallId: typeof part.toolCallId === 'string' ? part.toolCallId : undefined,
                     artifactId: typeof output.artifactId === 'string' ? output.artifactId : typeof artifacts[0] === 'string' ? artifacts[0] : undefined,
                 },
@@ -41,7 +43,7 @@ export function buildQueryChart(config: ChartConfig, messages: readonly Message[
         const parts = message.parts ?? message.content;
         if (!Array.isArray(parts)) continue;
         for (const part of parts) {
-            if (!isSqlToolPart(part)) continue;
+            if (!isQueryToolPart(part)) continue;
             const query = latestChartQuery([{ role: 'tool', parts: [part] }]);
             if (!query?.result?.ok) continue;
             const identity = query.source.artifactId ?? query.source.toolCallId;
@@ -70,7 +72,7 @@ export function buildChartFromQuery(config: ChartConfig, query: ChartQuery | nul
               }
             : undefined,
     };
-    if (config.chartType === 'pie' && query?.result?.truncated) return { ...base, dataState: 'incomplete' };
+    if (config.chartType === 'pie' && (query?.result?.truncated || query?.source.pluginSource?.scope === 'topK')) return { ...base, dataState: 'incomplete' };
     if (!query?.result?.ok) return { ...base, dataState: 'missing' };
     const rows = query.result.previewRows ?? [];
     if (!rows.length) return { ...base, dataState: 'empty' };

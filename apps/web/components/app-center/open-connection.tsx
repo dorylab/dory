@@ -50,7 +50,7 @@ export function OpenConnectionApp({ manifest }: { manifest: ConnectionAppManifes
                 ) : sources.isPending ? (
                     <DelayedLoader />
                 ) : options.length ? (
-                    <Select value={active ? selected : ''} onValueChange={setSelected}>
+                    <Select value={active ? selected : ''} onValueChange={value => value !== null && setSelected(value)}>
                         <SelectTrigger className="w-full" aria-label={t('connection')}>
                             <SelectValue placeholder={t('selectConnection')} />
                         </SelectTrigger>

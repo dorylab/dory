@@ -319,13 +319,11 @@ function Workspace({
                     </Link>
                 </div>
                 <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button size="icon-sm" variant="ghost" aria-label={t('More')}>
-                            <MoreHorizontal />
-                        </Button>
+                    <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={t('More')} />}>
+                        <MoreHorizontal />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent>
-                        <DropdownMenuItem onSelect={() => void copy().catch(e => queue.setError(e.message))}>{t('External')}</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => void copy().catch(e => queue.setError(e.message))}>{t('External')}</DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
             </header>
@@ -373,7 +371,7 @@ function Workspace({
                                                 <Select
                                                     disabled={handoff.isPending}
                                                     value={sourceArtifactId ?? ''}
-                                                    onValueChange={value => setSources(previous => ({ ...previous, [result.resultSetId]: value }))}
+                                                    onValueChange={value => value !== null && setSources(previous => ({ ...previous, [result.resultSetId]: value }))}
                                                 >
                                                     <SelectTrigger className="w-full" aria-label={handoffT('ChooseOriginal')}>
                                                         <SelectValue placeholder={handoffT('ChooseOriginal')} />

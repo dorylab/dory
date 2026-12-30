@@ -28,10 +28,10 @@ export function WorkPublishButton({ chatId, disabled }: { chatId: string; disabl
     if (!permissions?.work?.read || !permissions.work.write || !permissions.exports?.run) return null;
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0" title={t('workShare')} aria-label={t('workShare')} disabled={disabled}>
-                    <Share2 />
-                </Button>
+            <DialogTrigger
+                render={<Button type="button" variant="ghost" size="icon" className="size-7 shrink-0" title={t('workShare')} aria-label={t('workShare')} disabled={disabled} />}
+            >
+                <Share2 />
             </DialogTrigger>
             {open && <WorkPublication key={chatId} chatId={chatId} />}
         </Dialog>
@@ -94,7 +94,7 @@ function WorkPublication({ chatId }: { chatId: string }) {
                 >
                     <Input required maxLength={160} placeholder={p('title')} aria-label={p('title')} value={title} onChange={e => setTitle(e.target.value)} />
                     <div className="flex flex-wrap gap-2">
-                        <Select value={target} onValueChange={setTarget}>
+                        <Select value={target} onValueChange={value => value !== null && setTarget(value)}>
                             <SelectTrigger aria-label={p('audience')}>
                                 <SelectValue />
                             </SelectTrigger>

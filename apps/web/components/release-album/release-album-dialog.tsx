@@ -59,18 +59,13 @@ export default function ReleaseAlbumDialog({ onDismiss, returnFocus }: { onDismi
                 aria-describedby={undefined}
                 showCloseButton={false}
                 className="block max-h-[calc(100dvh-1.5rem)] overflow-hidden rounded-xl p-0 sm:max-w-[720px] motion-reduce:animate-none"
-                onOpenAutoFocus={event => {
-                    event.preventDefault();
+                initialFocus={() => {
                     if (!returnFocus.current && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
                         returnFocus.current = document.activeElement;
                     }
-                    primary.current?.focus();
+                    return primary.current;
                 }}
-                onCloseAutoFocus={event => {
-                    event.preventDefault();
-                    const target = returnFocus.current;
-                    (target?.isConnected ? target : document.querySelector<HTMLElement>('[data-slot="sidebar-inset"]'))?.focus({ preventScroll: true });
-                }}
+                finalFocus={() => (returnFocus.current?.isConnected ? returnFocus.current : document.querySelector<HTMLElement>('[data-slot="sidebar-inset"]'))}
             >
                 <DialogTitle className="sr-only">{t('Label')}</DialogTitle>
                 <Carousel setApi={setApi} opts={options} aria-label={t('Label')} className="flex max-h-[calc(100dvh-1.5rem-2px)] flex-col">
@@ -139,10 +134,8 @@ export default function ReleaseAlbumDialog({ onDismiss, returnFocus }: { onDismi
                             </Button>
                         </div>
                     </div>
-                    <DialogClose asChild>
-                        <Button variant="outline" size="icon" aria-label={t('Close')} className="absolute top-2 right-2 size-8 rounded-full bg-card shadow-sm">
-                            <X />
-                        </Button>
+                    <DialogClose render={<Button variant="outline" size="icon" aria-label={t('Close')} className="absolute top-2 right-2 size-8 rounded-full bg-card shadow-sm" />}>
+                        <X />
                     </DialogClose>
                 </Carousel>
             </DialogContent>

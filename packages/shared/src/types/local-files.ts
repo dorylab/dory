@@ -46,6 +46,11 @@ export type LocalFilesInspectResponse = {
     relations: LocalFileRelationManifest[];
 };
 
+export type LocalFilesGroupRequest = {
+    name: string;
+    files: { filePath: string; tableName: string }[];
+};
+
 export type LocalFilesCreateRequest = {
     name: string;
     schemaName?: string;
@@ -85,4 +90,34 @@ export type DatasetColumnSnapshot = {
     detectedSemantic: string | null;
     sampleValues: unknown[];
     summary: Record<string, unknown> | null;
+};
+
+export type UploadedTable = {
+    sourceFile?: string;
+    hasRows?: boolean;
+    excelHeader?: boolean;
+    sheetName?: string;
+    relationName: string;
+    columns: { name: string; type: string }[];
+};
+
+export type FileUploadPreview = {
+    excelHeader?: boolean;
+    addedColumns: string[];
+    uploadId: string;
+    fileName: string;
+    tables: { sheetName?: string; relationName: string; required: boolean }[];
+};
+
+export type UploadedSourceState = {
+    locked: boolean;
+    canManage: boolean;
+    canReplace: boolean;
+    generation: number;
+};
+
+export type OpenedFile = {
+    connectionId: string;
+    tableName: string;
+    label: string;
 };

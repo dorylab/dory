@@ -75,7 +75,7 @@ export function ChartCanvas(props: {
         tickFormatter: (value: unknown) => formatValue(value, true),
         label: options?.yAxisLabel ? { value: options.yAxisLabel, angle: -90, position: 'insideLeft' as const } : undefined,
     };
-    const primaryChartColor = chartColors[0] ?? 'var(--primary)';
+    const primaryChartColor = chartConfig[aggregated.series[0]?.key]?.color ?? chartColors[0] ?? 'var(--chart-1)';
     const clickFilterEnabled = Boolean(onApplyChartFilter) && !presentationOnly && chartType !== 'line' && chartType !== 'area';
     const supportsTimeline = chartType === 'line' || chartType === 'bar' || chartType === 'histogram';
     const [brushSelection, setBrushSelection] = React.useState<{ startIndex: number; endIndex: number } | null>(null);
@@ -102,11 +102,12 @@ export function ChartCanvas(props: {
             chartType !== 'pie'
                 ? []
                 : aggregated.data
-                      .map(datum => {
+                      .map((datum, index) => {
                           const total = aggregated.series.reduce((sum, series) => sum + (toFiniteNumber(datum[series.key]) ?? 0), 0);
                           return {
                               ...datum,
                               __pieValue: total,
+                              __pieColorIndex: index,
                           };
                       })
                       .filter(datum => (toFiniteNumber(datum.__pieValue) ?? 0) > 0),
@@ -516,7 +517,7 @@ export function ChartCanvas(props: {
                                     {pieData.map((datum, index) => (
                                         <Cell
                                             key={`${String((datum as Record<string, unknown>).xLabel ?? index)}`}
-                                            fill={chartColors[index % chartColors.length] ?? primaryChartColor}
+                                            fill={chartColors[datum.__pieColorIndex % chartColors.length] ?? primaryChartColor}
                                         />
                                     ))}
                                 </Pie>

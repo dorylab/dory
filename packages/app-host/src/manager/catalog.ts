@@ -57,13 +57,15 @@ export function decodeInstalledCatalog(proof: CatalogProof, trust: Trust) {
 }
 
 export type Target = 'desktop' | 'server';
+function matchesPlatform(entry: CatalogEntry) {
+    return entry.platform === process.platform && entry.arch === process.arch;
+}
 export function compatible(entry: CatalogEntry, target: Target = 'desktop') {
     const supported =
         target === 'desktop' ? process.platform === 'darwin' && process.arch === 'arm64' : process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64');
     return (
         supported &&
-        entry.platform === process.platform &&
-        entry.arch === process.arch &&
+        matchesPlatform(entry) &&
         supportsHostVersion(entry.minHostVersion) &&
         (entry.apiVersion !== 2 || (entry.type === 'datasource' && !entry.backend)) &&
         supportsApiVersion(entry.apiVersion) &&
@@ -78,7 +80,11 @@ export function pickEntries(entries: CatalogEntry[], target?: Target) {
             picked.set(entry.id, entry);
             continue;
         }
-        if (!compatible(entry, target)) continue;
+        if (!compatible(entry, target)) {
+            // When no build can be installed, let App Center explain the failure for this platform.
+            if (!matchesPlatform(current) && matchesPlatform(entry)) picked.set(entry.id, entry);
+            continue;
+        }
         const newer = compareVersions(entry.version, current.version);
         if (!compatible(current, target) || newer > 0 || (newer === 0 && entry.apiVersion > current.apiVersion)) picked.set(entry.id, entry);
     }

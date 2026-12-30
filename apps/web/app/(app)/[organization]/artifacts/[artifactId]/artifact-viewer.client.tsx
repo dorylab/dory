@@ -21,7 +21,8 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { DataSourceCell } from '@/components/data-source/data-source-cell';
 import type { ArtifactChartState, ArtifactDetail } from '@/lib/artifacts/types';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Input } from '@/registry/new-york-v4/ui/input';
@@ -221,12 +222,10 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
     return (
         <div className="h-dvh overflow-hidden bg-n8">
             <main className="container mx-auto flex h-full min-h-0 flex-col gap-3 px-12 pb-6 pt-4 lg:px-12 xl:px-8 2xl:px-4">
-                <Button asChild variant="ghost" size="sm" className="w-fit -ml-2">
-                    <Link href={backHref}>
-                        <ArrowLeft className="h-4 w-4" />
-                        {backLabel}
-                    </Link>
-                </Button>
+                <Link href={backHref} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'w-fit -ml-2')}>
+                    <ArrowLeft className="h-4 w-4" />
+                    {backLabel}
+                </Link>
                 <header className="shrink-0 space-y-2 border-b pb-3">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
@@ -280,12 +279,10 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                         </div>
                         <div className="flex flex-wrap gap-2">
                             {artifact.workspaceTarget ? (
-                                <Button asChild>
-                                    <Link href={buildArtifactWorkspacePath(organization, artifact.id, artifact.workspaceTarget.connectionId)}>
-                                        <PanelTop />
-                                        {t('OpenInWorkspace')}
-                                    </Link>
-                                </Button>
+                                <Link href={buildArtifactWorkspacePath(organization, artifact.id, artifact.workspaceTarget.connectionId)} className={buttonVariants()}>
+                                    <PanelTop />
+                                    {t('OpenInWorkspace')}
+                                </Link>
                             ) : null}
                             <Button variant="outline" onClick={continueWithAgent}>
                                 <Bot />
@@ -297,28 +294,24 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                                 </Button>
                             ) : null}
                             <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button variant="outline" size="icon" aria-label={t('MoreActions')}>
-                                        <MoreHorizontal />
-                                    </Button>
+                                <DropdownMenuTrigger render={<Button variant="outline" size="icon" aria-label={t('MoreActions')} />}>
+                                    <MoreHorizontal />
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
                                     {artifact.sourceResultSetId ? (
-                                        <DropdownMenuItem onSelect={() => (artifact.pinnedAt ? unpinMutation.mutate() : pinMutation.mutate())}>
+                                        <DropdownMenuItem onClick={() => (artifact.pinnedAt ? unpinMutation.mutate() : pinMutation.mutate())}>
                                             {artifact.pinnedAt ? <PinOff /> : <Pin />}
                                             {artifact.pinnedAt ? t('Unpin') : t('Pin')}
                                         </DropdownMenuItem>
                                     ) : null}
                                     {artifact.type === 'file' && artifact.downloadUrl ? (
-                                        <DropdownMenuItem asChild>
-                                            <a href={artifact.downloadUrl}>
-                                                <Download />
-                                                {t('Download')}
-                                            </a>
+                                        <DropdownMenuItem render={<a href={artifact.downloadUrl} />}>
+                                            <Download />
+                                            {t('Download')}
                                         </DropdownMenuItem>
                                     ) : null}
                                     <DropdownMenuSeparator />
-                                    <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
+                                    <DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}>
                                         <Trash2 />
                                         {t('Delete')}
                                     </DropdownMenuItem>
@@ -374,12 +367,10 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                                 <FileText className="h-12 w-12 text-muted-foreground" />
                                 <p className="text-sm text-muted-foreground">{t('FileDescription', { format: artifact.fileFormat?.toUpperCase() ?? '' })}</p>
                                 {artifact.downloadUrl ? (
-                                    <Button asChild>
-                                        <a href={artifact.downloadUrl}>
-                                            <Download />
-                                            {t('Download')}
-                                        </a>
-                                    </Button>
+                                    <a href={artifact.downloadUrl} className={buttonVariants()}>
+                                        <Download />
+                                        {t('Download')}
+                                    </a>
                                 ) : null}
                             </CardContent>
                         </Card>
@@ -461,7 +452,7 @@ export function ArtifactViewerClient({ organization, artifactId, fromAgentRun }:
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={deleteMutation.isPending}>{t('DeleteDialog.Cancel')}</AlertDialogCancel>
                         <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            variant="destructive"
                             onClick={() => deleteMutation.mutate()}
                             disabled={deleteMutation.isPending || Boolean(reportReferences.data?.length)}
                         >

@@ -34,7 +34,14 @@ export async function generateValidatedDocumentDraft(input: {
         dataSource: input.source.name,
         database: input.source.database,
         goal: input.goal,
-        tables: input.tables.map((table, index) => ({ index, ...table })),
+        tables: input.tables.map(({ name, comment, columns, foreignKeys, schema }, index) => ({
+            index,
+            name,
+            comment,
+            columns,
+            foreignKeys,
+            ...(schema && { coverage: schema.coverage, origin: schema.origin }),
+        })),
         references: input.references.map(({ kind, title, text }, index) => ({ index, kind, title, text })),
     };
     let failure: DocumentDraftValidationError | undefined;

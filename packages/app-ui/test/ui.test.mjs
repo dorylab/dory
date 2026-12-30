@@ -76,8 +76,20 @@ test('single-select control uses the Dory trigger and retains the raw form value
     assert.match(html, /role="combobox"/);
     assert.match(html, /data-slot="select-trigger"/);
     assert.match(html, /aria-label="Field"/);
+    assert.match(html, />Any<\/span>/);
     assert.match(html, /<select[^>]*hidden[^>]*name="field"/);
     assert.match(html, /<option value="" selected="">Any/);
+});
+
+test('uncontrolled selects resolve grouped labels before opening and keep native list boxes', () => {
+    const children = createElement('optgroup', { label: 'Reports' }, createElement('option', { value: 7, label: 'Weekly' }, 'Week'));
+    const html = render(Select, { defaultValue: 7, children });
+    assert.match(html, />Weekly<\/span>/);
+    for (const props of [{ multiple: true }, { size: 3 }]) {
+        const list = render(Select, { ...props, children });
+        assert.match(list, /^<select /);
+        assert.doesNotMatch(list, /hidden|combobox/);
+    }
 });
 
 test('compact themed controls expose loading and checkbox state', () => {
@@ -102,6 +114,8 @@ test('model selector filters by purpose and refuses incompatible vector dimensio
     assert.match(html, /value="words" selected="">Preview · Words · 64D/);
     assert.match(html, /value="large" disabled=""/);
     assert.doesNotMatch(html, /value="rank"/);
+    const missing = render(ModelSelect, { models: [], value: 'removed-model-id' });
+    assert.doesNotMatch(missing, />removed-model-id</);
 });
 
 test('workspace navigation, sorting and pagination expose accessible states', async () => {

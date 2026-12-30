@@ -1,4 +1,7 @@
-import { integer, text, timestamp, pgTable, index, uniqueIndex } from 'drizzle-orm/pg-core';
+import type { UploadedTable } from '@dory/shared/types/local-files';
+import { organizationMembers } from './organizations/organization-members';
+import { connections } from './connections';
+import { boolean, jsonb, integer, text, timestamp, pgTable, index, uniqueIndex } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { newEntityId } from '@dory/shared/id';
 
@@ -149,4 +152,21 @@ export const datasetRelationColumns = pgTable(
         index('idx_dataset_relation_columns_dataset').on(t.datasetId),
         index('idx_dataset_relation_columns_relation').on(t.relationId),
     ],
+);
+
+// Browser uploads contain no reusable server path. Removing a membership
+// revokes its grant even if the same account rejoins the organization.
+export const uploadedSources = pgTable(
+    'uploaded_sources',
+    {
+        connectionId: text('connection_id')
+            .primaryKey()
+            .references(() => connections.id, { onDelete: 'cascade' }),
+        memberId: text('member_id').references(() => organizationMembers.id, { onDelete: 'set null' }),
+        revision: text('revision').notNull(),
+        generation: integer('generation').notNull().default(1),
+        locked: boolean('locked').notNull().default(false),
+        tables: jsonb('tables').$type<UploadedTable[]>().notNull(),
+    },
+    t => [index('idx_uploaded_sources_member').on(t.memberId)],
 );

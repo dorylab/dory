@@ -70,7 +70,7 @@ export function useWorkResultFormat(key: string | undefined, columns: { name: st
                 )}
                 {editing && (
                     <div className="flex w-full min-w-0 flex-wrap items-center gap-1 text-xs">
-                        <Select value={field} onValueChange={setField}>
+                        <Select value={field} onValueChange={value => value !== null && setField(value)}>
                             <SelectTrigger size="sm" aria-label={t('FormatField')} className="max-w-40">
                                 <SelectValue />
                             </SelectTrigger>
@@ -84,7 +84,7 @@ export function useWorkResultFormat(key: string | undefined, columns: { name: st
                                     ))}
                             </SelectContent>
                         </Select>
-                        <Select value={operator} onValueChange={setOperator}>
+                        <Select value={operator} onValueChange={value => value !== null && setOperator(value)}>
                             <SelectTrigger size="sm" aria-label={t('FormatOperator')}>
                                 <SelectValue />
                             </SelectTrigger>

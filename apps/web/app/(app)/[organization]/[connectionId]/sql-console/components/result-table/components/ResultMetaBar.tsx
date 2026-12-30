@@ -154,11 +154,7 @@ export function ResultMetaBar({ meta, compact = false, className }: { meta: Resu
             {status === 'error' && errorMessage && (
                 <TooltipProvider>
                     <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Badge variant="destructive" className="cursor-default">
-                                {t('Common.Error')}
-                            </Badge>
-                        </TooltipTrigger>
+                        <TooltipTrigger render={<Badge variant="destructive" className="cursor-default" />}>{t('Common.Error')}</TooltipTrigger>
                         <TooltipContent side="top" align="center" className="max-w-[520px] whitespace-pre-wrap leading-snug">
                             {errorMessage}
                         </TooltipContent>

@@ -1,13 +1,13 @@
 'use client';
 import { useWorkReportStage } from '@/components/work-documents/work-report-rollout';
-import {ReportAutomationButton} from './report-automation';
+import { ReportAutomationButton } from './report-automation';
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/registry/new-york-v4/ui/alert-dialog';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import type { ReportLayout, WorkDocumentView } from '@dory/shared/types/work-document';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
@@ -604,11 +604,7 @@ export function WorkReport({
                 <div
                     className={cn(
                         'w-full px-4 sm:px-6',
-                        sourceMode
-                            ? 'flex min-h-0 flex-1 flex-col pb-4'
-                            : layout !== 'document'
-                              ? 'mx-auto max-w-[1480px] pb-8'
-                              : 'mx-auto max-w-[960px] pb-8',
+                        sourceMode ? 'flex min-h-0 flex-1 flex-col pb-4' : layout !== 'document' ? 'mx-auto max-w-[1480px] pb-8' : 'mx-auto max-w-[960px] pb-8',
                     )}
                     data-testid="report-content"
                 >
@@ -690,16 +686,15 @@ export function WorkReport({
                         <div role="alert" className="mb-4 rounded border border-destructive p-3 text-sm">
                             {editingConflict ? t('VersionHistory.Conflict') : t('Conflict')}{' '}
                             {editingConflict && (
-                                <Button asChild variant="outline">
-                                    <a
-                                        data-report-evidence-navigation
-                                        href={`/${encodeURIComponent(organization)}/reports/${encodeURIComponent(documentId)}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                    >
-                                        {t('VersionHistory.OpenCurrent')}
-                                    </a>
-                                </Button>
+                                <a
+                                    data-report-evidence-navigation
+                                    href={`/${encodeURIComponent(organization)}/reports/${encodeURIComponent(documentId)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={buttonVariants({ variant: 'outline' })}
+                                >
+                                    {t('VersionHistory.OpenCurrent')}
+                                </a>
                             )}
                             <Button
                                 variant="outline"
@@ -779,12 +774,23 @@ export function WorkReport({
                                         onChange={content => change({ ...document, content })}
                                         onEvidenceGroup={openEvidenceGroup}
                                     />
-                                ) : layoutEditing || layout !== 'document' || document.content.layouts?.document || document.content.visuals.some(visual=>visual.simulation) ? (
+                                ) : layoutEditing || layout !== 'document' || document.content.layouts?.document || document.content.visuals.some(visual => visual.simulation) ? (
                                     <ReportLayoutView
-                                        key={[document.id,layout,layoutEditing,layout==='slides'&&!historical?'live':document.revision].join(':')}
-                                        context={{documentId:document.id,revision:document.revision,ownerId:query.data?.editorOwnerId??'',historical}}
-                                        onExit={()=>setLayoutChoice({id:documentId,layout:'document'})}
-                                        onSimulation={layoutEditing?(id,simulation)=>change({...document,content:{...document.content,visuals:document.content.visuals.map(visual=>visual.id===id?{...visual,simulation}:visual)}}):undefined}
+                                        key={[document.id, layout, layoutEditing, layout === 'slides' && !historical ? 'live' : document.revision].join(':')}
+                                        context={{ documentId: document.id, revision: document.revision, ownerId: query.data?.editorOwnerId ?? '', historical }}
+                                        onExit={() => setLayoutChoice({ id: documentId, layout: 'document' })}
+                                        onSimulation={
+                                            layoutEditing
+                                                ? (id, simulation) =>
+                                                      change({
+                                                          ...document,
+                                                          content: {
+                                                              ...document.content,
+                                                              visuals: document.content.visuals.map(visual => (visual.id === id ? { ...visual, simulation } : visual)),
+                                                          },
+                                                      })
+                                                : undefined
+                                        }
                                         {...actions}
                                         layout={layout}
                                         content={document.content}

@@ -445,14 +445,14 @@ export function AgentComposer({
                         </span>
                     )}
                     {answerSource && (
-                        <Select value={requestedReportLayout(text) ?? ''} onValueChange={chooseAnswerLayout} disabled={locked || busy}>
+                        <Select value={requestedReportLayout(text) ?? null} onValueChange={value => value !== null && chooseAnswerLayout(value)} disabled={locked || busy}>
                             <SelectTrigger aria-label={layouts('layout')} size="sm" className="h-7 w-fit text-xs">
                                 <SelectValue placeholder={layouts('layout')} />
                             </SelectTrigger>
                             <SelectContent
-                                onCloseAutoFocus={event => {
-                                    event.preventDefault();
+                                finalFocus={() => {
                                     editorRef.current?.commands.focus('end');
+                                    return false;
                                 }}
                             >
                                 <SelectItem value="document">{layouts('document')}</SelectItem>
@@ -522,15 +522,15 @@ export function AgentComposer({
                         <PromptInputActionMenuContent
                             align="start"
                             side="top"
-                            onCloseAutoFocus={event => {
-                                if (!mentionMenuSelected.current) return;
-                                event.preventDefault();
+                            finalFocus={() => {
+                                if (!mentionMenuSelected.current) return true;
                                 mentionMenuSelected.current = false;
                                 openPickerRef.current?.();
+                                return false;
                             }}
                         >
                             <PromptInputActionMenuItem
-                                onSelect={() => {
+                                onClick={() => {
                                     mentionMenuSelected.current = true;
                                 }}
                             >
@@ -538,17 +538,17 @@ export function AgentComposer({
                                 {t('MentionResource')}
                                 <DropdownMenuShortcut>@</DropdownMenuShortcut>
                             </PromptInputActionMenuItem>
-                            <PromptInputActionMenuItem onSelect={() => fileInput.current?.click()}>
+                            <PromptInputActionMenuItem onClick={() => fileInput.current?.click()}>
                                 <Paperclip className="size-4" />
                                 {t('AddFiles')}
                             </PromptInputActionMenuItem>
-                            <PromptInputActionMenuItem onSelect={() => folderInput.current?.click()}>
+                            <PromptInputActionMenuItem onClick={() => folderInput.current?.click()}>
                                 <Folder className="size-4" />
                                 {t('AddFolder')}
                             </PromptInputActionMenuItem>
                             <PromptInputActionMenuItem
                                 disabled={targeting}
-                                onSelect={() => {
+                                onClick={() => {
                                     attemptId.current = null;
                                     setReport(true);
                                     editorRef.current?.commands.focus();

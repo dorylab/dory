@@ -185,6 +185,7 @@ test('shared rules and optional document templates', async ({ page, request }) =
         };
         await create();
         const dialog = page.getByRole('dialog', { name: 'New document' });
+        await expect(dialog.locator(':focus')).toHaveCount(1);
         const template = dialog.getByRole('combobox', { name: 'Template' });
         const select = async (name: string) => {
             await template.click();
@@ -196,6 +197,13 @@ test('shared rules and optional document templates', async ({ page, request }) =
         await dialog.getByLabel('Document title').fill('My draft');
         await select('Business glossary');
         const replace = page.getByRole('alertdialog');
+        await expect(replace.getByRole('button', { name: 'Cancel' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(replace).toBeHidden();
+        await expect(dialog.locator(':focus')).toHaveCount(1);
+        await expect(dialog.getByLabel('Document title')).toHaveValue('My draft');
+        await expect(dialog.getByLabel('Markdown content')).toHaveValue(/Calculation/);
+        await select('Business glossary');
         await replace.getByRole('button', { name: 'Cancel' }).click();
         await expect(dialog.getByLabel('Document title')).toHaveValue('My draft');
         await select('Business glossary');

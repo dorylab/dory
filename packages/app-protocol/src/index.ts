@@ -5,11 +5,15 @@ export * from './object-storage.ts';
 import { catalogBackendSchema, javascriptArtifact, backendManifestSchema, validBackend, type BackendCall, type BackendEvent, type BackendAvailability } from './backend.ts';
 export * from './backend.ts';
 export * from './ai.ts';
+import { taskCommand, mutationPolicy, PREPARE_BATCH, TASKS_MIN_HOST } from './tasks.ts';
+export * from './tasks.ts';
 export { saveTextDownload } from './download.ts';
 export * from './contract.ts';
 import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall, type AppViewConfig } from './connection.ts';
 export * from './connection.ts';
 export * from './results.ts';
+export * from './analysis.ts';
+export { analyticRead } from './analytic-read.ts';
 export const APP_API_VERSION = 1;
 export const DRIVER_PROTOCOL_VERSION = 1;
 export const REMOTE_API_VERSION = 2;
@@ -31,7 +35,11 @@ export const version = z
 // Highest host release understood by this SDK. Keep in sync with the
 // matching Desktop/Web release. Future catalog entries remain readable.
 export const EXPLORER_DRIVER_MIN_HOST = '0.44.0';
-export const APP_HOST_VERSION = EXPLORER_DRIVER_MIN_HOST;
+export const ANALYSIS_MIN_HOST = '0.45.0';
+export const ANALYTIC_SQL_MIN_HOST = '0.46.0';
+export const APP_HOST_VERSION = TASKS_MIN_HOST;
+const analyticDialect = z.enum(['mysql', 'postgres', 'sqlite', 'trino', 'presto']);
+export type AnalyticDialect = z.infer<typeof analyticDialect>;
 function atLeast(actual: string, minimum: string) {
     const parts = minimum.split('.').map(Number);
     for (const [i, current] of actual.split('.').map(Number).entries()) {
@@ -196,6 +204,7 @@ export type BrowserSite = z.infer<typeof browserSite>;
 
 const driver = featureSet
     .extend({
+        mutations: mutationPolicy.optional(),
         // Optional bounded, source-specific reads. CRUD needs no custom method list.
         reads: z
             .array(z.strictObject({ method: key, description: z.string().trim().min(1).max(1024) }))
@@ -221,9 +230,36 @@ const driver = featureSet
             remoteFields,
         ]),
         httpEndpoint: remoteKey.optional(),
+        analyticDialect: analyticDialect.optional(),
     })
     .refine(driver => {
         const methods = [...(driver.work ?? []), ...(driver.reads ?? [])].map(entry => entry.method);
+        const policy = driver.mutations;
+        if (policy) {
+            const hooks = [policy.verify, policy.batch?.planner].filter((v): v is string => !!v);
+            if (!driver.capabilities.includes('data.query') || !driver.capabilities.some(c => ['data.insert', 'data.delete', 'data.update'].includes(c))) return false;
+            if (
+                policy.batch &&
+                (driver.capabilities.includes('data.snapshots') ||
+                    !driver.capabilities.some(c => c === 'data.delete' || c === 'data.update') ||
+                    driver.methods.includes(PREPARE_BATCH))
+            )
+                return false;
+            if (
+                !unique(hooks) ||
+                hooks.some(
+                    m =>
+                        !driver.methods.includes(m) ||
+                        methods.includes(m) ||
+                        isDataMethod(m) ||
+                        isWorkWrite(m) ||
+                        isWorkVerifier(m) ||
+                        sqlMethodAccess(m) ||
+                        ['scan', 'executeSql', 'listTables', 'listDatabases', 'describeTable', 'browserSession', 'collectWithBrowser'].includes(m),
+                )
+            )
+                return false;
+        }
         return (
             unique(methods) &&
             (!driver.reads || driver.reads.every(entry => !isWorkWrite(entry.method) && !isDataMethod(entry.method))) &&
@@ -231,7 +267,8 @@ const driver = featureSet
             methods.every(
                 method =>
                     driver.methods.includes(method) &&
-                    !sqlMethodAccess(method) &&
+                    (!sqlMethodAccess(method) ||
+                        (sqlMethodAccess(method) === 'sql.execute' && driver.capabilities.includes('sql.execute') && driver.reads?.some(read => read.method === method))) &&
                     !isWorkVerifier(method) &&
                     !['listDatabases', 'listTables', 'describeTable', 'scan', 'executeSql', 'browserSession', 'collectWithBrowser', 'snapshotSqlPage', 'querySnapshotSql'].includes(
                         method,
@@ -298,8 +335,7 @@ export const manifestSchema = z
         if (app.type !== 'datasource' || mode !== 'composed' || entry.builtin !== 'dory.explorer') return false;
         if (!views.every(view => 'builtin' in view && canOpenView(view, app.driver, true))) return false;
         // Existing SQL workspaces keep their original host compatibility and catalog requirements.
-        if (app.driver.capabilities.includes('sql.execute'))
-            return app.apiVersion === REMOTE_API_VERSION && app.driver.capabilities.includes('catalog.databases');
+        if (app.driver.capabilities.includes('sql.execute')) return app.apiVersion === REMOTE_API_VERSION && app.driver.capabilities.includes('catalog.databases');
         return !!app.minHostVersion && atLeast(app.minHostVersion, EXPLORER_DRIVER_MIN_HOST);
     }, 'Invalid workspace navigation')
     .refine(
@@ -319,6 +355,26 @@ export const manifestSchema = z
             m.driver.httpEndpoint === undefined ||
             (m.apiVersion === REMOTE_API_VERSION && m.driver.fields.some(f => f.kind === 'text' && f.required && f.key === m.driver.httpEndpoint)),
         'The HTTP endpoint must be a required text field of a remote driver',
+    )
+    .refine(
+        app =>
+            app.type !== 'datasource' || !app.driver.reads?.some(read => sqlMethodAccess(read.method)) || (!!app.minHostVersion && atLeast(app.minHostVersion, ANALYSIS_MIN_HOST)),
+        'SQL-backed Work reads require an analysis-compatible host',
+    )
+    .refine(
+        app =>
+            app.type !== 'datasource' ||
+            !app.driver.analyticDialect ||
+            (app.apiVersion === REMOTE_API_VERSION &&
+                !!app.minHostVersion &&
+                atLeast(app.minHostVersion, ANALYTIC_SQL_MIN_HOST) &&
+                app.driver.capabilities.includes('sql.execute') &&
+                !app.driver.capabilities.includes('sql.write')),
+        'Analytic SQL requires a compatible read-only remote driver',
+    )
+    .refine(
+        app => app.type !== 'datasource' || !app.driver.mutations || (!!app.minHostVersion && atLeast(app.minHostVersion, TASKS_MIN_HOST)),
+        'Driver mutations require a compatible host',
     )
     .refine(validBackend, 'Invalid backend scope')
     .refine(app => supportsHostVersion(app.minHostVersion), 'Unsupported Dory host version');
@@ -474,19 +530,25 @@ export type UpdateParams = z.output<typeof updateParams>;
 export type DeleteParams = z.output<typeof deleteParams>;
 export type MutationResult = z.output<typeof mutationResult>;
 
-export const callSchema = z.discriminatedUnion('method', [
-    z.strictObject({ method: z.literal('listDatabases'), params: z.strictObject({}) }),
-    z.strictObject({ method: z.literal('listTables'), params: z.strictObject({ database }) }),
-    z.strictObject({ method: z.literal('describeTable'), params: z.strictObject({ table, database }) }),
-    z.strictObject({ method: z.literal('scan'), params: scanParams }),
-    z.strictObject({ method: z.literal('query'), params: queryParams }),
+export const mutationCommand = z.discriminatedUnion('method', [
     z.strictObject({ method: z.literal('insert'), params: insertParams }),
     z.strictObject({ method: z.literal('update'), params: updateParams }),
     z.strictObject({ method: z.literal('delete'), params: deleteParams }),
+]);
+export const pluginTaskRequest = z.union([taskCommand, z.strictObject({ op: z.literal('change'), change: mutationCommand })]);
+export const callSchema = z.discriminatedUnion('method', [
+    z.strictObject({ method: z.literal('listDatabases'), params: z.strictObject({}) }),
+    z.strictObject({ method: z.literal('listTables'), params: z.strictObject({ database }) }),
+    z.strictObject({ method: z.literal('describeTable'), params: z.strictObject({ table, database, metadata: z.literal(true).optional() }) }),
+    z.strictObject({ method: z.literal('scan'), params: scanParams }),
+    z.strictObject({ method: z.literal('query'), params: queryParams }),
+    ...mutationCommand.options,
     z.strictObject({ method: z.literal('executeSql'), params: remoteSqlParams }),
     z.strictObject({ method: z.literal('invoke'), params: z.strictObject({ method: key, args: z.record(z.string(), z.unknown()) }) }),
 ]);
 export type DriverCall = z.input<typeof callSchema>;
+export type MutationCommand = z.input<typeof mutationCommand>;
+export type MutationResponse = { verdict: 'matched' | 'mismatch' | 'inconclusive' | 'unchanged' };
 export type ParsedCall = z.output<typeof callSchema>;
 // Reserved method namespaces let a driver expose fixed operations without
 // giving a custom view access to the console's arbitrary SQL entry point.

@@ -26,7 +26,8 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent } from '@/registry/new-york-v4/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { ComparisonRunStatus } from './components/comparison-status';
@@ -98,15 +99,17 @@ function ComparisonCard({
                 <div className="flex items-center gap-1">
                     <ComparisonRunStatus run={run} />
                     <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="relative z-20 size-7 text-muted-foreground hover:text-foreground"
-                                aria-label={`${comparison.name}: ${t('Edit.Action')} / ${t('Delete')}`}
-                            >
-                                <MoreHorizontal />
-                            </Button>
+                        <DropdownMenuTrigger
+                            render={
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="relative z-20 size-7 text-muted-foreground hover:text-foreground"
+                                    aria-label={`${comparison.name}: ${t('Edit.Action')} / ${t('Delete')}`}
+                                />
+                            }
+                        >
+                            <MoreHorizontal />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-36">
                             {active ? (
@@ -115,14 +118,12 @@ function ComparisonCard({
                                     {t('Edit.Action')}
                                 </DropdownMenuItem>
                             ) : (
-                                <DropdownMenuItem asChild>
-                                    <Link href={editHref}>
-                                        <Pencil />
-                                        {t('Edit.Action')}
-                                    </Link>
+                                <DropdownMenuItem render={<Link href={editHref} />}>
+                                    <Pencil />
+                                    {t('Edit.Action')}
                                 </DropdownMenuItem>
                             )}
-                            <DropdownMenuItem variant="destructive" disabled={active} onSelect={() => onDelete(comparison)}>
+                            <DropdownMenuItem variant="destructive" disabled={active} onClick={() => onDelete(comparison)}>
                                 <Trash2 />
                                 {t('Delete')}
                             </DropdownMenuItem>
@@ -218,12 +219,10 @@ export function ComparisonsPageClient({ organization }: { organization: string }
                         <h1 className="mt-2 text-2xl font-semibold">{t('List.Title')}</h1>
                         <p className="mt-1 text-sm text-muted-foreground">{t('List.Description')}</p>
                     </div>
-                    <Button asChild>
-                        <Link href={`/${encodeURIComponent(organization)}/comparisons/new`}>
-                            <Plus />
-                            {t('List.New')}
-                        </Link>
-                    </Button>
+                    <Link href={`/${encodeURIComponent(organization)}/comparisons/new`} className={buttonVariants()}>
+                        <Plus />
+                        {t('List.New')}
+                    </Link>
                 </header>
 
                 {comparisonsQuery.isLoading ? (
@@ -240,12 +239,10 @@ export function ComparisonsPageClient({ organization }: { organization: string }
                             <GitCompareArrows className="mb-4 h-9 w-9 text-muted-foreground" />
                             <h2 className="font-medium">{t('List.Empty')}</h2>
                             <p className="mt-1 max-w-md text-sm text-muted-foreground">{t('List.EmptyDescription')}</p>
-                            <Button asChild className="mt-5">
-                                <Link href={`/${encodeURIComponent(organization)}/comparisons/new`}>
-                                    <Plus />
-                                    {t('List.New')}
-                                </Link>
-                            </Button>
+                            <Link href={`/${encodeURIComponent(organization)}/comparisons/new`} className={cn(buttonVariants(), 'mt-5')}>
+                                <Plus />
+                                {t('List.New')}
+                            </Link>
                         </CardContent>
                     </Card>
                 )}
@@ -265,10 +262,10 @@ export function ComparisonsPageClient({ organization }: { organization: string }
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={deleteMutation.isPending}>{t('Cancel')}</AlertDialogCancel>
                         <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            variant="destructive"
                             disabled={deleteMutation.isPending}
                             onClick={event => {
-                                event.preventDefault();
+                                event.preventBaseUIHandler();
                                 if (pendingDelete) deleteMutation.mutate(pendingDelete.id);
                             }}
                         >

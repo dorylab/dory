@@ -10,9 +10,11 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { SelectItem } from '@/registry/new-york-v4/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
-import { useQuery } from '@tanstack/react-query';
+import { RefreshCw } from 'lucide-react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
+import { useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { executeActionClient } from '@/lib/actions/client';
 import { getPreviewColumnNames } from '@/lib/agent-runs/report';
 import type { ArtifactDetail } from '@/lib/artifacts/types';
@@ -45,6 +47,9 @@ export default function ReportComponentDialog({
     onClose: () => void;
 }) {
     const t = useTranslations('WorkDocuments.Report');
+    const chartText = useTranslations('DoryUI.ChartResult');
+    const permissions = useOrganizationPermissions();
+    const canRefresh = permissions?.report?.write && permissions.work?.read && permissions.artifact?.read && permissions.connection.read && permissions.data.read;
     const common = useTranslations('WorkDocuments.Resources');
     const artifactText = useTranslations('Artifacts');
     const previewText = useTranslations('AgentRuns.Report');
@@ -58,7 +63,16 @@ export default function ReportComponentDialog({
     const decision = useRef<((leave: boolean) => void) | null>(null);
     const dirty = JSON.stringify(visual) !== JSON.stringify(initial);
     const source = visual.evidenceId;
-    const evidence = content.evidence.find(item => item.artifactId === source);
+    const saved = content.evidence.find(item => item.artifactId === source);
+    const refresh = useMutation({
+        mutationFn: () => executeActionClient<WorkEvidence>('report.component.refresh', { documentId, componentId: initial.id, artifactId: initial.evidenceId }),
+        onSuccess: refreshed => {
+            setSelectedSourceLabel(refreshed.title);
+            patch(current => ({ ...current, evidenceId: refreshed.artifactId }));
+            setTab('preview');
+        },
+    });
+    const evidence = saved ?? (refresh.data?.artifactId === source ? refresh.data : undefined);
     const sourceQuery = search.trim().slice(0, 160);
     const artifacts = useQuery({
         queryKey: ['report-component-sources', organization, documentId, sourceQuery],
@@ -98,11 +112,15 @@ export default function ReportComponentDialog({
                   connectionId: detail.connectionId,
                   connectionName: detail.connectionName,
                   sql: detail.resultSet?.sql ?? null,
+                  pluginSource: detail.resultSet?.pluginSource,
                   capturedAt: detail.createdAt,
                   columns,
                   rows: result.rows,
                   rowCount,
-                  truncated: result.dataAvailability === 'preview-only' || (rowCount ?? result.rows.length) > result.rows.length,
+                  truncated:
+                      Boolean(detail.resultSet?.limited || detail.resultSet?.pluginSource?.scope === 'partial') ||
+                      result.dataAvailability === 'preview-only' ||
+                      (rowCount ?? result.rows.length) > result.rows.length,
                   runId: detail.workId,
               }
             : undefined);
@@ -166,6 +184,7 @@ export default function ReportComponentDialog({
     return (
         <>
             <Dialog
+                disablePointerDismissal
                 open
                 onOpenChange={open => {
                     if (!open) void close();
@@ -173,7 +192,6 @@ export default function ReportComponentDialog({
             >
                 <DialogContent
                     className="report-component-dialog flex h-[min(90dvh,880px)] w-[calc(100vw-2rem)] max-w-[1200px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1200px]"
-                    onInteractOutside={event => event.preventDefault()}
                     showCloseButton
                     data-testid="report-component-dialog"
                 >
@@ -196,7 +214,7 @@ export default function ReportComponentDialog({
                                 <SearchableSelect
                                     id={sourceInputId}
                                     modal
-                                    disabled={restrictSources}
+                                    disabled={restrictSources || refresh.isPending}
                                     value={source}
                                     options={choices}
                                     selectedLabel={evidence?.title ?? selectedSourceLabel ?? artifact.data?.title}
@@ -211,8 +229,19 @@ export default function ReportComponentDialog({
                                     allLabel={t('SelectSource')}
                                     emptyText={artifacts.isLoading ? <DelayedLoader label={artifactText('Loading')} /> : undefined}
                                     triggerSize="default"
-                                    popoverClassName="w-(--radix-popover-trigger-width)"
+                                    popoverClassName="w-(--anchor-width)"
                                 />
+                                {canRefresh && !restrictSources && !initial.chartSpec && saved?.pluginSource?.replayable && source === initial.evidenceId && (
+                                    <Button type="button" size="sm" variant="outline" className="mt-2" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+                                        <RefreshCw className={refresh.isPending ? 'size-4 animate-spin' : 'size-4'} />
+                                        {chartText('Refresh')}
+                                    </Button>
+                                )}
+                                {refresh.isError && (
+                                    <p role="alert" className="mt-2 text-sm text-destructive">
+                                        {chartText('RefreshFailed')}
+                                    </p>
+                                )}
                             </div>
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <label className="text-sm">
@@ -437,7 +466,19 @@ export default function ReportComponentDialog({
                         <Button variant="outline" onClick={() => void close()}>
                             {common('Cancel')}
                         </Button>
-                        <Button disabled={!valid || !previewEvidence} onClick={() => previewEvidence && onApply(visual, previewEvidence)}>
+                        <Button
+                            disabled={
+                                refresh.isPending ||
+                                !valid ||
+                                !previewEvidence ||
+                                Boolean(
+                                    previewEvidence.pluginSource &&
+                                    ((previewEvidence.truncated && !visual.allowSubset) ||
+                                        (chart?.type === 'pie' && (previewEvidence.truncated || previewEvidence.pluginSource.scope === 'topK'))),
+                                )
+                            }
+                            onClick={() => previewEvidence && onApply(visual, previewEvidence)}
+                        >
                             {t('ApplyComponent')}
                         </Button>
                     </DialogFooter>

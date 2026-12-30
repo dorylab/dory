@@ -109,11 +109,11 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
     const hint = query.isError ? t('error') : restriction ? t(restriction) : t(mode + 'Hint');
     const selector = (
         <span title={hint} className="inline-flex min-w-0 items-center">
-            <Select value={mode} disabled={busy || !state?.writable || mutation.isPending} onValueChange={v => choose(v as WorkWriteMode)}>
+            <Select value={mode} disabled={busy || !state?.writable || mutation.isPending} onValueChange={v => v !== null && choose(v as WorkWriteMode)}>
                 <SelectTrigger
                     size="sm"
                     aria-label={[t('mode'), t(mode), hint].join(' · ')}
-                    className="h-7 min-w-0 rounded-full border-0 bg-transparent px-1.5 py-0 text-[13px] leading-5 font-normal shadow-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-0 data-[state=open]:bg-muted dark:bg-transparent dark:hover:bg-muted [&>svg]:hidden"
+                    className="h-7 min-w-0 rounded-full border-0 bg-transparent px-1.5 py-0 text-[13px] leading-5 font-normal shadow-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-0 data-popup-open:bg-muted dark:bg-transparent dark:hover:bg-muted [&>svg]:hidden"
                 >
                     <span className={mode === 'full' ? 'truncate text-orange-700 dark:text-orange-400' : 'truncate'}>{t(mode)}</span>
                 </SelectTrigger>
@@ -127,7 +127,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
                                 <SelectItem
                                     key={value}
                                     value={value}
-                                    textValue={t(value)}
+                                    label={t(value)}
                                     disabled={blocked}
                                     className="rounded-xl py-2.5 pr-9 pl-2.5 [&_[data-slot=select-item-indicator]]:right-3"
                                 >
@@ -146,10 +146,10 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
             </Select>
             {restriction && restriction !== 'expanded' && (
                 <Popover>
-                    <PopoverTrigger asChild>
-                        <Button type="button" variant="ghost" size="icon" className="size-7 rounded-full text-muted-foreground" aria-label={t('why') + ' · ' + hint}>
-                            <CircleHelp className="size-3.5" />
-                        </Button>
+                    <PopoverTrigger
+                        render={<Button type="button" variant="ghost" size="icon" className="size-7 rounded-full text-muted-foreground" aria-label={t('why') + ' · ' + hint} />}
+                    >
+                        <CircleHelp className="size-3.5" />
                     </PopoverTrigger>
                     <PopoverContent align="start" side="top" className="max-w-[85vw] space-y-2 text-sm">
                         <p>{hint}</p>
@@ -187,7 +187,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         );
     }
     for (const batch of state?.batches ?? []) {
-        if (batch.status === 'pending' && mode !== 'ask') continue;
+        if (batch.status === 'pending' && mode !== 'ask' && !(mode === 'full' && batch.steps.length === 1 && batch.steps[0].kind === 'plugin')) continue;
         addCard(
             batch.requestId,
             <BatchCard key={batch.id} batch={batch} disabled={mutation.isPending} decide={approve => mutation.mutate({ action: 'decide', id: batch.id, approve })} />,
@@ -196,20 +196,6 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
     function cardsFor(messageId?: string) {
         const group = cards.get(messageId);
         return group ? <div className="mt-2 min-w-0 space-y-2">{group}</div> : null;
-    }
-    function renderReply(messageId: string, content: ReactNode) {
-        const actions = state?.actions?.filter(action => replies.get(action.requestId) === messageId);
-        const batches = state?.batches.filter(batch => replies.get(batch.requestId) === messageId);
-        const completed =
-            actions?.some(a => a.status === 'success' && a.result?.kind === 'studio' && a.result.affected !== undefined) ||
-            batches?.some(b => b.status === 'success' && b.steps.some(step => step.kind === 'plugin'));
-        if (!completed || [...(actions ?? []), ...(batches ?? [])].some(a => a.status === 'pending' || a.status === 'running')) return content;
-        return (
-            <details className="mt-2 min-w-0">
-                <summary className="cursor-pointer text-sm text-muted-foreground">{t('beforeApproval')}</summary>
-                {content}
-            </details>
-        );
     }
     const queueBlocked = Boolean(enabled && (mutation.isPending || query.isFetching || pendingActions(state)));
     // Approval state may have changed on the server since the last streaming poll.
@@ -228,7 +214,6 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         );
     };
     return {
-        renderReply,
         cardsFor,
         unmatchedCards: cardsFor(),
         queueBlocked,

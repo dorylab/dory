@@ -155,7 +155,7 @@ export default function QueryAuditPageClient({ organizationId, showHeader = true
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <Select value={status} onValueChange={handleStatusChange}>
+                    <Select value={status} onValueChange={value => value !== null && handleStatusChange(value)}>
                         <SelectTrigger className="w-[150px]">
                             <SelectValue />
                         </SelectTrigger>
@@ -167,7 +167,7 @@ export default function QueryAuditPageClient({ organizationId, showHeader = true
                             ))}
                         </SelectContent>
                     </Select>
-                    <Select value={sourceGroup} onValueChange={handleSourceGroupChange}>
+                    <Select value={sourceGroup} onValueChange={value => value !== null && handleSourceGroupChange(value)}>
                         <SelectTrigger className="w-[160px]">
                             <SelectValue />
                         </SelectTrigger>

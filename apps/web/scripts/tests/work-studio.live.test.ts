@@ -277,6 +277,17 @@ test(scenario, { skip: !projects && !lance }, async t => {
                 const tool = bind(work.workId, randomUUID()).plugin!;
                 const params = standard ? { id: args.rowId ?? args.id, version: args.version, values: args.document ?? args.row ?? args.patch } : args;
                 const input = { connectionId, method: standard ? operation : 'workWrite_' + operation, args: JSON.stringify({ ...target, ...params }) };
+                if (standard && operation === 'insert') {
+                    const before = await writeStatus(ctx);
+                    const record = args.document ?? args.row;
+                    for (const values of [[record], [record, record]]) {
+                        const invalid = await tool.execute({ ...input, args: JSON.stringify({ ...target, ...params, values }) });
+                        assert.ok(invalid.status === 'denied' && 'retryable' in invalid);
+                        assert.equal(invalid.retryable, values.length === 1);
+                        assert.equal(invalid.error?.code, 'INVALID_INPUT');
+                    }
+                    assert.deepEqual((await writeStatus(ctx)).batches, before.batches);
+                }
                 const modelWrite = standard && useModel && !!process.env.DORY_STUDIO_MODEL_ACTIONS;
                 const result = await tool.execute(modelWrite ? await modelInput('pluginWrite', tool.definition, input) : input);
                 assert.equal(result.status, 'pending', JSON.stringify(result));

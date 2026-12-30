@@ -218,9 +218,7 @@ async function deleteProvider(providerId: string): Promise<AiProvidersPayload> {
 function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
     return (
         <div className="space-y-2">
-            <Label asChild>
-                <span>{label}</span>
-            </Label>
+            <span className="text-sm font-medium leading-4 text-foreground">{label}</span>
             {children}
         </div>
     );
@@ -258,14 +256,16 @@ function DefaultModelFieldLabel({ label, hint }: { label: string; hint: string }
         <span className="inline-flex items-center gap-1.5">
             <span>{label}</span>
             <Tooltip>
-                <TooltipTrigger asChild>
-                    <button
-                        type="button"
-                        className="inline-flex size-4 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground"
-                        aria-label={hint}
-                    >
-                        <CircleHelp className="size-3.5" />
-                    </button>
+                <TooltipTrigger
+                    render={
+                        <button
+                            type="button"
+                            className="inline-flex size-4 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground"
+                            aria-label={hint}
+                        />
+                    }
+                >
+                    <CircleHelp className="size-3.5" />
                 </TooltipTrigger>
                 <TooltipContent side="top" className="max-w-72">
                     {hint}
@@ -854,83 +854,79 @@ function LocalAiProviderSection({
               : t('LocalAi.UsageSetupHint');
 
     return (
-        <Collapsible asChild defaultOpen={false}>
-            <section>
-                <h3>
-                    <CollapsibleTrigger
-                        aria-label={t('LocalAi.Title')}
-                        className="group flex w-full cursor-pointer items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground group-hover:text-foreground">
-                            <Bot className="size-4" />
+        <Collapsible render={<section />} defaultOpen={false}>
+            <h3>
+                <CollapsibleTrigger
+                    aria-label={t('LocalAi.Title')}
+                    className="group flex w-full cursor-pointer items-center gap-3 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground group-hover:text-foreground">
+                        <Bot className="size-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-2 font-semibold">
+                            {t('LocalAi.Title')}
+                            {defaultAgent && (
+                                <span className="inline-flex group-aria-expanded:hidden">
+                                    <CurrentDefaultBadge provider={defaultAgent.providerLabel} />
+                                </span>
+                            )}
                         </span>
-                        <span className="min-w-0 flex-1">
-                            <span className="flex flex-wrap items-center gap-2 font-semibold">
-                                {t('LocalAi.Title')}
-                                {defaultAgent && (
-                                    <span className="inline-flex group-data-[state=open]:hidden">
-                                        <CurrentDefaultBadge provider={defaultAgent.providerLabel} />
-                                    </span>
-                                )}
-                            </span>
-                            <span className="mt-1 block text-sm font-normal text-muted-foreground">
-                                {status?.available ? t('LocalAi.Description') : t('LocalAi.DesktopOnlyDescription')}
-                            </span>
+                        <span className="mt-1 block text-sm font-normal text-muted-foreground">
+                            {status?.available ? t('LocalAi.Description') : t('LocalAi.DesktopOnlyDescription')}
                         </span>
-                        <ChevronDown className="mr-2 size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
-                    </CollapsibleTrigger>
-                </h3>
-                <CollapsibleContent className="mt-3 overflow-hidden rounded-lg border bg-background">
-                    <Alert className="items-center rounded-none border-0 border-b bg-muted/30 py-2 [&>svg]:translate-y-0">
-                        <CircleHelp className="size-4 self-center" />
-                        <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <span className="text-xs leading-5">{usageHint}</span>
-                            {!isDesktopRuntime && codexAgent ? (
-                                <Button variant="outline" size="sm" onClick={() => onOpenSetup(codexAgent)} className="w-full shrink-0 sm:w-auto">
-                                    {t('LocalAi.ViewSetup')}
-                                </Button>
-                            ) : null}
-                        </AlertDescription>
-                    </Alert>
+                    </span>
+                    <ChevronDown className="mr-2 size-4 shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" />
+                </CollapsibleTrigger>
+            </h3>
+            <CollapsibleContent className="mt-3 overflow-hidden rounded-lg border bg-background">
+                <Alert className="items-center rounded-none border-0 border-b bg-muted/30 py-2 [&>svg]:translate-y-0">
+                    <CircleHelp className="size-4 self-center" />
+                    <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <span className="text-xs leading-5">{usageHint}</span>
+                        {!isDesktopRuntime && codexAgent ? (
+                            <Button variant="outline" size="sm" onClick={() => onOpenSetup(codexAgent)} className="w-full shrink-0 sm:w-auto">
+                                {t('LocalAi.ViewSetup')}
+                            </Button>
+                        ) : null}
+                    </AlertDescription>
+                </Alert>
 
-                    <div className="divide-y">
-                        {agents.map(agent => {
-                            const row = localAgentProviders.find(provider => provider.provider === agent.id);
-                            return (
-                                <div key={agent.id}>
-                                    <LocalAgentCard
-                                        agent={agent}
-                                        row={row}
-                                        bridge={
-                                            bridges.find(bridge => bridge.provider === agent.id && bridge.online) ?? bridges.find(bridge => bridge.provider === agent.id) ?? null
-                                        }
-                                        grouped
-                                        isDesktopRuntime={isDesktopRuntime}
-                                        canManageProviders={canManageProviders && (isDesktopRuntime ? Boolean(status?.available) : true)}
-                                        isSaving={isSaving}
-                                        onEnable={onEnableAgent}
-                                        onOpenSetup={onOpenSetup}
-                                        onSetDefault={onSetDefault}
-                                        t={t}
-                                    />
-                                    {row && renderWorkModels(row.id)}
-                                </div>
-                            );
-                        })}
-                        {modelServices.map(service => (
-                            <LocalModelServiceCard
-                                key={service.id}
-                                service={service}
-                                grouped
-                                canManageProviders={canManageModelServices && Boolean(status?.available)}
-                                isSaving={isSaving}
-                                onConnect={onConnectModelService}
-                                t={t}
-                            />
-                        ))}
-                    </div>
-                </CollapsibleContent>
-            </section>
+                <div className="divide-y">
+                    {agents.map(agent => {
+                        const row = localAgentProviders.find(provider => provider.provider === agent.id);
+                        return (
+                            <div key={agent.id}>
+                                <LocalAgentCard
+                                    agent={agent}
+                                    row={row}
+                                    bridge={bridges.find(bridge => bridge.provider === agent.id && bridge.online) ?? bridges.find(bridge => bridge.provider === agent.id) ?? null}
+                                    grouped
+                                    isDesktopRuntime={isDesktopRuntime}
+                                    canManageProviders={canManageProviders && (isDesktopRuntime ? Boolean(status?.available) : true)}
+                                    isSaving={isSaving}
+                                    onEnable={onEnableAgent}
+                                    onOpenSetup={onOpenSetup}
+                                    onSetDefault={onSetDefault}
+                                    t={t}
+                                />
+                                {row && renderWorkModels(row.id)}
+                            </div>
+                        );
+                    })}
+                    {modelServices.map(service => (
+                        <LocalModelServiceCard
+                            key={service.id}
+                            service={service}
+                            grouped
+                            canManageProviders={canManageModelServices && Boolean(status?.available)}
+                            isSaving={isSaving}
+                            onConnect={onConnectModelService}
+                            t={t}
+                        />
+                    ))}
+                </div>
+            </CollapsibleContent>
         </Collapsible>
     );
 }
@@ -1469,8 +1465,8 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                 />
             </div>
 
-            <Dialog open={Boolean(formMode)} onOpenChange={open => !open && !isFormBusy && setFormMode(null)}>
-                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" onPointerDownOutside={event => isFormBusy && event.preventDefault()}>
+            <Dialog disablePointerDismissal={isFormBusy} open={Boolean(formMode)} onOpenChange={open => !open && !isFormBusy && setFormMode(null)}>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
                     <DialogHeader>
                         <DialogTitle>{formTitle}</DialogTitle>
                         <DialogDescription>{formDescription}</DialogDescription>
@@ -1483,13 +1479,17 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
 
                     <div className="grid gap-4 md:grid-cols-2">
                         <Field label={t('Fields.Provider')}>
-                            <Select value={form.provider} onValueChange={value => updateProvider(value as AiProvider)} disabled={!canManageProviders || isFormBusy}>
+                            <Select
+                                value={form.provider}
+                                onValueChange={value => value !== null && updateProvider(value as AiProvider)}
+                                disabled={!canManageProviders || isFormBusy}
+                            >
                                 <SelectTrigger className="w-full">
                                     <ProviderOptionLabel provider={form.provider} label={formProviderLabel} />
                                 </SelectTrigger>
-                                <SelectContent className="z-[70]" position="popper">
+                                <SelectContent positionerClassName="z-[70]">
                                     {CUSTOM_AI_PROVIDER_OPTIONS.map(option => (
-                                        <SelectItem key={option.value} value={option.value} textValue={option.label}>
+                                        <SelectItem key={option.value} value={option.value} label={option.label}>
                                             <ProviderOptionLabel provider={option.value} label={option.label} />
                                         </SelectItem>
                                     ))}
@@ -1535,16 +1535,16 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                                             />
                                         </div>
                                     ) : (
-                                        <Select value={form.model} onValueChange={updateModel} disabled={!canManageProviders || isFormBusy}>
+                                        <Select value={form.model} onValueChange={value => value !== null && updateModel(value)} disabled={!canManageProviders || isFormBusy}>
                                             <SelectTrigger className="w-full">
                                                 <ProviderOptionLabel
                                                     provider={form.provider}
                                                     label={modelOptions.find(option => option.value === form.model)?.label ?? form.model}
                                                 />
                                             </SelectTrigger>
-                                            <SelectContent className="z-[70]" position="popper">
+                                            <SelectContent positionerClassName="z-[70]">
                                                 {modelOptions.map(option => (
-                                                    <SelectItem key={option.value} value={option.value} textValue={option.label}>
+                                                    <SelectItem key={option.value} value={option.value} label={option.label}>
                                                         <ProviderOptionLabel provider={form.provider} label={option.label} />
                                                     </SelectItem>
                                                 ))}
@@ -1670,11 +1670,11 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                         <AlertDialogAction
                             disabled={deleteMutation.isPending || !providerToDelete}
                             onClick={event => {
-                                event.preventDefault();
+                                event.preventBaseUIHandler();
                                 if (!providerToDelete) return;
                                 deleteMutation.mutate(providerToDelete.id);
                             }}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            variant="destructive"
                         >
                             {deleteMutation.isPending ? <DelayedLoader variant="inline" /> : <Trash2 className="size-4" />}
                             {deleteMutation.isPending ? t('Deleting') : t('Actions.Delete')}

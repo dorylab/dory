@@ -144,6 +144,7 @@ export function ScopeFields({
                 <Select
                     value={scope?.column ?? '__all__'}
                     onValueChange={column => {
+                        if (column === null) return;
                         setSettings({
                             ...settings,
                             scope: column === '__all__' ? undefined : { column, values: [] },
@@ -209,7 +210,7 @@ export function ScopeFields({
                     {t('allowSimulation')}
                     <Select
                         value={settings.simulationId ?? 'none'}
-                        onValueChange={id => setSettings({ ...settings, simulationId: id === 'none' ? undefined : id, scenario: undefined })}
+                        onValueChange={id => id !== null && setSettings({ ...settings, simulationId: id === 'none' ? undefined : id, scenario: undefined })}
                     >
                         <SelectTrigger aria-label={t('allowSimulation')}>
                             <SelectValue />

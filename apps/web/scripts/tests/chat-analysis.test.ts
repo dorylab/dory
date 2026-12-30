@@ -2300,4 +2300,103 @@ test('Work plugin discovery and reads are scoped, writes use the persisted appro
     const [verified] = await repo.list(owner, 'records');
     assert.equal(verified.steps[0].verification?.status, 'matched');
     await assert.rejects(service.decideWrite(ctx, pending.id, true));
+
+    // This driver opts out of automatic execution even when the Work turn has full access.
+    Object.assign(source, { mutations: { approval: 'always' }, revision: 'c'.repeat(64) });
+    await repo.save({ ...grant, targets: [source.revision], revision: 'review', mode: 'full' }, 'records');
+    const before = changes.length;
+    const reviewed = (await prepare('review'))!;
+    assert.equal((await reviewed.execute(insert)).status, 'pending');
+    assert.equal(changes.length, before);
+    const proposal = (await repo.list(owner, 'review')).find(row => row.status === 'pending')!;
+    assert.equal((await service.decideWrite(ctx, proposal.id, true)).status, 'success');
+    assert.equal(changes.length, before + 1);
+    await assert.rejects(service.decideWrite(ctx, proposal.id, true));
+});
+
+test('vector evidence binds actual Knowledge use, distinguishes a ranked scope and rejects replay of transient samples', async t => {
+    const runtime = process.env.DORY_RUNTIME;
+    const descriptors = ['connected', 'send'].map(key => [key, Object.getOwnPropertyDescriptor(process, key)] as const);
+    t.after(() => {
+        if (runtime === undefined) delete process.env.DORY_RUNTIME;
+        else process.env.DORY_RUNTIME = runtime;
+        for (const [key, descriptor] of descriptors) {
+            if (descriptor) Object.defineProperty(process, key, descriptor);
+            else Reflect.deleteProperty(process, key);
+        }
+    });
+    process.env.DORY_RUNTIME = 'desktop';
+    const f = await fixture();
+    t.after(f.close);
+    const connectionId = 'app_vectors',
+        requestId = 'vector-turn';
+    await f.db.knowledge.registerSnapshotSource(scope.organizationId, { id: connectionId, name: 'Catalog', driverId: 'lancedb' });
+    const model = await f.db.knowledge.createModel({ ...scope, name: 'Products', connectionIds: [connectionId] });
+    const doc = await f.db.knowledge.createKnowledgeSource({
+        ...scope,
+        knowledgeModelId: model.id,
+        connectionId,
+        fileName: 'Relevance.md',
+        contentText: 'Rank by cosine distance.',
+    });
+    Object.defineProperty(process, 'connected', { configurable: true, value: true });
+    let calls = 0;
+    Object.defineProperty(process, 'send', {
+        configurable: true,
+        value: ({ id, type, input }: { id: string; type: string; input: unknown }) => {
+            assert.equal(type, 'dory:lance-read');
+            assert.doesNotMatch(JSON.stringify(input), /usedKnowledgeRefs|knowledgeNotUsedReason|Relevance/);
+            calls++;
+            const rows = [
+                { row: { title: 'Jacket' }, rowId: '1', distance: 0.1 },
+                { row: { title: 'Coat' }, rowId: '2', distance: 0.3 },
+            ];
+            const result = { data: { table: 'catalog', version: 12, mode: 'vector', metric: 'cosine', path: 'index', rows, rowCount: rows.length } };
+            queueMicrotask(() => process.emit('message', { type: 'dory:lance-result', id, result }, undefined));
+        },
+    });
+    const sdk = f.makeAnalysis(requestId, undefined, [connectionId]);
+    const ref = 'dory://knowledge/' + model.id + '/sources/' + doc.id;
+    assert.equal((await sdk.readInitialKnowledge(ref)).state, 'output-available');
+    const read = sdk.tools.lanceDB!.execute!;
+    const input = { connectionId, operation: 'search', table: 'catalog', vectorColumn: 'embedding', rowId: '8', metric: 'cosine', topK: 2 };
+    const claim = { ref, sourceVersion: 1, reason: 'Use cosine distance for ranking.' };
+    await assert.rejects(async () => read({ ...input, usedKnowledgeRefs: [{ ...claim, sourceVersion: 2 }] }, call('invalid-version')));
+    assert.equal(calls, 0);
+    const ranked = await read({ ...input, usedKnowledgeRefs: [claim] }, call('ranked'));
+    const result = z
+        .object({ artifactId: z.string(), resultSetId: z.string(), appliedKnowledge: z.array(z.object({ ref: z.string(), artifactId: z.string() })), limited: z.literal(false) })
+        .parse(ranked);
+    assert.deepEqual(result.appliedKnowledge, [{ ref, artifactId: result.artifactId }]);
+    const saved = await f.db.resultSets.readRows({ ...scope, resultSetId: result.resultSetId });
+    assert.equal(saved.pluginSource?.method, 'vector');
+    assert.equal(saved.pluginSource?.scope, 'topK');
+    assert.equal(saved.pluginSource?.topK, 2);
+    assert.equal(saved.pluginSource?.approximate, true);
+    assert.equal(saved.pluginSource?.replayable, false);
+    assert.equal(await f.db.resultSets.pluginReplay({ ...scope, resultSetId: result.resultSetId }), null);
+    assert.deepEqual(saved.rows[0], { title: 'Jacket', rowId: '1', distance: 0.1, rank: 1 });
+    const incomplete = await read({ ...input, topK: 100 }, call('insufficient'));
+    const partial = z.object({ limited: z.literal(true), pluginSource: z.object({ scope: z.literal('partial') }), appliedKnowledge: z.undefined().optional() }).parse(incomplete);
+    assert.equal(partial.appliedKnowledge, undefined);
+    const persist = f.db.resultSets.persistPluginResult.bind(f.db.resultSets);
+    t.mock.method(f.db.resultSets, 'persistPluginResult', async (snapshot: Parameters<typeof persist>[0]) => ({
+        ...(await persist(snapshot)),
+        dataAvailability: 'preview-only' as const,
+        storageLimitApplied: true,
+    }));
+    const preview = await read(input, call('preview-only'));
+    z.object({
+        limited: z.literal(true),
+        limitReason: z.literal('storage'),
+        dataAvailability: z.literal('preview-only'),
+        pluginSource: z.object({ scope: z.literal('topK') }),
+    }).parse(preview);
+    const { appliedFromEvents } = await import('@/lib/agent-runs/applied-knowledge');
+    const { workId } = await f.start(requestId, [connectionId]);
+    const used = appliedFromEvents(await f.works.listEvents({ ...scope, workId }), workId);
+    assert.deepEqual(
+        used.map(item => item.artifactId),
+        [result.artifactId],
+    );
 });

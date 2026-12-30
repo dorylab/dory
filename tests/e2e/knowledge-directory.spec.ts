@@ -119,7 +119,10 @@ test('organizes nested Markdown and preserves navigation to moved documents', as
         await page.getByRole('searchbox').fill('Policy');
         await expect(tree.getByRole('button').filter({ hasText: name }).filter({ hasText: 'Policy.md' })).toHaveCount(2);
         await expect(tree).toContainText('Operations / Refunds / Policy.md');
-        await tree.getByRole('button', { name: /Refunds \/ Policy.md/ }).filter({ hasText: name }).click();
+        await tree
+            .getByRole('button', { name: /Refunds \/ Policy.md/ })
+            .filter({ hasText: name })
+            .click();
         await expect(page.getByRole('region', { name: 'Policy.md' }).getByRole('heading', { name: 'Refund window' })).toBeVisible();
         await crumb.getByRole('button', { name: 'Refunds', exact: true }).click();
         await menu('Policy.md', 'Rename');
@@ -248,7 +251,14 @@ test('creates in a targeted directory, retries only failed uploads and returns t
         await body.fill('# Discard draft');
         await expect(page).toHaveURL(/file=/);
         await action('knowledge.updateKnowledgeSource', { ...scope, id: new URL(page.url()).searchParams.get('file'), contentText: '# Server revision' });
-        await page.waitForResponse(response => response.url().endsWith('/api/actions/execute') && response.request().postDataJSON()?.actionId === 'knowledge.listKnowledgeSources');
+        // Returning to the tab refreshes the open document. Directory listings do not poll.
+        const latest = page.waitForResponse(
+            response => response.url().endsWith('/api/actions/execute') && response.request().postDataJSON()?.actionId === 'knowledge.getKnowledgeSource',
+        );
+        await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+        expect((await (await latest).json()).data.contentText).toBe('# Server revision');
+        await expect(preview.getByRole('alert')).toContainText('The document changed');
+        await expect(preview.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
         await expect(body).toHaveValue('# Discard draft');
         await crumbs.getByRole('button', { name: 'Support', exact: true }).click();
         const guard = page.getByRole('alertdialog');

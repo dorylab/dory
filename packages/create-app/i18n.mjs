@@ -16,6 +16,7 @@ const strings = {
     ],
     remoteDriver: ['Remote driver · Explorer', '远程驱动 · Explorer', 'リモートドライバー · Explorer', 'Controlador remoto · Explorer'],
     directoryDriver: ['Directory driver · Explorer', '目录驱动 · Explorer', 'ディレクトリドライバー · Explorer', 'Controlador de directorio · Explorer'],
+    ordersExample: ['Orders · Work analytics', '订单示例 · Work 分析', '注文サンプル · Work 分析', 'Pedidos · Análisis de Work'],
     DRIVER_BACKEND: [
         'Explorer drivers use the host UI. Omit --backend.',
         'Explorer 驱动使用宿主界面，请移除 --backend。',

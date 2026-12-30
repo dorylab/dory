@@ -18,6 +18,24 @@ Work 从已启用的数据源插件发现连接。通过 `pluginSource` 查看�
 
 数据源按[统一驱动协议](apps/work.md#add-record-operations)提供查询和支持的增删改方法。宿主自动生成 Work 工具，用相同的查询接口回读并比对结果。自托管实例可用 `DORY_WORK_PLUGIN_WRITE_IDS` 限制允许写入的连接，多个 ID 以逗号分隔。未配置时兼容原有 `DORY_WORK_STUDIO_WRITE_IDS`。两个变量都未设置时使用 Work 和数据源权限。
 
+### 桌面端访客的插件写入
+
+访客默认只能在插件页面浏览数据。设备所有者可以在 Dory 用户数据目录中创建 `desktop-guest-plugin-writes.json`，按连接授权本地访客执行插件任务。文件使用 JSON 数组，每项对应当前本机访客、设备工作区、已安装的应用和连接配置。示例中的标识需要替换为实际值。
+
+```json
+[
+    {
+        "userId": "guest-id",
+        "organizationId": "device-workspace-id",
+        "connectionId": "app_example",
+        "appId": "publisher.example",
+        "configVersion": 1
+    }
+]
+```
+
+文件只供设备所有者维护，请限制为当前系统用户可读写。重新配置连接后需要更新版本号。删除对应条目即可撤销授权，后续请求和后台批次会重新检查，已经发送的操作不会回滚。插件原有的写入确认、审计、Work 和数据源权限检查仍然生效。该设置不适用于 Web 或云工作区，也不授予外部 MCP 客户端写入权限。
+
 ## 新建 SQLite 和工作区操作
 
 在全局 Work 选择自动数据源，输入「创建一个 SQLite 连接，写入 10 条样例数据」。即使当前没有可写的库，具备相应权限的用户也能新建连接。

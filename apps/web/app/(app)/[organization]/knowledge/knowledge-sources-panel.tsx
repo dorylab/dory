@@ -16,7 +16,7 @@ import {
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
@@ -94,7 +94,7 @@ function ScopeSelect({
 }) {
     const t = useTranslations('Knowledge.KnowledgeSources');
     return (
-        <Select disabled={disabled} value={value ?? '__shared__'} onValueChange={selected => onChange(selected === '__shared__' ? null : selected)}>
+        <Select disabled={disabled} value={value ?? '__shared__'} onValueChange={selected => selected !== null && onChange(selected === '__shared__' ? null : selected)}>
             <SelectTrigger className={className}>
                 <SelectValue />
             </SelectTrigger>
@@ -329,11 +329,9 @@ export function SourceViewer({
     const actions = (
         <>
             {previewHref && detail.isSuccess && !detail.isFetching && (
-                <Button size="sm" variant="outline" asChild>
-                    <Link prefetch={false} href={previewHref}>
-                        {links('Knowledge')}
-                    </Link>
-                </Button>
+                <Link prefetch={false} href={previewHref} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                    {links('Knowledge')}
+                </Link>
             )}
             {onHistory && source?.currentRevision && !source.connectorId && (
                 <Button variant="outline" size="sm" onClick={() => onHistory(source.currentRevision!)}>
@@ -347,17 +345,15 @@ export function SourceViewer({
                 </Button>
             )}
             {source?.sourceUrl ? (
-                <Button variant="outline" size="sm" asChild>
-                    {previewHref ? (
-                        <ChatLink href={source.sourceUrl}>
-                            <ExternalLink /> {t('OpenOriginal')}
-                        </ChatLink>
-                    ) : (
-                        <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer">
-                            <ExternalLink /> {t('OpenOriginal')}
-                        </a>
-                    )}
-                </Button>
+                previewHref ? (
+                    <ChatLink className={buttonVariants({ variant: 'outline', size: 'sm' })} href={source.sourceUrl}>
+                        <ExternalLink /> {t('OpenOriginal')}
+                    </ChatLink>
+                ) : (
+                    <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href={source.sourceUrl} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink /> {t('OpenOriginal')}
+                    </a>
+                )
             ) : null}
         </>
     );
@@ -480,6 +476,8 @@ export function SourceEditor({
         enabled: Boolean(source && open),
     });
     const [draft, setDraft] = useState<{ value: string; revision?: number }>();
+    const history = useTranslations('KnowledgeHistory');
+    const changed = draft?.revision != null && detail.data?.currentRevision != null && draft.revision !== detail.data.currentRevision;
     const setContentText = (value: string) => setDraft(previous => ({ value, revision: previous?.revision ?? detail.data?.currentRevision ?? undefined }));
     const [newDocumentConnectionId, setNewDocumentConnectionId] = useState<string | null>(null);
     const contentText = draft?.value ?? detail.data?.contentText ?? '';
@@ -549,6 +547,7 @@ export function SourceEditor({
                         value={template}
                         disabled={save.isPending}
                         onValueChange={value => {
+                            if (value === null) return;
                             const key = documentTemplates.find(item => item === value);
                             if (!key || key === template) return;
                             const previous = templateContent(template);
@@ -620,6 +619,11 @@ export function SourceEditor({
                     />
                 )}
             </div>
+            {changed && !save.isPending && (
+                <p role="alert" className="text-sm text-destructive">
+                    {history('Changed')}
+                </p>
+            )}
             <DialogFooter className="shrink-0">
                 <Button variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>
                     {t('Cancel')}
@@ -633,7 +637,12 @@ export function SourceEditor({
                             },
                         })
                     }
-                    disabled={(source ? !detail.data : !title.trim() || !contentText.trim()) || save.isPending || new TextEncoder().encode(contentText).byteLength > MAX_FILE_BYTES}
+                    disabled={
+                        changed ||
+                        (source ? !detail.data : !title.trim() || !contentText.trim()) ||
+                        save.isPending ||
+                        new TextEncoder().encode(contentText).byteLength > MAX_FILE_BYTES
+                    }
                 >
                     {save.isPending ? t('Saving') : t('Save')}
                 </Button>
@@ -812,6 +821,7 @@ export function GitHubConnectorDialog({
                                 <Select
                                     value={repositoryId}
                                     onValueChange={value => {
+                                        if (value === null) return;
                                         setRepositoryId(value);
                                         setRules([]);
                                     }}

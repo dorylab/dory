@@ -31,14 +31,12 @@ export function SchemaSelect({ value, schemas, onChange, className }: SchemaSele
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
-                <Button variant="outline" role="combobox" aria-expanded={open} className={cn('h-8 w-full justify-between', className)}>
-                    <span className="flex min-w-0 items-center gap-2">
-                        <Layers3 className="h-4 w-4 shrink-0" />
-                        <span className="truncate text-sm">{selected?.label ?? t('Select schema')}</span>
-                    </span>
-                    <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
-                </Button>
+            <PopoverTrigger render={<Button variant="outline" role="combobox" aria-expanded={open} className={cn('h-8 w-full justify-between', className)} />}>
+                <span className="flex min-w-0 items-center gap-2">
+                    <Layers3 className="h-4 w-4 shrink-0" />
+                    <span className="truncate text-sm">{selected?.label ?? t('Select schema')}</span>
+                </span>
+                <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
             </PopoverTrigger>
 
             <PopoverContent align="start" className="w-80 p-0">

@@ -54,7 +54,7 @@ export const CopyButton = React.forwardRef<HTMLButtonElement, CopyButtonProps>((
         }
     };
 
-    const handleClick = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    const handleClick: CopyButtonProps['onClick'] = async e => {
         buttonProps.onClick?.(e);
         if (e.defaultPrevented) return;
 
@@ -66,7 +66,7 @@ export const CopyButton = React.forwardRef<HTMLButtonElement, CopyButtonProps>((
     };
 
     return (
-        <Button ref={ref} type="button" onClick={handleClick} className={className} {...buttonProps}>
+        <Button ref={ref} type="button" className={className} {...buttonProps} onClick={handleClick}>
             {copied ? resolvedCopiedLabel : resolvedLabel}
         </Button>
     );

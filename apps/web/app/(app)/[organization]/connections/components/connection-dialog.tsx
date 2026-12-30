@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type FieldErrors, type FieldValues, type Resolver, useForm, useWatch } from 'react-hook-form';
-import { ArrowLeft, Import, FlaskConical, KeyRound, Lock, Server, Shield, Tags, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, FlaskConical, KeyRound, Lock, Server, Shield, Tags, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import { cn } from '@dory/web-utils';
@@ -23,6 +23,10 @@ import { TLSConnectionForm } from './forms/tls/tls-form';
 import ConnectionForm, { ConnectionMetadataForm } from './forms/connection';
 import { RemoteNetworkSection, remoteNetworkValues, useRemoteNetworkForm } from './forms/network';
 import { AppConnectionFeedback, useAppConnectionForm } from './forms/connection/app-connection';
+import { LocalFilesDialog } from './local-files-dialog';
+import type { OpenedFile } from '@dory/shared/types/local-files';
+import type { FileFormat } from './file-formats';
+import { ImportUrlDialog } from './connection-import/url-dialog';
 import DatabasePicker, { type DatabaseChoice } from './database-picker';
 import type { AppConnectionRequest } from '../states';
 import IdentityForm from './forms/identity';
@@ -42,11 +46,12 @@ type ConnectionDialogSection = 'general' | 'ssh' | 'tls' | 'metadata';
 type ConnectionDialogProps = {
     open: boolean;
     appRequest?: AppConnectionRequest;
+    fromUrl?: boolean;
     onOpenChange: (open: boolean) => void;
     mode?: Mode;
     connectionItem?: ConnectionListItem | null;
     onSuccess?: () => void;
-    onImport?: () => void;
+    onFileSaved: (connectionId?: string, preview?: OpenedFile) => void;
 };
 
 type ConnectionIdentityFormValues = {
@@ -172,8 +177,10 @@ function ConnectionSectionNav({
     );
 }
 
-export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess, appRequest, onImport }: ConnectionDialogProps) {
-    const [step, setStep] = useState<'choose' | 'change' | 'configure'>(mode === 'Create' && !appRequest ? 'choose' : 'configure');
+export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess, appRequest, onFileSaved, fromUrl }: ConnectionDialogProps) {
+    const [step, setStep] = useState<'choose' | 'change' | 'configure' | 'url'>(fromUrl ? 'url' : mode === 'Create' && !appRequest ? 'choose' : 'configure');
+    const [fileFormat, setFileFormat] = useState<FileFormat | null>(null);
+    const [{ busy: fileBusy, count: fileCount }, setFileState] = useState({ busy: false, count: 0 });
     const [search, setSearch] = useState('');
     const [installableOnly, setInstallableOnly] = useState(false);
     const picking = step !== 'configure';
@@ -558,7 +565,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
     };
 
     const title = editing ? tc('Edit.title') : tc('Create.title');
-    const busy = submitting || testing || app.busy;
+    const busy = fileBusy || submitting || testing || app.busy;
 
     const pickDatabase = (choice: DatabaseChoice) => {
         if (busy || editing) return;
@@ -601,26 +608,43 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
     };
 
     const handleOpenChange = (nextOpen: boolean) => {
-        if (submitting) return;
+        if (submitting || fileBusy) return;
         if (!nextOpen) {
             resetDialogState();
         }
         onOpenChange(nextOpen);
     };
 
+    if (step === 'url') {
+        return (
+            <ImportUrlDialog
+                onClose={handleClose}
+                onParsed={({ type, connection, identity, tlsMode }) => {
+                    const tls = createTlsDefaultsForConnectionType(type);
+                    reset({
+                        ...NEW_CONNECTION_DEFAULT_VALUES,
+                        connection: { ...getConnectionDriver(type).createDefaults(), ...connection, name: connection.database || connection.host || '' },
+                        identity: { ...NEW_CONNECTION_DEFAULT_VALUES.identity, ...identity },
+                        tls: { ...tls, mode: tlsMode ?? tls.mode },
+                    });
+                    setStep('configure');
+                }}
+            />
+        );
+    }
+
     return (
-        <Dialog open={open} onOpenChange={handleOpenChange}>
+        <Dialog disablePointerDismissal open={open} onOpenChange={handleOpenChange}>
             <DialogContent
                 className={cn(
-                    'flex max-h-[95vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 data-[state=open]:animate-none! sm:max-w-4xl',
-                    !editing && 'h-[min(86vh,42.5rem)]',
+                    'flex max-h-[95vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 data-open:animate-none!',
+                    editing ? 'sm:max-w-4xl' : 'h-[min(86vh,42.5rem)] sm:max-w-[52rem]',
                 )}
                 data-testid="connection-dialog"
-                onPointerDownOutside={event => event.preventDefault()}
             >
                 <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12">
                     <div className="flex items-center gap-2">
-                        {!editing && step !== 'choose' && (
+                        {!editing && (fileFormat || step !== 'choose') && (
                             <Button
                                 type="button"
                                 variant="ghost"
@@ -628,17 +652,16 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                 className="-ml-2"
                                 aria-label={appsT('back')}
                                 disabled={busy}
-                                onClick={() => setStep(picking ? 'configure' : 'change')}
+                                onClick={() => (fileFormat ? setFileFormat(null) : setStep(picking ? 'configure' : 'change'))}
                             >
                                 <ArrowLeft />
                             </Button>
                         )}
-                        <DialogTitle>{title}</DialogTitle>
-                        {!editing && <span className="ml-auto text-xs text-muted-foreground">{picking ? tc('Choose Step') : tc('Configure Step')}</span>}
+                        <DialogTitle>{fileFormat ? (fileCount ? t('Files.Count', { count: fileCount }) : fileFormat.label) + ' · DuckDB' : title}</DialogTitle>
                     </div>
-                    <DialogDescription className="sr-only">{picking ? tc('Select Database Type') : title}</DialogDescription>
+                    <DialogDescription className="sr-only">{picking && !fileFormat ? tc('Select Database Type') : title}</DialogDescription>
                 </DialogHeader>
-                {picking && (
+                {picking && !fileFormat && (
                     <>
                         <div className="min-h-0 flex-1">
                             <DatabasePicker
@@ -647,120 +670,117 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                 installableOnly={installableOnly}
                                 setInstallableOnly={setInstallableOnly}
                                 current={step === 'change' ? (app.appId ? { appId: app.appId } : { type: connectionType }) : undefined}
+                                onOpenFiles={setFileFormat}
                                 onPick={pickDatabase}
                             />
                         </div>
-                        <DialogFooter className="shrink-0 flex-row items-center justify-between border-t px-5 py-4">
-                            {step === 'choose' && onImport && (
-                                <Button type="button" variant="outline" onClick={onImport} data-testid="import-connections">
-                                    <Import className="size-4" />
-                                    {t('Import.sources')}
-                                </Button>
-                            )}
-                            <Button className="ml-auto" type="button" variant="outline" onClick={handleClose}>
+                        <DialogFooter className="shrink-0 flex-row justify-end border-t px-5 py-4">
+                            <Button type="button" variant="outline" onClick={handleClose}>
                                 {t('Cancel')}
                             </Button>
                         </DialogFooter>
                     </>
                 )}
-                <Form {...form}>
-                    <form className={cn('flex min-h-0 flex-1 flex-col', picking && 'hidden')} onSubmit={handleSubmitForm}>
-                        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[196px_minmax(0,1fr)] md:grid-rows-1">
-                            <ConnectionSectionNav sections={sectionItems} activeSection={activeSection} onSelect={setActiveSection} />
+                {fileFormat ? (
+                    <LocalFilesDialog open={open} format={fileFormat} onFileStateChange={setFileState} onOpenChange={onOpenChange} onSuccess={onFileSaved} />
+                ) : (
+                    <Form {...form}>
+                        <form className={cn('flex min-h-0 flex-1 flex-col', picking && 'hidden')} onSubmit={handleSubmitForm}>
+                            <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[196px_minmax(0,1fr)] md:grid-rows-1">
+                                <ConnectionSectionNav sections={sectionItems} activeSection={activeSection} onSelect={setActiveSection} />
 
-                            <ScrollArea className={cn('min-h-0', editing && 'h-[62vh] md:h-[70vh]')}>
-                                <div className="space-y-6 p-5">
-                                    {activeSection === 'general' ? (
-                                        <section className="space-y-6">
-                                            <div className="space-y-3">
-                                                <ConnectionFormGroupLabel icon={Server}>{tc('General')}</ConnectionFormGroupLabel>
-                                                <ConnectionForm form={form} isEditMode={isEditMode} app={app} busy={busy} onChangeDriver={() => setStep('change')} />
-                                            </div>
-
-                                            {!hidesIdentityForm ? (
-                                                <div className="space-y-3 border-t pt-5">
-                                                    <ConnectionFormGroupLabel icon={KeyRound}>{t('Authentication Info')}</ConnectionFormGroupLabel>
-                                                    <IdentityForm form={form} isEditMode={isEditMode} savePassword={savePassword} onSavePasswordChange={setSavePassword} />
+                                <ScrollArea className={cn('min-h-0', editing && 'h-[62vh] md:h-[70vh]')}>
+                                    <div className="space-y-6 p-5">
+                                        {activeSection === 'general' ? (
+                                            <section className="space-y-6">
+                                                <div className="space-y-3">
+                                                    <ConnectionFormGroupLabel icon={Server}>{tc('General')}</ConnectionFormGroupLabel>
+                                                    <ConnectionForm form={form} isEditMode={isEditMode} app={app} busy={busy} onChangeDriver={() => setStep('change')} />
                                                 </div>
-                                            ) : null}
-                                        </section>
-                                    ) : null}
 
-                                    {app.hasNetwork && (activeSection === 'ssh' || activeSection === 'tls') ? (
-                                        <RemoteNetworkSection form={networkForm} section={activeSection} disabled={app.busy} />
-                                    ) : null}
+                                                {!hidesIdentityForm ? (
+                                                    <div className="space-y-3 border-t pt-5">
+                                                        <ConnectionFormGroupLabel icon={KeyRound}>{t('Authentication Info')}</ConnectionFormGroupLabel>
+                                                        <IdentityForm form={form} isEditMode={isEditMode} savePassword={savePassword} onSavePasswordChange={setSavePassword} />
+                                                    </div>
+                                                ) : null}
+                                            </section>
+                                        ) : null}
 
-                                    {activeSection === 'ssh' && !hidesSshForm && !isApp ? (
-                                        <section className="space-y-5">
-                                            <div className="flex items-center justify-between gap-3">
-                                                <ConnectionFormSectionHeader icon={Shield}>{tc('SSH Tunnel')}</ConnectionFormSectionHeader>
-                                                <FormField
-                                                    control={control}
-                                                    name="ssh.enabled"
-                                                    render={({ field }) => (
-                                                        <FormItem className="flex items-center gap-2">
-                                                            <FormLabel className="text-xs text-muted-foreground">{t('Enable')}</FormLabel>
-                                                            <FormControl>
-                                                                <Switch checked={field.value} onCheckedChange={field.onChange} />
-                                                            </FormControl>
-                                                        </FormItem>
-                                                    )}
-                                                />
-                                            </div>
-                                            <SSHConnectionForm form={form} />
-                                        </section>
-                                    ) : null}
+                                        {app.hasNetwork && (activeSection === 'ssh' || activeSection === 'tls') ? (
+                                            <RemoteNetworkSection form={networkForm} section={activeSection} disabled={app.busy} />
+                                        ) : null}
 
-                                    {activeSection === 'tls' && !hidesTlsForm && !isApp ? (
-                                        <section className="space-y-5">
-                                            <ConnectionFormSectionHeader icon={Lock}>{tc('TLS/SSL')}</ConnectionFormSectionHeader>
-                                            <TLSConnectionForm form={form} connectionType={connectionType} />
-                                        </section>
-                                    ) : null}
+                                        {activeSection === 'ssh' && !hidesSshForm && !isApp ? (
+                                            <section className="space-y-5">
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <ConnectionFormSectionHeader icon={Shield}>{tc('SSH Tunnel')}</ConnectionFormSectionHeader>
+                                                    <FormField
+                                                        control={control}
+                                                        name="ssh.enabled"
+                                                        render={({ field }) => (
+                                                            <FormItem className="flex items-center gap-2">
+                                                                <FormLabel className="text-xs text-muted-foreground">{t('Enable')}</FormLabel>
+                                                                <FormControl render={<Switch checked={field.value} onCheckedChange={field.onChange} />} />
+                                                            </FormItem>
+                                                        )}
+                                                    />
+                                                </div>
+                                                <SSHConnectionForm form={form} />
+                                            </section>
+                                        ) : null}
 
-                                    {activeSection === 'metadata' ? (
-                                        <section className="space-y-3">
-                                            <ConnectionFormGroupLabel icon={Tags}>{t('Metadata')}</ConnectionFormGroupLabel>
-                                            <ConnectionMetadataForm form={form} />
-                                        </section>
-                                    ) : null}
+                                        {activeSection === 'tls' && !hidesTlsForm && !isApp ? (
+                                            <section className="space-y-5">
+                                                <ConnectionFormSectionHeader icon={Lock}>{tc('TLS/SSL')}</ConnectionFormSectionHeader>
+                                                <TLSConnectionForm form={form} connectionType={connectionType} />
+                                            </section>
+                                        ) : null}
+
+                                        {activeSection === 'metadata' ? (
+                                            <section className="space-y-3">
+                                                <ConnectionFormGroupLabel icon={Tags}>{t('Metadata')}</ConnectionFormGroupLabel>
+                                                <ConnectionMetadataForm form={form} />
+                                            </section>
+                                        ) : null}
+                                    </div>
+                                </ScrollArea>
+                            </div>
+
+                            {app.hasNetwork && (app.tested || app.error) && (
+                                <div className="px-5 py-2">
+                                    <AppConnectionFeedback app={app} />
                                 </div>
-                            </ScrollArea>
-                        </div>
+                            )}
 
-                        {app.hasNetwork && (app.tested || app.error) && (
-                            <div className="px-5 py-2">
-                                <AppConnectionFeedback app={app} />
-                            </div>
-                        )}
-
-                        <DialogFooter className="flex shrink-0 border-t bg-card px-5 py-4 lg:justify-between">
-                            <div className="flex items-center gap-3">
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    className="gap-1"
-                                    onClick={handleTestConnection}
-                                    disabled={submitting || testing || isCreatingLocalDatabase || (isApp && !app.canTest)}
-                                    data-testid="test-connection"
-                                >
-                                    {testing ? <DelayedLoader variant="inline" className="mr-1 h-3.5 w-3.5" /> : <FlaskConical className="mr-1 h-3.5 w-3.5" />}
-                                    {testing ? t('Testing Connection') : tc('TestConnection')}
-                                </Button>
-                                {isCreatingLocalDatabase ? <p className="max-w-64 text-xs text-muted-foreground">{tc('New Database Test Hint')}</p> : null}
-                            </div>
-                            <div className="flex gap-2">
-                                <Button type="button" variant="outline" onClick={handleClose} disabled={submitting}>
-                                    {t('Cancel')}
-                                </Button>
-                                <Button type="submit" disabled={submitting || (isApp && !app.canSave)} data-testid="save-connection">
-                                    {submitting && <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />}
-                                    {submitting ? (editing ? t('Saving') : t('Creating')) : editing ? t('Save Changes') : t('Create Connection')}
-                                </Button>
-                            </div>
-                        </DialogFooter>
-                    </form>
-                </Form>
+                            <DialogFooter className="flex shrink-0 border-t bg-card px-5 py-4 lg:justify-between">
+                                <div className="flex items-center gap-3">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        className="gap-1"
+                                        onClick={handleTestConnection}
+                                        disabled={submitting || testing || isCreatingLocalDatabase || (isApp && !app.canTest)}
+                                        data-testid="test-connection"
+                                    >
+                                        {testing ? <DelayedLoader variant="inline" className="mr-1 h-3.5 w-3.5" /> : <FlaskConical className="mr-1 h-3.5 w-3.5" />}
+                                        {testing ? t('Testing Connection') : tc('TestConnection')}
+                                    </Button>
+                                    {isCreatingLocalDatabase ? <p className="max-w-64 text-xs text-muted-foreground">{tc('New Database Test Hint')}</p> : null}
+                                </div>
+                                <div className="flex gap-2">
+                                    <Button type="button" variant="outline" onClick={handleClose} disabled={submitting}>
+                                        {t('Cancel')}
+                                    </Button>
+                                    <Button type="submit" disabled={submitting || (isApp && !app.canSave)} data-testid="save-connection">
+                                        {submitting && <DelayedLoader variant="inline" className="mr-2 h-4 w-4" />}
+                                        {submitting ? (editing ? t('Saving') : t('Creating')) : editing ? t('Save Changes') : t('Create Connection')}
+                                    </Button>
+                                </div>
+                            </DialogFooter>
+                        </form>
+                    </Form>
+                )}
             </DialogContent>
         </Dialog>
     );

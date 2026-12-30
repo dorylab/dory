@@ -11,11 +11,18 @@ declare global {
     }
 }
 
+const AppsIdentity = createContext<{ organizationId: string; userId?: string } | null>(null);
+export const useAppsIdentity = () => useContext(AppsIdentity);
 const ServerApps = createContext<ServerAppsClient | null>(null);
 
 export function AppsProvider({ server, organizationId, userId, children }: { server: false | 'admin' | 'member'; organizationId: string; userId?: string; children: ReactNode }) {
     const client = useMemo(() => (server && userId ? serverAppsClient(organizationId, userId, server === 'admin') : null), [server, organizationId, userId]);
-    return <ServerApps.Provider value={client}>{children}</ServerApps.Provider>;
+    const identity = useMemo(() => ({ organizationId, userId }), [organizationId, userId]);
+    return (
+        <AppsIdentity.Provider value={identity}>
+            <ServerApps.Provider value={client}>{children}</ServerApps.Provider>
+        </AppsIdentity.Provider>
+    );
 }
 
 export const useServerApps = () => useContext(ServerApps);

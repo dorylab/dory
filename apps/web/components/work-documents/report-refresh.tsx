@@ -1,7 +1,7 @@
 'use client';
 
 import { useWorkReportStage } from '@/components/work-documents/work-report-rollout';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/registry/new-york-v4/ui/dialog';
@@ -34,6 +34,7 @@ export function ReportRefresh({ layout, documentId, revision, content, busy, onA
     const { organization } = useParams<{ organization: string }>();
     const permissions = useOrganizationPermissions();
     const client = useQueryClient();
+    const headingRef = useRef<HTMLHeadingElement>(null);
     const [request, setRequest] = useState<{ documentId: string; revision: number; requestId: string } | null>(null);
     const ui = useTranslations('ReportData');
     const schedule = useTranslations('ReportAutomation');
@@ -112,25 +113,17 @@ export function ReportRefresh({ layout, documentId, revision, content, busy, onA
                 setRequest(open ? { documentId, revision, requestId: newTokenId() } : null);
             }}
         >
-            <DialogTrigger asChild>
-                <Button disabled={busy || refresh.isPending} size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" data-testid="report-refresh">
-                    <RefreshCw className="size-3.5" />
-                    {t('open')}
-                </Button>
+            <DialogTrigger render={<Button disabled={busy || refresh.isPending} size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" data-testid="report-refresh" />}>
+                <RefreshCw className="size-3.5" />
+                {t('open')}
             </DialogTrigger>
             <DialogContent
                 className={'flex max-h-[90dvh] min-w-0 flex-col gap-0 overflow-hidden p-0 ' + (view ? 'sm:max-w-6xl' : 'sm:max-w-3xl')}
-                onOpenAutoFocus={event => {
-                    const title = (event.target as HTMLElement).querySelector<HTMLElement>('[data-slot="dialog-title"]');
-                    if (title) {
-                        event.preventDefault();
-                        title.focus();
-                    }
-                }}
+                initialFocus={headingRef}
                 showCloseButton={!pending}
             >
                 <DialogHeader className="shrink-0 gap-2 border-b px-4 py-4 pe-12 text-start sm:px-6 sm:pe-12">
-                    <DialogTitle tabIndex={-1} className="flex items-center gap-2 outline-none">
+                    <DialogTitle ref={headingRef} tabIndex={-1} className="flex items-center gap-2 outline-none">
                         <RefreshCw className="size-4 text-muted-foreground" />
                         {view ? schedule('latest') : t('open')}
                     </DialogTitle>

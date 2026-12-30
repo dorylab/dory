@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('reportBackground', ((action) => ipcRenderer.inv
 contextBridge.exposeInMainWorld('electron', {
     ...(['darwin', 'win32'].includes(process.platform) && {
         connectionImport: {
+            openProject: () => ipcRenderer.invoke('connection-import', 'openProject'),
             discover: () => ipcRenderer.invoke('connection-import', 'discover'),
             chooseLocation: (id, source, file) => ipcRenderer.invoke('connection-import', 'chooseLocation', id, source, file),
             preview: (id, sources) => ipcRenderer.invoke('connection-import', 'preview', id, sources),
@@ -23,7 +24,8 @@ contextBridge.exposeInMainWorld('electron', {
     isPackaged: process.env.NODE_ENV === 'production' || process.env.ELECTRON_IS_PACKAGED === 'true',
     selectSqliteFile: () => ipcRenderer.invoke('filesystem:select-sqlite-file') as Promise<string | null>,
     selectDatabaseDirectory: () => ipcRenderer.invoke('filesystem:select-database-directory') as Promise<string | null>,
-    selectLocalFile: () => ipcRenderer.invoke('filesystem:select-local-file') as Promise<string | null>,
+    selectLocalFile: (extensions?: readonly string[]) => ipcRenderer.invoke('filesystem:select-local-file', extensions) as Promise<string | null>,
+    selectLocalFiles: (extensions: readonly string[]) => ipcRenderer.invoke('filesystem:select-local-file', extensions, true) as Promise<string[]>,
 });
 
 // The main process can deliver a cold-start link before React hydrates.

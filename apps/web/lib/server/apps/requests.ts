@@ -1,3 +1,4 @@
+import { isDesktopAgentRuntime } from '@dory/shared/runtime';
 import { getExternalRequestOrigin } from '../request-origin';
 import { z } from 'zod';
 import { appId, screenshotRequest, remoteDraft, remoteNetworkSchema, remoteValues, callSchema, viewStateSchema } from '@getdory/app-protocol';
@@ -108,7 +109,20 @@ export const requests = {
 
 export type AppRequest = z.output<(typeof requests)[keyof typeof requests]>;
 
-export function isSameOrigin(req: Request) {
+function matchesOrigin(req: Request, origin: string) {
     const site = req.headers.get('sec-fetch-site');
-    return (!site || site === 'same-origin') && req.headers.get('origin') === getExternalRequestOrigin(req);
+    return (!site || site === 'same-origin') && req.headers.get('origin') === origin;
+}
+
+export function isSameOrigin(req: Request) {
+    return matchesOrigin(req, getExternalRequestOrigin(req));
+}
+
+export function isPluginTaskOrigin(req: Request) {
+    if (!isDesktopAgentRuntime()) return isSameOrigin(req);
+    // Desktop's BETTER_AUTH_URL points to the cloud. Electron serves the workspace on its own loopback port.
+    const port = Number(process.env.PORT);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+    const host = `127.0.0.1:${port}`;
+    return req.headers.get('host') === host && matchesOrigin(req, `http://${host}`);
 }

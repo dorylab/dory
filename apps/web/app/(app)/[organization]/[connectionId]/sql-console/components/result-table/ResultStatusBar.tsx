@@ -52,13 +52,11 @@ export const ResultStatusBar: React.FC<
                     <span>{runningRemote ? t('ResultStatus.Running') : t('ResultStatus.Displaying')}…</span>
                 </span>
             ) : errorMessage ? (
-                <TooltipProvider delayDuration={150}>
+                <TooltipProvider delay={150}>
                     <Tooltip>
-                        <TooltipTrigger asChild>
-                            <span className="inline-flex cursor-help items-center gap-1.5 text-red-500">
-                                <AlertTriangle className="h-3.5 w-3.5" />
-                                <span>{t('ResultStatus.Failed')}</span>
-                            </span>
+                        <TooltipTrigger render={<span className="inline-flex cursor-help items-center gap-1.5 text-red-500" />}>
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            <span>{t('ResultStatus.Failed')}</span>
                         </TooltipTrigger>
                         <TooltipContent side="top" className="max-w-[80vw] whitespace-pre-wrap break-words">
                             {errorMessage}

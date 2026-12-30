@@ -1,3 +1,4 @@
+import { isPluginConnection } from '@getdory/app-protocol';
 import type { NextRequest } from 'next/server';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { refreshMaintenance } from './maintenance';
@@ -53,9 +54,9 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
                 const workId = document.content.sourceWorkId ?? (evidenceRuns.size === 1 ? [...evidenceRuns][0] : null);
                 const snapshot = workId && canReadWork(access) ? await db.works.getSnapshot({ ...owner, workId }) : null;
                 const targetWorkspace = snapshot && resolveAgentWorkspaceTarget(snapshot);
-                const fallbackConnection = document.scope.connectionIds[0];
+                const fallbackConnection = document.scope.connectionIds.find(id => !isPluginConnection(id));
                 const workspace =
-                    snapshot && targetWorkspace?.connectionId
+                    snapshot && targetWorkspace?.connectionId && !isPluginConnection(targetWorkspace.connectionId)
                         ? { workId: snapshot.work.workId, ...targetWorkspace }
                         : fallbackConnection
                           ? { workId: snapshot?.work.workId ?? reportWorkspaceRunId(documentId), connectionId: fallbackConnection }

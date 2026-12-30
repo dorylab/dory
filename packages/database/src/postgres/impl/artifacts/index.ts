@@ -1,3 +1,4 @@
+import type { PluginResultSource } from '@dory/shared/types/plugin-result';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { getClient } from '@dory/database/postgres/client';
 import { getResultSetRetentionDaysFromOrganizationMetadata } from '@dory/database/postgres/impl/organization';
@@ -85,6 +86,7 @@ export type ArtifactDetail = ArtifactSummary & {
     resultSet: {
         sourceDatabaseName: string | null;
         attachmentSource?: ChatAttachmentSource | null;
+        pluginSource?: PluginResultSource | null;
         id: string;
         columns: unknown[];
         dataAvailability: string;
@@ -100,12 +102,18 @@ export type ArtifactDetail = ArtifactSummary & {
 
 type ArtifactWorkspaceResultSet = Pick<typeof resultSets.$inferSelect, 'connectionId' | 'tabId' | 'sessionId' | 'setIndex' | 'sql' | 'workId'>;
 
-function artifactScope(userId?: string, allowedIds?: string[] | null) {
+function artifactScope(userId?: string, allowedIds?: string[] | null, chatId?: string | null) {
     if (!userId || isDesktopRuntime()) return undefined;
     const origins = sql`dory_artifact_origins(${artifacts.organizationId}, ${artifacts.id})`;
     return and(
         sql`dory_history_visible(${artifacts.organizationId}, ${userId}, ${origins})`,
-        allowedIds ? sql`cardinality(${origins}) > 0 AND NOT EXISTS (SELECT FROM unnest(${origins}) src WHERE NOT (${JSON.stringify(allowedIds)}::jsonb ? src))` : undefined,
+        allowedIds
+            ? or(
+                  sql`cardinality(${origins}) > 0 AND NOT EXISTS (SELECT FROM unnest(${origins}) src WHERE NOT (${JSON.stringify(allowedIds)}::jsonb ? src))`,
+                  // A bound chat can read its owner's private file without a database selection.
+                  chatId ? sql`${resultSets.attachmentSource}->>'userId' = ${userId} AND ${resultSets.attachmentSource}->>'chatId' = ${chatId}` : undefined,
+              )
+            : undefined,
     );
 }
 
@@ -397,7 +405,7 @@ export class PostgresArtifactsRepository {
             .leftJoin(resultSets, and(eq(resultSets.organizationId, artifacts.organizationId), eq(resultSets.id, artifacts.sourceResultSetId)))
             .leftJoin(workQuerySessions, and(eq(workQuerySessions.workId, resultSets.workId), eq(workQuerySessions.sessionId, resultSets.sessionId)))
             .leftJoin(user, eq(user.id, artifacts.createdByActorId))
-            .where(and(eq(artifacts.organizationId, input.organizationId), eq(artifacts.id, input.artifactId), artifactScope(input.userId, input.allowedIds)))
+            .where(and(eq(artifacts.organizationId, input.organizationId), eq(artifacts.id, input.artifactId), artifactScope(input.userId, input.allowedIds, input.chatId)))
             .limit(1);
         if (!row) throw new DatabaseError('Artifact not found', 404);
         if (!canReadAttachmentSource(row.resultSet?.attachmentSource, input.userId, input.chatId)) throw new DatabaseError('Private attachment result unavailable.', 403);
@@ -434,6 +442,7 @@ export class PostgresArtifactsRepository {
                 ? {
                       sourceDatabaseName: row.resultSet.sourceDatabaseName ?? row.legacyDatabase,
                       attachmentSource: row.resultSet.attachmentSource,
+                      pluginSource: row.resultSet.pluginSource,
                       id: row.resultSet.id,
                       columns: row.resultSet.schemaJson,
                       dataAvailability: row.resultSet.dataAvailability,

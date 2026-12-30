@@ -471,46 +471,43 @@ const ChatBotComp = ({
                 <ConversationContent className="mx-auto w-full max-w-5xl gap-2 px-2 pb-6 pt-2 lg:px-4 lg:pt-4">
                     {chatMessageRows(renderedMessages, busy).map(({ key, message, thread }, messageIndex) => (
                         <div key={key}>
-                            {writes.renderReply(
-                                message.id,
-                                <MessageRenderer
-                                    sessionId={sessionId}
-                                    onChartUpdated={(toolCallId, entry) =>
-                                        setMessages(previous =>
-                                            previous.map(item =>
-                                                item.id === message.id
-                                                    ? {
-                                                          ...item,
-                                                          metadata: {
-                                                              ...(item.metadata as Record<string, unknown> | undefined),
-                                                              chartOverrides: {
-                                                                  ...((item.metadata as { chartOverrides?: Record<string, unknown> } | undefined)?.chartOverrides ?? {}),
-                                                                  [toolCallId]: entry,
-                                                              },
+                            <MessageRenderer
+                                sessionId={sessionId}
+                                onChartUpdated={(toolCallId, entry) =>
+                                    setMessages(previous =>
+                                        previous.map(item =>
+                                            item.id === message.id
+                                                ? {
+                                                      ...item,
+                                                      metadata: {
+                                                          ...(item.metadata as Record<string, unknown> | undefined),
+                                                          chartOverrides: {
+                                                              ...((item.metadata as { chartOverrides?: Record<string, unknown> } | undefined)?.chartOverrides ?? {}),
+                                                              [toolCallId]: entry,
                                                           },
-                                                      }
-                                                    : item,
-                                            ),
-                                        )
-                                    }
-                                    message={message}
-                                    messageIndex={messageIndex}
-                                    reports={reports.data?.documents}
-                                    messages={thread}
-                                    status={status}
-                                    mode={mode}
-                                    onCopySql={handleCopySql}
-                                    onSelectSuggestion={text => void submitPrompt({ text, files: [] })}
-                                    suggestionsDisabled={busy || editingReport}
-                                    onManualExecute={handleManualExecute}
-                                    onExecuteAction={onExecuteAction}
-                                    onOpenReport={(id, revision) => {
-                                        void setReportRevision(revision ?? null);
-                                        void setReportId(id);
-                                    }}
-                                    onContinue={messageId => void continueChat(reportT('ContinueUnfinished'), { resumeMessageId: messageId })}
-                                />,
-                            )}
+                                                      },
+                                                  }
+                                                : item,
+                                        ),
+                                    )
+                                }
+                                message={message}
+                                messageIndex={messageIndex}
+                                reports={reports.data?.documents}
+                                messages={thread}
+                                status={status}
+                                mode={mode}
+                                onCopySql={handleCopySql}
+                                onSelectSuggestion={text => void submitPrompt({ text, files: [] })}
+                                suggestionsDisabled={busy || editingReport}
+                                onManualExecute={handleManualExecute}
+                                onExecuteAction={onExecuteAction}
+                                onOpenReport={(id, revision) => {
+                                    void setReportRevision(revision ?? null);
+                                    void setReportId(id);
+                                }}
+                                onContinue={messageId => void continueChat(reportT('ContinueUnfinished'), { resumeMessageId: messageId })}
+                            />
                             {writes.cardsFor(message.id)}
                             {mode === 'global' && messageIndex < renderedMessages.length && (
                                 <AgentMessageReports

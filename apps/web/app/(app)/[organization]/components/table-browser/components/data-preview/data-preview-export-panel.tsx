@@ -13,7 +13,8 @@ import { toast } from 'sonner';
 import type { ExportFormat, TableExportPlanV1 } from '@dory/export';
 import type { TablePreviewFilter, TablePreviewSort } from '@dory/drivers/types';
 import { executeActionClient } from '@/lib/actions/client';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
@@ -182,12 +183,10 @@ export function DataPreviewExportPanel({ connectionId, database, table, columns,
     if (!permissions?.exports.run || !permissions.data.read) return null;
     return (
         <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-6 shrink-0 gap-1.5 px-2 text-xs" data-testid="data-preview-export-trigger">
-                    {activeCount > 0 ? <DelayedLoader variant="inline" className="size-3.5" /> : <FileDown className="size-3.5" />}
-                    {t('Title')}
-                    {activeCount > 0 ? <span className="rounded-full bg-primary/15 px-1.5 text-[10px] text-primary">{activeCount}</span> : null}
-                </Button>
+            <PopoverTrigger render={<Button variant="ghost" size="sm" className="h-6 shrink-0 gap-1.5 px-2 text-xs" data-testid="data-preview-export-trigger" />}>
+                {activeCount > 0 ? <DelayedLoader variant="inline" className="size-3.5" /> : <FileDown className="size-3.5" />}
+                {t('Title')}
+                {activeCount > 0 ? <span className="rounded-full bg-primary/15 px-1.5 text-[10px] text-primary">{activeCount}</span> : null}
             </PopoverTrigger>
             <PopoverContent
                 align="end"
@@ -210,7 +209,7 @@ export function DataPreviewExportPanel({ connectionId, database, table, columns,
                     <TabsContent value="new" className="min-h-0 space-y-3 overflow-y-auto p-3">
                         <div className="grid grid-cols-[96px_1fr] items-center gap-2 text-xs">
                             <span className="text-muted-foreground">{t('Format')}</span>
-                            <Select value={format} onValueChange={value => setFormat(value as ExportFormat)}>
+                            <Select value={format} onValueChange={value => value !== null && setFormat(value as ExportFormat)}>
                                 <SelectTrigger size="control" className="h-8">
                                     <SelectValue />
                                 </SelectTrigger>
@@ -296,11 +295,9 @@ export function DataPreviewExportPanel({ connectionId, database, table, columns,
                                                         </Button>
                                                     ) : null}
                                                     {run.downloadUrl ? (
-                                                        <Button variant="ghost" size="xs" className="h-5 px-1.5" asChild>
-                                                            <a href={run.downloadUrl}>
-                                                                <Download /> {t('Download')}
-                                                            </a>
-                                                        </Button>
+                                                        <a href={run.downloadUrl} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }), 'h-5 px-1.5')}>
+                                                            <Download /> {t('Download')}
+                                                        </a>
                                                     ) : null}
                                                 </div>
                                             </div>

@@ -53,6 +53,8 @@ export function validateWorkingVisual(visual: WorkVisual, evidence: WorkEvidence
             throw new DatabaseError('“' + visual.title + '”: the formula references unavailable fields.', 400);
         }
     }
+    if (evidence.pluginSource?.scope === 'topK' && (visual.chart?.type === 'pie' || visual.chartSpec?.chartType === 'pie'))
+        throw new DatabaseError('A pie requires a complete aggregate result.', 400);
     if (visual.chartSpec) {
         const spec = visual.chartSpec;
         const keys = [

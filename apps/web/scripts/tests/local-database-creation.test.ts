@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -87,7 +87,7 @@ test('creates parent directories, returns an absolute stored path, and cleans up
     const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-local-database-service-'));
     const filePath = path.join(directory, 'nested', 'demo.sqlite');
     try {
-        const prepared = await prepareLocalDatabaseCreation({ type: 'sqlite', path: filePath });
+        const prepared = await prepareLocalDatabaseCreation({ type: 'sqlite', path: filePath }, 'org-1');
         assert.equal(prepared.connection.path, filePath);
         await access(filePath);
         await prepared.cleanup();
@@ -99,20 +99,25 @@ test('creates parent directories, returns an absolute stored path, and cleans up
 
 test('refuses to overwrite an existing database file', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-local-database-collision-'));
-    const filePath = path.join(directory, 'demo.db');
+    const previous = process.env.DORY_LOCAL_FILES_STORAGE_DIR;
+    process.env.DORY_LOCAL_FILES_STORAGE_DIR = directory;
+    const filePath = path.join(directory, 'org-1', 'databases', 'demo.db');
     try {
+        await mkdir(path.dirname(filePath), { recursive: true });
         await writeFile(filePath, 'keep me');
-        await assert.rejects(prepareLocalDatabaseCreation({ type: 'duckdb', path: filePath }), /already exists/);
+        await assert.rejects(prepareLocalDatabaseCreation({ type: 'duckdb', path: filePath }, 'org-1'), /already exists/);
         assert.equal(await readFile(filePath, 'utf8'), 'keep me');
     } finally {
+        if (previous === undefined) delete process.env.DORY_LOCAL_FILES_STORAGE_DIR;
+        else process.env.DORY_LOCAL_FILES_STORAGE_DIR = previous;
         await rm(directory, { recursive: true, force: true });
     }
 });
 
 test('rejects unsupported connection modes and extensions', async () => {
-    await assert.rejects(prepareLocalDatabaseCreation({ type: 'postgres', path: '/tmp/demo.db' }), /only supported/);
-    await assert.rejects(prepareLocalDatabaseCreation({ type: 'duckdb', path: '/tmp/demo.duckdb', options: JSON.stringify({ mode: 'motherduck' }) }), /MotherDuck/);
-    await assert.rejects(prepareLocalDatabaseCreation({ type: 'sqlite', path: '/tmp/demo.duckdb' }), /SQLite file name/);
+    await assert.rejects(prepareLocalDatabaseCreation({ type: 'postgres', path: '/tmp/demo.db' }, 'org-1'), /only supported/);
+    await assert.rejects(prepareLocalDatabaseCreation({ type: 'duckdb', path: '/tmp/demo.duckdb', options: JSON.stringify({ mode: 'motherduck' }) }, 'org-1'), /MotherDuck/);
+    await assert.rejects(prepareLocalDatabaseCreation({ type: 'sqlite', path: '/tmp/demo.duckdb' }, 'org-1'), /SQLite file name/);
 });
 
 function actionContext(
@@ -174,7 +179,9 @@ test('connection create stores the resolved path without persisting the one-time
 
 test('connection create removes its database file when persistence fails', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-local-database-action-cleanup-'));
-    const filePath = path.join(directory, 'demo.duckdb');
+    const previous = process.env.DORY_LOCAL_FILES_STORAGE_DIR;
+    process.env.DORY_LOCAL_FILES_STORAGE_DIR = directory;
+    const filePath = path.join(directory, 'org-1', 'databases', 'demo.duckdb');
     try {
         await assert.rejects(
             async () =>
@@ -196,6 +203,8 @@ test('connection create removes its database file when persistence fails', async
         );
         await assert.rejects(access(filePath));
     } finally {
+        if (previous === undefined) delete process.env.DORY_LOCAL_FILES_STORAGE_DIR;
+        else process.env.DORY_LOCAL_FILES_STORAGE_DIR = previous;
         await rm(directory, { recursive: true, force: true });
     }
 });

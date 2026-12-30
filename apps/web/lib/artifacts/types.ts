@@ -68,6 +68,7 @@ type ResultSetContext = {
         dataAvailability: string;
         status?: string;
         limited?: boolean;
+        pluginSource?: import('@dory/shared/types/plugin-result').PluginResultSource | null;
         sql: string | null;
         previewRowCount: number;
     } | null;

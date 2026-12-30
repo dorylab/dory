@@ -37,7 +37,7 @@ export function AuthorizeShareService({ id, session, organizations, initial }: {
             }}
         >
             <p className="text-sm text-muted-foreground">{t('Scope')}</p>
-            <Select disabled={decision.isPending} value={organizationId} onValueChange={setOrganization}>
+            <Select disabled={decision.isPending} value={organizationId} onValueChange={value => value !== null && setOrganization(value)}>
                 <SelectTrigger aria-label={t('Workspace')} className="w-full">
                     <SelectValue />
                 </SelectTrigger>

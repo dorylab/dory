@@ -77,6 +77,7 @@ export async function testConnectService(organizationId: string, payload: TestCo
             tls: resolvedTls,
         } as TestConnectionPayload,
         code => createConnectionError(code as ConnectionErrorCode),
+        organizationId,
     );
     let provider = null as Awaited<ReturnType<typeof createDriver>> | null;
 

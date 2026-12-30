@@ -31,7 +31,7 @@ export function ReaderControlFields({ controls, apply, pending }: { controls: Re
                 {controls.choices.length > 0 && (
                     <label className="grid gap-1">
                         {t('filter')}
-                        <Select value={String(controls.choices.findIndex(v => v === narrow))} onValueChange={index => setNarrow(controls.choices[Number(index)])}>
+                        <Select value={String(controls.choices.findIndex(v => v === narrow))} onValueChange={index => index !== null && setNarrow(controls.choices[Number(index)])}>
                             <SelectTrigger aria-label={t('filter')}>
                                 <SelectValue />
                             </SelectTrigger>
@@ -50,7 +50,7 @@ export function ReaderControlFields({ controls, apply, pending }: { controls: Re
                     <label className="grid gap-1" key={index}>
                         {input.label} {input.unit}
                         {input.control === 'select' ? (
-                            <Select value={values[index]} onValueChange={v => change(index, v)}>
+                            <Select value={values[index]} onValueChange={v => v !== null && change(index, v)}>
                                 <SelectTrigger aria-label={input.label}>
                                     <SelectValue />
                                 </SelectTrigger>

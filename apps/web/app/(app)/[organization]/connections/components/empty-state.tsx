@@ -1,19 +1,20 @@
 'use client';
 
+import { ConnectionImportMenu } from './connection-import/menu';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/registry/new-york-v4/ui/empty';
 import { Database } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 type ConnectionsEmptyStateProps = {
+    importDisabled: boolean;
     searchQuery: string;
     showSearchEmpty: boolean;
     onAddConnection: () => void;
-    onAddLocalFiles?: () => void;
     onLoadDemoData?: () => void;
 };
 
-export function ConnectionsEmptyState({ searchQuery, showSearchEmpty, onAddConnection, onAddLocalFiles, onLoadDemoData }: ConnectionsEmptyStateProps) {
+export function ConnectionsEmptyState({ importDisabled, searchQuery, showSearchEmpty, onAddConnection, onLoadDemoData }: ConnectionsEmptyStateProps) {
     const t = useTranslations('Connections');
     const trimmedQuery = searchQuery.trim();
 
@@ -35,15 +36,10 @@ export function ConnectionsEmptyState({ searchQuery, showSearchEmpty, onAddConne
 
                 <EmptyContent className="gap-3">
                     <div className="mx-auto flex w-full max-w-sm flex-col gap-2 sm:flex-row sm:justify-center">
+                        <ConnectionImportMenu disabled={importDisabled} />
                         <Button className="w-full sm:w-auto" onClick={onAddConnection} data-testid="add-connection">
                             {t('Add Connection')}
                         </Button>
-
-                        {!showSearchEmpty && onAddLocalFiles && (
-                            <Button variant="secondary" className="w-full sm:w-auto" onClick={onAddLocalFiles}>
-                                {t('Empty.openFiles')}
-                            </Button>
-                        )}
 
                         {!showSearchEmpty && onLoadDemoData && (
                             <Button variant="secondary" className="w-full sm:w-auto" onClick={onLoadDemoData}>

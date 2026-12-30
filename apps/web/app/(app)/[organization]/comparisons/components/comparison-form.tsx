@@ -83,7 +83,7 @@ function EndpointEditor({
                     <Label>{t('Create.Connection')}</Label>
                     <Select
                         value={selected ? value.connectionId : ''}
-                        onValueChange={connectionId => onChange(defaultEndpoint(connections.find(item => item.connection.id === connectionId)))}
+                        onValueChange={connectionId => connectionId !== null && onChange(defaultEndpoint(connections.find(item => item.connection.id === connectionId)))}
                     >
                         <SelectTrigger data-testid={`${testId}-connection`}>
                             <SelectValue placeholder={t('Create.SelectConnection')} />
@@ -104,7 +104,7 @@ function EndpointEditor({
                     <Label>{t('Create.Identity')}</Label>
                     <Select
                         value={selectedIdentityId || '__default__'}
-                        onValueChange={identityId => onChange({ ...value, identityId: identityId === '__default__' ? '' : identityId })}
+                        onValueChange={identityId => identityId !== null && onChange({ ...value, identityId: identityId === '__default__' ? '' : identityId })}
                     >
                         <SelectTrigger>
                             <SelectValue placeholder={t('Create.DefaultIdentity')} />

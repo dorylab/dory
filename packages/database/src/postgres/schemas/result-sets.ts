@@ -1,3 +1,4 @@
+import type { PluginResultSource } from '@dory/shared/types/plugin-result';
 import type { ChatAttachmentSource } from '@dory/shared/types/chat-attachment';
 import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import { newEntityId } from '@dory/shared/id';
@@ -61,6 +62,8 @@ export const resultSets = pgTable(
         comparisonId: text('comparison_id'),
         comparisonRunId: text('comparison_run_id'),
         attachmentSource: jsonb('attachment_source').$type<ChatAttachmentSource>(),
+        pluginSource: jsonb('plugin_source').$type<PluginResultSource>(),
+        pluginReplay: text('plugin_replay'),
         sourceType: text('source_type').$type<ResultSetSourceType>().notNull(),
         kind: text('kind').$type<ResultSetKind>().notNull(),
         status: text('status').$type<ResultSetStatus>().notNull(),

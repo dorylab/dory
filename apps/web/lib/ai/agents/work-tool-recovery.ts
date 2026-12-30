@@ -10,9 +10,9 @@ const inspections = new Map<string, string[]>([
     ['exploreSchema', ['listConnections']],
     ['getSchemaGraph', ['listConnections']],
     ['queryAttachment', ['readAttachment']],
-    ['chartBuilder', ['readArtifact', 'queryAttachment', 'sqlRunner']],
-    ['createWorkReport', ['readWorkReport', 'readArtifact', 'readAttachment', 'queryAttachment', 'sqlRunner']],
-    ['updateWorkReport', ['readWorkReport', 'readArtifact', 'readAttachment', 'queryAttachment', 'sqlRunner']],
+    ['chartBuilder', ['readArtifact', 'queryAttachment', 'sqlRunner', 'pluginSource', 'lanceDB']],
+    ['createWorkReport', ['readWorkReport', 'readArtifact', 'readAttachment', 'queryAttachment', 'sqlRunner', 'pluginSource', 'lanceDB']],
+    ['updateWorkReport', ['readWorkReport', 'readArtifact', 'readAttachment', 'queryAttachment', 'sqlRunner', 'pluginSource', 'lanceDB']],
 ]);
 
 const stop = { kind: 'stop' } as const;

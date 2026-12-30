@@ -309,8 +309,11 @@ export async function saveWorkDraft(
             if (!canReadAttachmentSource(attachment, input.userId, existing.chatId)) throw new DatabaseError('Attachment evidence belongs to another conversation.', 403);
             if (!attachment && (!artifact.connectionId || !scope.connectionIds.includes(artifact.connectionId)))
                 throw new DatabaseError('Evidence is outside the selected analysis scope.', 403);
-            if (!attachment && !(await resolveOrganizationAccess(input.organizationId, input.userId))?.permissions.connection.read)
-                throw new DatabaseError('Data source read access required.', 403);
+            if (!attachment) {
+                const access = await resolveOrganizationAccess(input.organizationId, input.userId);
+                if (!access?.permissions.connection.read || (artifact.resultSet?.pluginSource && (!access.permissions.artifact?.read || !access.permissions.data.read)))
+                    throw new DatabaseError('Data source read access required.', 403);
+            }
             if (artifact.workId) {
                 if (!(await db.works.getById({ ...input, workId: artifact.workId }))) throw new DatabaseError('Evidence is unavailable.', 403);
             }
@@ -342,12 +345,16 @@ export async function saveWorkDraft(
                 connectionName: artifact.connectionName,
                 sourceDatabaseName: artifact.resultSet.sourceDatabaseName,
                 sql: artifact.resultSet.sql,
+                ...(artifact.resultSet.pluginSource ? { pluginSource: artifact.resultSet.pluginSource } : {}),
                 capturedAt: new Date(artifact.createdAt).toISOString(),
                 columns: result.columns.map(column => column.name),
                 columnTypes: result.columns.map(column => ({ name: column.name, type: String(column.databaseType ?? column.logicalType ?? 'unknown') })),
                 rows,
                 rowCount: result.rowCount ?? artifact.rowCount,
-                truncated: result.dataAvailability === 'preview-only' || (result.rowCount ?? artifact.rowCount ?? rows.length) > rows.length,
+                truncated:
+                    Boolean(artifact.resultSet.limited || result.limited || artifact.resultSet.pluginSource?.scope === 'partial') ||
+                    result.dataAvailability === 'preview-only' ||
+                    (result.rowCount ?? artifact.rowCount ?? rows.length) > rows.length,
                 runId: artifact.workId,
             };
         }),
@@ -387,7 +394,7 @@ export async function saveWorkDraft(
                 const axes = reportChatChartAxes(chatChart, source);
                 if (!axes)
                     throw new DatabaseError(
-                        `WORK_REFERENCE_INVALID: This automatic chat chart cannot be represented by the original evidence columns without changing its data. ${JSON.stringify({ visualId: visual.id, evidenceId: visual.evidenceId, availableColumns: source.columns })} Re-run the query with the chart's grouping, buckets and numeric values computed in SQL, then use the returned Artifact and its exact columns in the report visual.`,
+                        `WORK_REFERENCE_INVALID: This automatic chat chart cannot be represented by the original evidence columns without changing its data. ${JSON.stringify({ visualId: visual.id, evidenceId: visual.evidenceId, availableColumns: source.columns })} Re-run the query with the chart's grouping, buckets and numeric values computed in SQL or a source-side aggregation, then use the returned Artifact and its exact columns in the report visual.`,
                         400,
                     );
                 visual.chart = axes;
@@ -416,7 +423,8 @@ export async function saveWorkDraft(
                     source.rows.reduce((sum, row) => sum + Number(row[key]), 0) <= 0
                 )
                     throw new DatabaseError('A pie requires one non-negative numeric series with a positive total.', 400);
-                if (source.truncated) throw new DatabaseError('A pie requires a complete aggregate result. Re-run the query grouped by category.', 400);
+                if (source.truncated || source.pluginSource?.scope === 'topK')
+                    throw new DatabaseError('A pie requires a complete aggregate result. Re-run the query grouped by category.', 400);
             }
         }
     }

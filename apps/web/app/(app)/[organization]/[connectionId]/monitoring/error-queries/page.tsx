@@ -110,9 +110,7 @@ export default function QueryInsightsErrorQueriesPage() {
                     const message = row.original.exception ?? t('Common.EmptyValue');
                     return (
                         <Tooltip>
-                            <TooltipTrigger asChild>
-                                <span className="text-xs text-destructive line-clamp-1 break-all">{message}</span>
-                            </TooltipTrigger>
+                            <TooltipTrigger render={<span className="text-xs text-destructive line-clamp-1 break-all" />}>{message}</TooltipTrigger>
                             {message !== t('Common.EmptyValue') && <TooltipContent className="max-w-[420px] whitespace-pre-wrap break-words text-xs">{message}</TooltipContent>}
                         </Tooltip>
                     );
@@ -148,7 +146,7 @@ export default function QueryInsightsErrorQueriesPage() {
     }, [rowsResult.loading, setLoading]);
 
     return (
-        <TooltipProvider delayDuration={200}>
+        <TooltipProvider delay={200}>
             <section className="flex flex-col gap-4 rounded-2xl text-sm">
                 {rowsResult.error && (
                     <div className="flex items-center gap-1 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">

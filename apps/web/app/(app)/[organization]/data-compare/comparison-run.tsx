@@ -129,6 +129,7 @@ function RunForm({ source, target, organizationId, plan }: ComparisonProps & { p
                         <Select
                             value={String(limit)}
                             onValueChange={value => {
+                                if (value === null) return;
                                 run.reset();
                                 setCanceled(false);
                                 setLimit(Number(value));
@@ -208,7 +209,7 @@ function ComparisonResult({ result }: { result: DataCompareResult }) {
             {total > 0 && (
                 <div className="space-y-2">
                     <Label htmlFor="data-compare-filter">{t('filter')}</Label>
-                    <Select value={filter} onValueChange={setFilter}>
+                    <Select value={filter} onValueChange={value => value !== null && setFilter(value)}>
                         <SelectTrigger id="data-compare-filter" className="w-48">
                             <SelectValue />
                         </SelectTrigger>

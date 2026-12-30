@@ -944,47 +944,51 @@ export function SavedQueriesSidebar({
                     }
                     setHoverOpenId(open ? item.id : null);
                 }}
-                openDelay={200}
-                closeDelay={120}
             >
-                <HoverCardTrigger asChild>
-                    <div
-                        className={cn(
-                            'group flex w-full items-start gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors',
-                            'border border-transparent hover:border-muted-foreground/20 hover:bg-muted/40',
-                        )}
-                    >
-                        {dragProps && (
-                            <button
-                                type="button"
-                                className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center cursor-grab opacity-30 touch-none group-hover:opacity-60 hover:!opacity-100 active:cursor-grabbing"
-                                {...dragProps.listeners}
-                                {...dragProps.attributes}
-                            >
-                                <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
-                            </button>
-                        )}
-                        <QuerySummary
-                            title={item.title}
-                            sql={displaySql}
-                            onSelect={() => {
-                                posthog.capture('saved_query_opened', { query_id: item.id, connection_id: connectionId });
-                                onSelect?.(item);
-                            }}
+                <HoverCardTrigger
+                    delay={200}
+                    closeDelay={120}
+                    render={
+                        <div
+                            className={cn(
+                                'group flex w-full items-start gap-1.5 rounded-md px-2 py-1.5 text-left transition-colors',
+                                'border border-transparent hover:border-muted-foreground/20 hover:bg-muted/40',
+                            )}
                         />
-                        <DropdownMenu
-                            open={menuOpenId === item.id}
-                            onOpenChange={open => {
-                                setMenuOpenId(open ? item.id : null);
-                                if (open) {
-                                    setHoverOpenId(null);
-                                } else {
-                                    setHoverOpenId(null);
-                                    setHoverBlockOnceId(item.id);
-                                }
-                            }}
+                    }
+                >
+                    {dragProps && (
+                        <button
+                            type="button"
+                            className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center cursor-grab opacity-30 touch-none group-hover:opacity-60 hover:!opacity-100 active:cursor-grabbing"
+                            {...dragProps.listeners}
+                            {...dragProps.attributes}
                         >
-                            <DropdownMenuTrigger asChild>
+                            <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
+                        </button>
+                    )}
+                    <QuerySummary
+                        title={item.title}
+                        sql={displaySql}
+                        onSelect={() => {
+                            posthog.capture('saved_query_opened', { query_id: item.id, connection_id: connectionId });
+                            onSelect?.(item);
+                        }}
+                    />
+                    <DropdownMenu
+                        open={menuOpenId === item.id}
+                        onOpenChange={open => {
+                            setMenuOpenId(open ? item.id : null);
+                            if (open) {
+                                setHoverOpenId(null);
+                            } else {
+                                setHoverOpenId(null);
+                                setHoverBlockOnceId(item.id);
+                            }
+                        }}
+                    >
+                        <DropdownMenuTrigger
+                            render={
                                 <button
                                     type="button"
                                     className={cn(
@@ -996,57 +1000,57 @@ export function SavedQueriesSidebar({
                                         setHoverOpenId(null);
                                     }}
                                     aria-label={t('SavedQueries.MoreActions')}
-                                >
-                                    <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
-                                </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent side="right" align="start" sideOffset={8} className="min-w-32 z-50">
-                                <DropdownMenuItem onClick={() => setEditingQuery(item)}>{t('SavedQueries.EditSql')}</DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => openRename(item)}>{t('SavedQueries.Rename')}</DropdownMenuItem>
-                                {folders.length > 0 && (
-                                    <DropdownMenuSub>
-                                        <DropdownMenuSubTrigger>{t('SavedQueries.Folders.MoveToFolder')}</DropdownMenuSubTrigger>
-                                        <DropdownMenuSubContent className="min-w-32">
+                                />
+                            }
+                        >
+                            <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent side="right" align="start" sideOffset={8} className="min-w-32 z-50">
+                            <DropdownMenuItem onClick={() => setEditingQuery(item)}>{t('SavedQueries.EditSql')}</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openRename(item)}>{t('SavedQueries.Rename')}</DropdownMenuItem>
+                            {folders.length > 0 && (
+                                <DropdownMenuSub>
+                                    <DropdownMenuSubTrigger>{t('SavedQueries.Folders.MoveToFolder')}</DropdownMenuSubTrigger>
+                                    <DropdownMenuSubContent className="min-w-32">
+                                        <DropdownMenuItem
+                                            disabled={!item.folderId}
+                                            onClick={() => {
+                                                setMenuOpenId(null);
+                                                void commitPatch(item.id, { folderId: null });
+                                            }}
+                                        >
+                                            {t('SavedQueries.Folders.MoveToRoot')}
+                                        </DropdownMenuItem>
+                                        {folders.map(f => (
                                             <DropdownMenuItem
-                                                disabled={!item.folderId}
+                                                key={f.id}
+                                                disabled={item.folderId === f.id}
                                                 onClick={() => {
                                                     setMenuOpenId(null);
-                                                    void commitPatch(item.id, { folderId: null });
+                                                    void commitPatch(item.id, { folderId: f.id });
                                                 }}
                                             >
-                                                {t('SavedQueries.Folders.MoveToRoot')}
+                                                {f.name}
                                             </DropdownMenuItem>
-                                            {folders.map(f => (
-                                                <DropdownMenuItem
-                                                    key={f.id}
-                                                    disabled={item.folderId === f.id}
-                                                    onClick={() => {
-                                                        setMenuOpenId(null);
-                                                        void commitPatch(item.id, { folderId: f.id });
-                                                    }}
-                                                >
-                                                    {f.name}
-                                                </DropdownMenuItem>
-                                            ))}
-                                        </DropdownMenuSubContent>
-                                    </DropdownMenuSub>
-                                )}
-                                {folders.length === 0 && (
-                                    <DropdownMenuItem onClick={() => openMoveToFolder(item)} disabled>
-                                        {t('SavedQueries.Folders.MoveToFolder')}
-                                    </DropdownMenuItem>
-                                )}
-                                <DropdownMenuItem
-                                    onClick={() => {
-                                        openDeleteQuery(item);
-                                    }}
-                                    className="text-destructive focus:text-destructive"
-                                >
-                                    {t('SavedQueries.Delete')}
+                                        ))}
+                                    </DropdownMenuSubContent>
+                                </DropdownMenuSub>
+                            )}
+                            {folders.length === 0 && (
+                                <DropdownMenuItem onClick={() => openMoveToFolder(item)} disabled>
+                                    {t('SavedQueries.Folders.MoveToFolder')}
                                 </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </div>
+                            )}
+                            <DropdownMenuItem
+                                onClick={() => {
+                                    openDeleteQuery(item);
+                                }}
+                                className="text-destructive focus:text-destructive"
+                            >
+                                {t('SavedQueries.Delete')}
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 </HoverCardTrigger>
                 <QueryPreview title={item.title} subtitle={formatTime(item.updatedAt || item.createdAt, locale)} sql={displaySql} />
             </HoverCard>
@@ -1068,10 +1072,8 @@ export function SavedQueriesSidebar({
                                     <span className="truncate">{query.title}</span>
                                 </Button>
                                 <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button size="icon" variant="ghost" aria-label={t('SavedQueries.MoreActions')}>
-                                            <MoreHorizontal />
-                                        </Button>
+                                    <DropdownMenuTrigger render={<Button size="icon" variant="ghost" aria-label={t('SavedQueries.MoreActions')} />}>
+                                        <MoreHorizontal />
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent>
                                         <DropdownMenuItem onClick={() => setEditingQuery(query)}>{t('SavedQueries.EditSql')}</DropdownMenuItem>
@@ -1097,16 +1099,18 @@ export function SavedQueriesSidebar({
                         {!localOnly && (
                             <div className="flex shrink-0 items-center gap-0.5">
                                 <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            onClick={() => setCreateFolderOpen(true)}
-                                            aria-label={t('SavedQueries.Folders.CreateFolder')}
-                                        >
-                                            <FolderPlus className="h-4 w-4" />
-                                        </Button>
+                                    <TooltipTrigger
+                                        render={
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-8 w-8"
+                                                onClick={() => setCreateFolderOpen(true)}
+                                                aria-label={t('SavedQueries.Folders.CreateFolder')}
+                                            />
+                                        }
+                                    >
+                                        <FolderPlus className="h-4 w-4" />
                                     </TooltipTrigger>
                                     <TooltipContent side="bottom">{t('SavedQueries.Folders.CreateFolder')}</TooltipContent>
                                 </Tooltip>
@@ -1201,7 +1205,7 @@ export function SavedQueriesSidebar({
                                                     className={cn(
                                                         'rounded-md border bg-background px-3 py-1.5 shadow-md',
                                                         'transition-[transform,opacity,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transform-none motion-reduce:transition-none',
-                                                        activeDropFolderId && 'scale-[0.9] opacity-90 shadow-[0_8px_18px_-14px_hsl(var(--foreground)/0.45)]',
+                                                        activeDropFolderId && 'scale-[0.9] opacity-90 shadow-[0_8px_18px_-14px_color-mix(in_oklab,var(--foreground)_45%,transparent)]',
                                                     )}
                                                 >
                                                     <div className="text-sm font-medium truncate max-w-[200px]">{activeQueryForOverlay.title}</div>
@@ -1254,38 +1258,42 @@ export function SavedQueriesSidebar({
                                     };
                                     const canRestoreResult = historyItem.historyMeta?.canRestoreResult === true;
                                     return (
-                                        <HoverCard key={item.id} openDelay={200} closeDelay={120}>
-                                            <HoverCardTrigger asChild>
-                                                <button
-                                                    type="button"
-                                                    className={cn(
-                                                        'group flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left transition-colors',
-                                                        'border border-transparent hover:border-muted-foreground/20 hover:bg-muted/40',
-                                                    )}
-                                                    onClick={() => {
-                                                        onSelect?.(historyItem);
-                                                    }}
-                                                >
-                                                    <div className="flex w-full items-center justify-between gap-2">
-                                                        <span className="min-w-0 truncate text-sm font-medium">{summary || t('SavedQueries.QueryHistoryUntitled')}</span>
-                                                        <span className="shrink-0 text-[10px] uppercase text-muted-foreground">{item.status}</span>
-                                                    </div>
-                                                    <div className="mt-0.5 flex w-full items-center gap-2 text-[11px] text-muted-foreground">
-                                                        <span className="truncate">{item.subtitle ?? formatTime(item.created_at, locale)}</span>
-                                                        {item.duration_ms === null || item.duration_ms === undefined ? null : (
-                                                            <span className="shrink-0">{t('SavedQueries.QueryHistoryDuration', { value: String(item.duration_ms) })}</span>
+                                        <HoverCard key={item.id}>
+                                            <HoverCardTrigger
+                                                delay={200}
+                                                closeDelay={120}
+                                                render={
+                                                    <button
+                                                        type="button"
+                                                        className={cn(
+                                                            'group flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left transition-colors',
+                                                            'border border-transparent hover:border-muted-foreground/20 hover:bg-muted/40',
                                                         )}
-                                                        <span
-                                                            className={cn(
-                                                                'ml-auto shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-none',
-                                                                canRestoreResult ? 'border-green-500/30 text-green-700' : 'border-muted-foreground/25 text-muted-foreground',
-                                                            )}
-                                                        >
-                                                            {canRestoreResult ? t('SavedQueries.QueryHistoryResultAvailable') : t('SavedQueries.QueryHistorySqlOnly')}
-                                                        </span>
-                                                    </div>
-                                                    {item.error_message ? <div className="mt-0.5 line-clamp-1 text-[11px] text-destructive">{item.error_message}</div> : null}
-                                                </button>
+                                                        onClick={() => {
+                                                            onSelect?.(historyItem);
+                                                        }}
+                                                    />
+                                                }
+                                            >
+                                                <div className="flex w-full items-center justify-between gap-2">
+                                                    <span className="min-w-0 truncate text-sm font-medium">{summary || t('SavedQueries.QueryHistoryUntitled')}</span>
+                                                    <span className="shrink-0 text-[10px] uppercase text-muted-foreground">{item.status}</span>
+                                                </div>
+                                                <div className="mt-0.5 flex w-full items-center gap-2 text-[11px] text-muted-foreground">
+                                                    <span className="truncate">{item.subtitle ?? formatTime(item.created_at, locale)}</span>
+                                                    {item.duration_ms === null || item.duration_ms === undefined ? null : (
+                                                        <span className="shrink-0">{t('SavedQueries.QueryHistoryDuration', { value: String(item.duration_ms) })}</span>
+                                                    )}
+                                                    <span
+                                                        className={cn(
+                                                            'ml-auto shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-none',
+                                                            canRestoreResult ? 'border-green-500/30 text-green-700' : 'border-muted-foreground/25 text-muted-foreground',
+                                                        )}
+                                                    >
+                                                        {canRestoreResult ? t('SavedQueries.QueryHistoryResultAvailable') : t('SavedQueries.QueryHistorySqlOnly')}
+                                                    </span>
+                                                </div>
+                                                {item.error_message ? <div className="mt-0.5 line-clamp-1 text-[11px] text-destructive">{item.error_message}</div> : null}
                                             </HoverCardTrigger>
                                             <QueryPreview title={t('SavedQueries.QueryHistory')} subtitle={item.subtitle ?? formatTime(item.created_at, locale)} sql={displaySql}>
                                                 <div className="grid gap-1 text-xs text-muted-foreground">

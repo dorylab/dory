@@ -25,20 +25,22 @@ function ChartCombobox(props: { label: string; value: string; onValueChange: (va
         <div className="flex shrink-0 items-center gap-1">
             <span className="mr-1 text-[11px] font-medium text-muted-foreground/80">{label}</span>
             <Popover open={open} onOpenChange={setOpen}>
-                <PopoverTrigger asChild>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        role="combobox"
-                        aria-label={label}
-                        aria-expanded={open}
-                        size="control"
-                        disabled={disabled}
-                        className="min-w-[96px] max-w-40 justify-between border bg-background/50 text-muted-foreground shadow-none hover:bg-background/70"
-                    >
-                        <span className="truncate">{displayLabel}</span>
-                        <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-80" />
-                    </Button>
+                <PopoverTrigger
+                    render={
+                        <Button
+                            type="button"
+                            variant="outline"
+                            role="combobox"
+                            aria-label={label}
+                            aria-expanded={open}
+                            size="control"
+                            disabled={disabled}
+                            className="min-w-[96px] max-w-40 justify-between border bg-background/50 text-muted-foreground shadow-none hover:bg-background/70"
+                        />
+                    }
+                >
+                    <span className="truncate">{displayLabel}</span>
+                    <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-80" />
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-64 p-0">
                     <Command>
@@ -149,6 +151,7 @@ export function ChartQuickControls({
                 <Select
                     value={type}
                     onValueChange={value => {
+                        if (value === null) return;
                         const next = types.find(key => key === value);
                         if (next) changeAxes(next, chart.xKey);
                     }}

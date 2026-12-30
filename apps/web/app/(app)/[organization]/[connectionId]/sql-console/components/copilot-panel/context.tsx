@@ -306,7 +306,7 @@ const ContextRaw = ({
     const bundle = { copilotEnvelope, sessionMeta: sessionMeta ?? null, activeTabCoreFields: activeTabCoreFields ?? null };
     return (
         <div className="rounded-md border bg-card px-2 py-1.5">
-            <Accordion type="multiple" className="w-full">
+            <Accordion multiple className="w-full">
                 <AccordionItem value="copilot">
                     <AccordionTrigger className="text-sm font-medium">{t('Copilot.Context.RawCopilot')}</AccordionTrigger>
                     <AccordionContent>

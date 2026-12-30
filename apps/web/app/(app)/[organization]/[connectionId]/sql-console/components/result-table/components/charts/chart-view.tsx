@@ -283,6 +283,16 @@ export function ChartView(props: {
                     onApplyChartFilter={onApplyChartFilter}
                 />
             )}
+            {!props.loading && aggregated.series.length > 1 && ['bar', 'line', 'area'].includes(chartState.chartType) && (
+                <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 px-4 pb-3 text-xs">
+                    {aggregated.series.map(series => (
+                        <span key={series.key} className="flex min-w-0 items-center gap-1.5" title={series.label}>
+                            <span className="size-2.5 shrink-0 rounded-sm ring-1 ring-foreground/10" style={{ backgroundColor: chartConfig[series.key]?.color }} />
+                            <span className="truncate">{series.label}</span>
+                        </span>
+                    ))}
+                </div>
+            )}
         </div>
     );
 }

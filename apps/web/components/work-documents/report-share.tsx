@@ -42,11 +42,11 @@ export function ReportShareButton({ compact, ...props }: Props & { compact: bool
     const [open, setOpen] = useState(false);
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-                <Button type="button" size="sm" className="h-7 shrink-0 gap-1.5 px-2 text-xs" data-testid="report-share" aria-label={t('share')} title={t('share')}>
-                    <Share2 className="size-3.5" />
-                    {!compact && t('share')}
-                </Button>
+            <DialogTrigger
+                render={<Button type="button" size="sm" className="h-7 shrink-0 gap-1.5 px-2 text-xs" data-testid="report-share" aria-label={t('share')} title={t('share')} />}
+            >
+                <Share2 className="size-3.5" />
+                {!compact && t('share')}
             </DialogTrigger>
             {open && <ShareDialog key={[props.document.id, props.document.revision, props.layout].join(':')} {...props} />}
         </Dialog>
@@ -363,7 +363,7 @@ function ShareDialog({ document: report, layout }: Props) {
                         <p className="-mt-2 text-xs leading-relaxed text-muted-foreground">{t('check')}</p>
                         <div className="flex items-center justify-between gap-2">
                             {p('validity')}
-                            <Select value={days} onValueChange={setDays}>
+                            <Select value={days} onValueChange={value => value !== null && setDays(value)}>
                                 <SelectTrigger aria-label={p('validity')}>
                                     <SelectValue />
                                 </SelectTrigger>

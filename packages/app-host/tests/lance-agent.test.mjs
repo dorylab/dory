@@ -102,3 +102,27 @@ test('compare_search keeps the metric, filter and version constant and strips ex
         /INVALID_VECTOR_SEARCH/,
     );
 });
+
+test('Lance preserves an empty scalar schema and distinguishes clipping from an explicit search range', async () => {
+    const { normalizeLanceResult } = await import('../src/work-agent.ts');
+    const run = async (input, response, total = 0) => {
+        const { data } = await readLance(input, async request => {
+            if (request.params.method === 'describeSnapshot') return { ...info, total };
+            if (input.topK) assert.equal(request.params.args.limit, Math.min(input.topK, 20));
+            return response;
+        });
+        return normalizeLanceResult(input, { ...data, connectionId: input.connectionId });
+    };
+    const query = { ...base, operation: 'query' };
+    const empty = await run(query, { rows: [], hasMore: false });
+    assert.equal(empty.scope, 'complete');
+    assert.deepEqual(empty.columns, [
+        { name: 'id', type: 'Int32' },
+        { name: 'name', type: 'Utf8' },
+    ]);
+    assert.equal((await run(query, { rows: [], hasMore: false }, 10)).scope, 'partial');
+    const matched = { rows: [{ rowId: '1', row: { id: 1, name: 'first' }, distance: 0.1 }], path: 'index' };
+    assert.equal((await run({ ...vector, topK: 1 }, matched)).scope, 'topK');
+    assert.equal((await run({ ...vector, topK: 21 }, matched)).scope, 'partial');
+    assert.equal((await run({ ...vector, topK: 1 }, results)).scope, 'partial');
+});

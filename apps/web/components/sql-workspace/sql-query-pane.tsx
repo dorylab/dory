@@ -39,13 +39,11 @@ export function SqlRunOptions({
 }) {
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="default" className="rounded-l-none px-2 cursor-pointer" aria-label="Run options">
-                    <ChevronDown className="h-4 w-4" />
-                </Button>
+            <DropdownMenuTrigger render={<Button size="sm" variant="default" className="rounded-l-none px-2 cursor-pointer" aria-label="Run options" />}>
+                <ChevronDown className="h-4 w-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-                <DropdownMenuItem disabled={disabled} onSelect={onRun}>
+                <DropdownMenuItem disabled={disabled} onClick={onRun}>
                     <Play className="h-4 w-4" />
                     {runLabel}
                 </DropdownMenuItem>
@@ -108,15 +106,17 @@ export function SqlQueryToolbar({
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2" data-testid="sql-query-toolbar">
             {productionGuard && (
                 <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Badge
-                            variant="outline"
-                            className="shrink-0 cursor-help gap-1 border-red-500/30 bg-red-500/10 px-1.5 text-[10px] font-medium text-red-700 dark:text-red-300"
-                            data-testid="production-guard-badge"
-                        >
-                            <ShieldAlert className="size-3" aria-hidden="true" />
-                            {t('Toolbar.ProductionGuard')}
-                        </Badge>
+                    <TooltipTrigger
+                        render={
+                            <Badge
+                                variant="outline"
+                                className="shrink-0 cursor-help gap-1 border-red-500/30 bg-red-500/10 px-1.5 text-[10px] font-medium text-red-700 dark:text-red-300"
+                                data-testid="production-guard-badge"
+                            />
+                        }
+                    >
+                        <ShieldAlert className="size-3" aria-hidden="true" />
+                        {t('Toolbar.ProductionGuard')}
                     </TooltipTrigger>
                     <TooltipContent>
                         <p>{t('Toolbar.ProductionGuardTooltip')}</p>

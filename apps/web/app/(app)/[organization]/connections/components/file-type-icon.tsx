@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { FileArchive, FileSpreadsheet, FileText } from 'lucide-react';
+import { FileArchive, FileJson, FileSpreadsheet, FileText, TableColumnsSplit } from 'lucide-react';
 
 import { cn } from '@dory/web-utils';
 
@@ -20,6 +20,8 @@ const FILE_TYPE_LABELS: Partial<Record<string, string>> = {
 };
 
 function getFallbackIcon(sourceType?: string | null) {
+    if (sourceType === 'tsv') return TableColumnsSplit;
+    if (sourceType === 'json') return FileJson;
     if (sourceType === 'csv') return FileSpreadsheet;
     if (sourceType === 'parquet') return FileArchive;
     return FileText;
@@ -32,13 +34,7 @@ export function getFileTypeLabel(sourceType?: string | null) {
     return FILE_TYPE_META[normalizedType]?.label ?? FILE_TYPE_LABELS[normalizedType] ?? normalizedType.toUpperCase();
 }
 
-export function FileTypeIcon({
-    sourceType,
-    className,
-}: {
-    sourceType?: string | null;
-    className?: string;
-}) {
+export function FileTypeIcon({ sourceType, className }: { sourceType?: string | null; className?: string }) {
     const normalizedType = sourceType?.trim().toLowerCase();
     const meta = normalizedType ? FILE_TYPE_META[normalizedType] : undefined;
 

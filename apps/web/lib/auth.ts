@@ -337,10 +337,14 @@ function createAuth() {
                         },
                     },
                     organizationHooks: {
-                        beforeDeleteOrganization: async ({organization, user}) => {
-                            const {getDBService} = await import('@dory/database');
-                            const removed = await (await getDBService()).organizations.deleteOwnedOrganization(organization.id, user.id);
+                        beforeDeleteOrganization: async ({ organization, user }) => {
+                            const db = await getDBService();
+                            const removed = await db.organizations.deleteOwnedOrganization(organization.id, user.id);
                             if (!removed) throw new Error('Only the current owner can delete this team.');
+                            if (!isDesktop) {
+                                const { cleanUploads } = await import('./local-files/upload-cleanup');
+                                await cleanUploads(db, organization.id).catch(() => console.warn('Pending organization upload cleanup'));
+                            }
                         },
                         beforeCreateOrganization: async ({ organization, user }) => {
                             return {

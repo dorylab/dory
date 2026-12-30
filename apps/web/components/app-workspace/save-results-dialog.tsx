@@ -109,8 +109,9 @@ export function SaveResultsDialog({ result, apps, sessionId, organization, onClo
     const reveal = useMutation({ mutationFn: async () => apps.revealResultFile?.(sessionId) });
     const busy = save.isPending || register.isPending;
     const allowed = !!permissions && !access.isError && (permissions.exports.run || permissions.imports.run);
+    const hasTarget = targets.some(item => item.id === connectionId);
     const valid = existing
-        ? permissions?.imports.run && targets.some(item => item.id === connectionId)
+        ? permissions?.imports.run && hasTarget
         : permissions?.exports.run &&
           (!database || resultFileSchema.safeParse({ format, table: table.trim(), fields: fields.map(f => ({ ...f, name: f.name.trim() })), result }).success);
     const openTable = () => {
@@ -190,6 +191,7 @@ export function SaveResultsDialog({ result, apps, sessionId, organization, onClo
                                 disabled={busy}
                                 value={format}
                                 onValueChange={value => {
+                                    if (value === null) return;
                                     setChoice(value as Destination);
                                     save.reset();
                                 }}
@@ -216,7 +218,7 @@ export function SaveResultsDialog({ result, apps, sessionId, organization, onClo
                             {existing && (
                                 <>
                                     <Label htmlFor="result-source">{t('source')}</Label>
-                                    <Select disabled={busy || !targets.length} value={connectionId} onValueChange={setConnectionId}>
+                                    <Select disabled={busy || !targets.length} value={hasTarget ? connectionId : null} onValueChange={value => value !== null && setConnectionId(value)}>
                                         <SelectTrigger className="w-full" id="result-source">
                                             <SelectValue placeholder={t('choose')} />
                                         </SelectTrigger>
@@ -253,7 +255,9 @@ export function SaveResultsDialog({ result, apps, sessionId, organization, onClo
                                                 <Select
                                                     value={field.type}
                                                     disabled={busy}
-                                                    onValueChange={value => setFields(fields.map((f, j) => (i === j ? { ...f, type: resultType.parse(value) } : f)))}
+                                                    onValueChange={value =>
+                                                        value !== null && setFields(fields.map((f, j) => (i === j ? { ...f, type: resultType.parse(value) } : f)))
+                                                    }
                                                 >
                                                     <SelectTrigger aria-label={t('type') + ' ' + result.columns[i]} className="w-full">
                                                         <SelectValue />

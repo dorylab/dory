@@ -41,13 +41,11 @@ export function ReportFilters({
                 const selected = filter.values.length || filter.from || filter.through;
                 return (
                     <Popover key={column}>
-                        <PopoverTrigger asChild>
-                            <Button size="sm" variant={selected ? 'secondary' : 'outline'} className="h-7 max-w-64 text-xs">
-                                <span className="truncate">
-                                    {label}
-                                    {selected ? ' · ' + (date ? [filter.from, filter.through].join(' – ') : filter.values.join(', ')) : ''}
-                                </span>
-                            </Button>
+                        <PopoverTrigger render={<Button size="sm" variant={selected ? 'secondary' : 'outline'} className="h-7 max-w-64 text-xs" />}>
+                            <span className="truncate">
+                                {label}
+                                {selected ? ' · ' + (date ? [filter.from, filter.through].join(' – ') : filter.values.join(', ')) : ''}
+                            </span>
                         </PopoverTrigger>
                         <PopoverContent className="w-64 space-y-2" align="start">
                             <div className="flex items-center justify-between gap-2">

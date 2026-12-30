@@ -99,6 +99,7 @@ export function WorkShareDialog({ work, onClose }: { work: AgentWorkSummary; onC
                     <Select
                         value={selectedId || NO_OUTPUT}
                         onValueChange={value => {
+                            if (value === null) return;
                             setSelectedId(value === NO_OUTPUT ? '' : value);
                             setExportError(false);
                         }}

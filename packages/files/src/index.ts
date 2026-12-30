@@ -4,6 +4,7 @@ import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { createReadStream, type ReadStream } from 'node:fs';
 
+import { normalizeIdentifier, uniqueName } from '@dory/shared/utils/file-tables';
 import type {
     LocalFileRelationManifest,
     LocalFileRelationMode,
@@ -43,28 +44,6 @@ const backends = new Map<LocalFileSourceBackend, FileBackend>();
 
 function quoteLiteral(value: string) {
     return `'${value.replace(/'/g, "''")}'`;
-}
-
-function normalizeIdentifier(value: string, fallback = 'relation') {
-    const normalized = value
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9_]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-        .replace(/_+/g, '_');
-    const withFallback = normalized || fallback;
-    return /^[a-z_]/.test(withFallback) ? withFallback : `_${withFallback}`;
-}
-
-function uniqueName(base: string, used: Set<string>) {
-    let candidate = base;
-    let suffix = 2;
-    while (used.has(candidate)) {
-        candidate = `${base}_${suffix}`;
-        suffix += 1;
-    }
-    used.add(candidate);
-    return candidate;
 }
 
 function decodeXml(value: string) {
@@ -333,14 +312,16 @@ export async function inspectSource(source: LocalFileSourceDescriptor, options?:
     ];
 }
 
-export function buildReadSql(relation: LocalFileRelationManifest): string {
+export function buildReadSql(relation: LocalFileRelationManifest, excelHeader?: boolean): string {
     const filePath = quoteLiteral(relation.duckdbPath);
     switch (relation.sourceType) {
-        case 'excel':
+        case 'excel': {
             if (!relation.sheetName) {
                 throw new Error('Excel relation requires a sheet name');
             }
-            return `SELECT * FROM read_xlsx(${filePath}, sheet = ${quoteLiteral(relation.sheetName)})`;
+            const options = excelHeader === undefined ? '' : `, header = ${excelHeader ? 'true' : 'false'}, stop_at_empty = false`;
+            return `SELECT * FROM read_xlsx(${filePath}, sheet = ${quoteLiteral(relation.sheetName)}${options})`;
+        }
         case 'csv': {
             const extension = path.extname(relation.duckdbPath).toLowerCase();
             const delimiter = extension === '.tsv' ? `, delim = ${quoteLiteral('\t')}` : '';

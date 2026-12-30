@@ -381,7 +381,7 @@ export default function CopilotPanel({ tabs, activeTabId, activeTab, updateTab, 
 
                         <div className="relative min-h-0 flex-1 overflow-hidden">
                             {/* Ask */}
-                            <TabsContent value="ask" className="absolute inset-0 mt-0 min-h-0 data-[state=inactive]:pointer-events-none data-[state=inactive]:invisible" forceMount>
+                            <TabsContent value="ask" className="absolute inset-0 mt-0 min-h-0 data-hidden:pointer-events-none data-hidden:invisible" keepMounted>
                                 <Activity mode={subTab === 'ask' ? 'visible' : 'hidden'}>
                                     <AskTab
                                         chat={chat}
@@ -399,11 +399,7 @@ export default function CopilotPanel({ tabs, activeTabId, activeTab, updateTab, 
                             </TabsContent>
 
                             {/* Action */}
-                            <TabsContent
-                                value="action"
-                                className="absolute inset-0 mt-0 min-h-0 data-[state=inactive]:pointer-events-none data-[state=inactive]:invisible"
-                                forceMount
-                            >
+                            <TabsContent value="action" className="absolute inset-0 mt-0 min-h-0 data-hidden:pointer-events-none data-hidden:invisible" keepMounted>
                                 <Activity mode={subTab === 'action' ? 'visible' : 'hidden'}>
                                     <ActionTab
                                         input={actionInput}
@@ -422,11 +418,7 @@ export default function CopilotPanel({ tabs, activeTabId, activeTab, updateTab, 
                             </TabsContent>
 
                             {/* Context */}
-                            <TabsContent
-                                value="context"
-                                className="absolute inset-0 mt-0 min-h-0 data-[state=inactive]:pointer-events-none data-[state=inactive]:invisible"
-                                forceMount
-                            >
+                            <TabsContent value="context" className="absolute inset-0 mt-0 min-h-0 data-hidden:pointer-events-none data-hidden:invisible" keepMounted>
                                 <Activity mode={subTab === 'context' ? 'visible' : 'hidden'}>
                                     <ContextTab copilotEnvelope={activeCopilotEnvelope} sessionMeta={sessionMeta} activeTabCoreFields={activeTabCoreFields} />
                                 </Activity>

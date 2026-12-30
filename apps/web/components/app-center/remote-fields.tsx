@@ -28,7 +28,7 @@ export function RemoteFields({ fields, values, change, disabled }: { fields: Rem
                             {f.required ? ' *' : ''}
                         </Label>
                         {f.kind === 'select' ? (
-                            <Select value={value} disabled={disabled} onValueChange={set}>
+                            <Select value={value} disabled={disabled} onValueChange={value => value !== null && set(value)}>
                                 <SelectTrigger className="w-full" id={id}>
                                     <SelectValue placeholder={label} />
                                 </SelectTrigger>

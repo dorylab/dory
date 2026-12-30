@@ -30,7 +30,7 @@ import {
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
 import { Badge } from '@/registry/new-york-v4/ui/badge';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { Button, buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card } from '@/registry/new-york-v4/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Progress } from '@/registry/new-york-v4/ui/progress';
@@ -43,9 +43,16 @@ type ConfirmAction = 'install' | 'update' | 'rollback' | 'disable' | 'uninstall'
 
 const iconActionClass = 'size-7 text-muted-foreground hover:text-primary focus-visible:text-primary';
 
+function deviceLabel(platform: string, arch: string) {
+    if (platform === 'darwin') return arch === 'arm64' ? 'macOS · Apple Silicon' : `macOS · ${arch}`;
+    const system = platform === 'linux' ? 'Linux' : platform === 'win32' ? 'Windows' : platform;
+    return `${system} · ${arch}`;
+}
+
 type AppProps = {
     item: AppListing;
     apps: AppSnapshot;
+    mediaLoading: boolean;
     onPick?: (appId: string) => void;
     showDetails?: () => void;
     pending?: AppAction;
@@ -81,10 +88,8 @@ function InstallButton({ compact, retry, onInstall }: { compact: boolean; retry:
 
     return (
         <Tooltip>
-            <TooltipTrigger asChild>
-                <Button type="button" variant="ghost" size="icon-xs" className={iconActionClass} aria-label={label} onClick={onInstall}>
-                    <Download className="size-4" strokeWidth={1.75} />
-                </Button>
+            <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className={iconActionClass} aria-label={label} onClick={onInstall} />}>
+                <Download className="size-4" strokeWidth={1.75} />
             </TooltipTrigger>
             <TooltipContent sideOffset={4}>{label}</TooltipContent>
         </Tooltip>
@@ -123,7 +128,7 @@ export function Installation({ job, cancel }: { job: AppJob; cancel?: () => void
     );
 }
 
-export function AppCard({ item, apps, onPick, showDetails, pending, error, run }: AppProps) {
+export function AppCard({ item, apps, mediaLoading, onPick, showDetails, pending, error, run }: AppProps) {
     const { id, installed, compatible, release, media } = item;
     const manifest = installed?.manifest;
     const { organization } = useParams<{ organization: string }>();
@@ -227,9 +232,9 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
             ) : (
                 <>
                     {standalone && (
-                        <Button asChild size="sm" variant="outline">
-                            <Link href={standalonePath(organization, id, standalone.workspace.defaultView)}>{t('open')}</Link>
-                        </Button>
+                        <Link href={standalonePath(organization, id, standalone.workspace.defaultView)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                            {t('open')}
+                        </Link>
                     )}
                     {update && canManage && (!showDetails || installed.enabled) && (
                         <Button type="button" size="sm" variant={showDetails ? 'default' : 'outline'} onClick={() => setConfirm('update')}>
@@ -250,28 +255,30 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                     {local && canManage && !onPick && !showDetails && <LocalInstall apps={apps} appId={id} />}
                     {(canManage || ((showDetails || standalone) && canConnect)) && (
                         <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    className={`${iconActionClass} ${showDetails ? 'ml-auto' : ''}`}
-                                    aria-label={tc('More actions')}
-                                >
-                                    <MoreHorizontal className="size-4" strokeWidth={1.75} />
-                                </Button>
+                            <DropdownMenuTrigger
+                                render={
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        className={`${iconActionClass} ${showDetails ? 'ml-auto' : ''}`}
+                                        aria-label={tc('More actions')}
+                                    />
+                                }
+                            >
+                                <MoreHorizontal className="size-4" strokeWidth={1.75} />
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                {(showDetails || standalone) && canConnect && <DropdownMenuItem onSelect={createConnection}>{t('newConnection')}</DropdownMenuItem>}
+                                {(showDetails || standalone) && canConnect && <DropdownMenuItem onClick={createConnection}>{t('newConnection')}</DropdownMenuItem>}
                                 {canManage && (
                                     <>
-                                        {installed.enabled && <DropdownMenuItem onSelect={() => setConfirm('disable')}>{t('disable')}</DropdownMenuItem>}
+                                        {installed.enabled && <DropdownMenuItem onClick={() => setConfirm('disable')}>{t('disable')}</DropdownMenuItem>}
                                         {installed.lastGoodVersion && (
-                                            <DropdownMenuItem disabled={nativeBlocked} onSelect={() => setConfirm('rollback')}>
+                                            <DropdownMenuItem disabled={nativeBlocked} onClick={() => setConfirm('rollback')}>
                                                 {t('rollback')}
                                             </DropdownMenuItem>
                                         )}
-                                        <DropdownMenuItem variant="destructive" onSelect={() => setConfirm('uninstall')}>
+                                        <DropdownMenuItem variant="destructive" onClick={() => setConfirm('uninstall')}>
                                             {t('uninstall')}
                                         </DropdownMenuItem>
                                     </>
@@ -284,10 +291,25 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
         </div>
     );
 
+    function compatibilityMessage() {
+        if (compatible || !release || (onPick && installed)) return null;
+        switch (item.incompatibility) {
+            case 'hostVersion':
+                return t(server ? 'upgradeServer' : installed ? 'upgradeDoryToUpdate' : 'upgradeDoryToInstall');
+            case 'platform':
+                return t('noBuild', { device: deviceLabel(apps.platform, apps.arch) });
+            case 'disabled':
+                return t('unavailable');
+            default:
+                return t('incompatible');
+        }
+    }
+
+    const message = compatibilityMessage();
     const feedback = (
         <>
             {item.driverConflict && <p className="text-sm text-muted-foreground">{t('driverConflict')}</p>}
-            {!compatible && release && (!onPick || !installed) && <p className="text-sm text-muted-foreground">{t('noBuild', { platform: apps.platform, arch: apps.arch })}</p>}
+            {message && <p className="text-sm text-muted-foreground">{message}</p>}
             {nativeBlocked && <p className="text-sm text-muted-foreground">{t('nativeTrustRequired')}</p>}
             {error && !pending && !job ? (
                 <p className="text-sm text-destructive" role="alert">
@@ -417,9 +439,7 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
         ...(features?.methods ?? []).map(id => ({ id, label: id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase()) })),
     ];
     const size = release && new Intl.NumberFormat(locale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 }).format(release.size / 1_000_000);
-    const platform = release?.platform ?? apps.platform;
-    const arch = release?.arch ?? apps.arch;
-    const device = platform === 'linux' ? 'Linux · ' + arch : platform === 'darwin' && arch === 'arm64' ? 'macOS · Apple Silicon' : `${platform} · ${arch}`;
+    const device = deviceLabel(release?.platform ?? apps.platform, release?.arch ?? apps.arch);
     return (
         <article data-testid="app-detail" className="min-w-0 space-y-5">
             <header className="flex flex-wrap items-center gap-4">
@@ -451,8 +471,8 @@ export function AppCard({ item, apps, onPick, showDetails, pending, error, run }
                 {details?.apiVersion === 2 && <p className="text-sm text-muted-foreground">{t('remoteWarning')}</p>}
                 {feedback}
             </div>
-            {release && <AppScreenshots key={release.sha256} name={name} appId={release.id} sha256={release.sha256} images={appScreenshots(item)} />}
-            <Accordion type="multiple" defaultValue={['information']} className="border-y">
+            {release && <AppScreenshots key={release.sha256} name={name} appId={release.id} sha256={release.sha256} images={appScreenshots(item)} mediaLoading={mediaLoading} />}
+            <Accordion multiple defaultValue={['information']} className="border-y">
                 {(capabilityItems.length > 0 || details?.backend) && (
                     <DetailSection id="permissions" icon={ShieldCheck} title={t('permissionsAndCapabilities')}>
                         {capabilityItems.length > 0 && (

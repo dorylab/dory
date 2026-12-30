@@ -8,7 +8,8 @@ import { useTranslations } from 'next-intl';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import type { ComparisonClient } from '@/lib/comparison/client-types';
 import { executeActionClient } from '@/lib/actions/client';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { ComparisonForm } from '../../components/comparison-form';
@@ -36,12 +37,10 @@ export function EditComparisonClient({ organization, comparisonId }: { organizat
                             <CardDescription>{t('Edit.BlockedDescription')}</CardDescription>
                         </CardHeader>
                         <CardContent>
-                            <Button asChild>
-                                <Link href={`/${encodeURIComponent(organization)}/comparisons/${encodeURIComponent(comparisonId)}`}>
-                                    <ArrowLeft />
-                                    {t('Edit.BackToComparison')}
-                                </Link>
-                            </Button>
+                            <Link href={`/${encodeURIComponent(organization)}/comparisons/${encodeURIComponent(comparisonId)}`} className={buttonVariants()}>
+                                <ArrowLeft />
+                                {t('Edit.BackToComparison')}
+                            </Link>
                         </CardContent>
                     </Card>
                 </main>
@@ -53,12 +52,13 @@ export function EditComparisonClient({ organization, comparisonId }: { organizat
         <div className="bg-n8 h-screen overflow-auto">
             <main className="container mx-auto flex max-w-5xl flex-col gap-6 px-12 pt-8 pb-12 lg:px-12 xl:px-8 2xl:px-4">
                 <header>
-                    <Button asChild variant="ghost" size="sm" className="-ml-3 mb-3">
-                        <Link href={`/${encodeURIComponent(organization)}/comparisons/${encodeURIComponent(comparisonId)}`}>
-                            <ArrowLeft />
-                            {t('Edit.BackToComparison')}
-                        </Link>
-                    </Button>
+                    <Link
+                        href={`/${encodeURIComponent(organization)}/comparisons/${encodeURIComponent(comparisonId)}`}
+                        className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), '-ml-3 mb-3')}
+                    >
+                        <ArrowLeft />
+                        {t('Edit.BackToComparison')}
+                    </Link>
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Pencil className="h-4 w-4" />
                         {t('Edit.Eyebrow')}

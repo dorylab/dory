@@ -39,11 +39,9 @@ export function ReportPublishButton({ document, layout, disabled }: Props) {
         document.status === 'ready';
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-                <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" data-testid="report-publish">
-                    <Share2 />
-                    {advancedLabel}
-                </Button>
+            <DialogTrigger render={<Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" data-testid="report-publish" />}>
+                <Share2 />
+                {advancedLabel}
             </DialogTrigger>
             {open && <PublicationDialog key={document.id + ':' + document.revision + ':' + layout} document={document} layout={layout} disabled={!canPublish} />}
         </Dialog>
@@ -223,7 +221,7 @@ function PublicationDialog({ document, layout, disabled }: Props) {
                                         ))}
                                 </SelectContent>
                             </Select>
-                            <Select value={days} onValueChange={setDays}>
+                            <Select value={days} onValueChange={value => value !== null && setDays(value)}>
                                 <SelectTrigger aria-label={t('validity')}>
                                     <SelectValue />
                                 </SelectTrigger>

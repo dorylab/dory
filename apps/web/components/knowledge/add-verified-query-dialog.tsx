@@ -117,6 +117,7 @@ export function AddVerifiedQueryDialog({
                             <Select
                                 value={selectedConnection}
                                 onValueChange={value => {
+                                    if (value === null) return;
                                     setConnection(value);
                                     setExisting('');
                                 }}
@@ -132,7 +133,7 @@ export function AddVerifiedQueryDialog({
                                     ))}
                                 </SelectContent>
                             </Select>
-                            <Select value={existing || '__new'} onValueChange={v => setExisting(v === '__new' ? '' : v)}>
+                            <Select value={existing || '__new'} onValueChange={v => v !== null && setExisting(v === '__new' ? '' : v)}>
                                 <SelectTrigger aria-label={t('SelectSavedQuery')}>
                                     <SelectValue />
                                 </SelectTrigger>
@@ -149,7 +150,7 @@ export function AddVerifiedQueryDialog({
                             {!existing && <SmartCodeBlock label="SQL" type="sql" value={draft} onValueChange={setDraft} copyLabel={sqlOverview('CopySql')} />}
                         </>
                     ) : hasModels ? (
-                        <Select value={knowledgeModelId} onValueChange={setKnowledgeModelId}>
+                        <Select value={knowledgeModelId} onValueChange={value => value !== null && setKnowledgeModelId(value)}>
                             <SelectTrigger className="w-full">
                                 <SelectValue />
                             </SelectTrigger>

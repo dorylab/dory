@@ -71,7 +71,7 @@ export const FileTree = ({
       <div
         className={cn(
           "rounded-lg border bg-background font-mono text-sm",
-          className
+          className,
         )}
         role="tree"
         {...props}
@@ -120,30 +120,32 @@ export const FileTreeFolder = ({
           tabIndex={0}
           {...props}
         >
-          <CollapsibleTrigger asChild>
-            <button
-              className={cn(
-                "flex w-full items-center gap-1 rounded px-2 py-1 text-left transition-colors hover:bg-muted/50",
-                isSelected && "bg-muted"
-              )}
-              onClick={() => onSelect?.(path)}
-              type="button"
-            >
-              <ChevronRightIcon
+          <CollapsibleTrigger
+            render={
+              <button
                 className={cn(
-                  "size-4 shrink-0 text-muted-foreground transition-transform",
-                  isExpanded && "rotate-90"
+                  "flex w-full items-center gap-1 rounded px-2 py-1 text-left transition-colors hover:bg-muted/50",
+                  isSelected && "bg-muted",
                 )}
+                onClick={() => onSelect?.(path)}
+                type="button"
               />
-              <FileTreeIcon>
-                {isExpanded ? (
-                  <FolderOpenIcon className="size-4 text-blue-500" />
-                ) : (
-                  <FolderIcon className="size-4 text-blue-500" />
-                )}
-              </FileTreeIcon>
-              <FileTreeName>{name}</FileTreeName>
-            </button>
+            }
+          >
+            <ChevronRightIcon
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground transition-transform",
+                isExpanded && "rotate-90",
+              )}
+            />
+            <FileTreeIcon>
+              {isExpanded ? (
+                <FolderOpenIcon className="size-4 text-blue-500" />
+              ) : (
+                <FolderIcon className="size-4 text-blue-500" />
+              )}
+            </FileTreeIcon>
+            <FileTreeName>{name}</FileTreeName>
           </CollapsibleTrigger>
           <CollapsibleContent>
             <div className="ml-4 border-l pl-2">{children}</div>
@@ -187,7 +189,7 @@ export const FileTreeFile = ({
         className={cn(
           "flex cursor-pointer items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted/50",
           isSelected && "bg-muted",
-          className
+          className,
         )}
         onClick={() => onSelect?.(path)}
         onKeyDown={(e) => {

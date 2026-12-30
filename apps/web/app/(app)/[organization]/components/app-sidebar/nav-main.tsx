@@ -67,51 +67,42 @@ function CollapsibleNavGroup({
     if (!items.length) return null;
 
     return (
-        <Collapsible asChild open={open} onOpenChange={setOpen} className="group/collapsible">
-            <SidebarMenuItem>
-                <CollapsibleTrigger asChild>
-                    <SidebarMenuButton type="button" tooltip={title}>
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span>{title}</span>
-                        <ChevronRight className="ml-auto h-4 w-4 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
-                    </SidebarMenuButton>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                    <SidebarMenuSub className="mr-0 pr-0">
-                        {items.map(item => {
-                            const IconComp = item.icon;
-                            const itemDisabled = getIsDisabled(item, disabled, hasActiveConnection);
-                            const isActive = getIsActive(item, pathname, disabled, hasActiveConnection);
-                            const shouldPrefetch = instantNavigationEnabled && item.instantNavigation === true;
+        <Collapsible render={<SidebarMenuItem />} open={open} onOpenChange={setOpen} className="group/collapsible">
+            <CollapsibleTrigger render={<SidebarMenuButton type="button" tooltip={title} />}>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{title}</span>
+                <ChevronRight className="ml-auto h-4 w-4 transition-transform duration-200 group-data-open/collapsible:rotate-90" />
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+                <SidebarMenuSub className="mr-0 pr-0">
+                    {items.map(item => {
+                        const IconComp = item.icon;
+                        const itemDisabled = getIsDisabled(item, disabled, hasActiveConnection);
+                        const isActive = getIsActive(item, pathname, disabled, hasActiveConnection);
+                        const shouldPrefetch = instantNavigationEnabled && item.instantNavigation === true;
 
-                            return (
-                                <SidebarMenuSubItem key={item.title}>
-                                    {itemDisabled ? (
-                                        <span
-                                            aria-disabled="true"
-                                            className="flex cursor-not-allowed items-center gap-2 px-2 text-sm text-muted-foreground opacity-60"
-                                        >
-                                            {IconComp ? <IconComp className="h-4 w-4 shrink-0" /> : null}
-                                            <span>{item.title}</span>
-                                        </span>
-                                    ) : (
-                                        <SidebarMenuSubButton
-                                            asChild
-                                            isActive={isActive}
-                                            className="data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:hover:bg-primary/90 data-[active=true]:hover:text-primary-foreground data-[active=true]:active:bg-primary/90 data-[active=true]:active:text-primary-foreground data-[active=true]:[&>svg]:!text-primary-foreground"
-                                        >
-                                            <Link href={item.url} prefetch={shouldPrefetch ? null : false}>
-                                                {IconComp ? <IconComp className="h-4 w-4 shrink-0" /> : null}
-                                                <span>{item.title}</span>
-                                            </Link>
-                                        </SidebarMenuSubButton>
-                                    )}
-                                </SidebarMenuSubItem>
-                            );
-                        })}
-                    </SidebarMenuSub>
-                </CollapsibleContent>
-            </SidebarMenuItem>
+                        return (
+                            <SidebarMenuSubItem key={item.title}>
+                                {itemDisabled ? (
+                                    <span aria-disabled="true" className="flex cursor-not-allowed items-center gap-2 px-2 text-sm text-muted-foreground opacity-60">
+                                        {IconComp ? <IconComp className="h-4 w-4 shrink-0" /> : null}
+                                        <span>{item.title}</span>
+                                    </span>
+                                ) : (
+                                    <SidebarMenuSubButton
+                                        render={<Link href={item.url} prefetch={shouldPrefetch ? null : false} />}
+                                        isActive={isActive}
+                                        className="data-active:bg-sidebar-primary data-active:text-sidebar-primary-foreground data-active:hover:bg-sidebar-primary-hover data-active:hover:text-sidebar-primary-foreground data-active:active:bg-sidebar-primary-hover data-active:active:text-sidebar-primary-foreground data-active:[&>svg]:!text-sidebar-primary-foreground"
+                                    >
+                                        {IconComp ? <IconComp className="h-4 w-4 shrink-0" /> : null}
+                                        <span>{item.title}</span>
+                                    </SidebarMenuSubButton>
+                                )}
+                            </SidebarMenuSubItem>
+                        );
+                    })}
+                </SidebarMenuSub>
+            </CollapsibleContent>
         </Collapsible>
     );
 }
@@ -170,15 +161,13 @@ export function NavMain({
                         return (
                             <SidebarMenuItem key={item.matchPrefix ?? item.url}>
                                 <SidebarMenuButton
-                                    asChild
+                                    render={content}
                                     tooltip={item.title}
                                     isActive={isActive}
                                     className={cn(
-                                        'data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:hover:bg-primary/90 data-[active=true]:hover:text-primary-foreground data-[active=true]:active:bg-primary/90 data-[active=true]:active:text-primary-foreground',
+                                        'data-active:bg-sidebar-primary data-active:text-sidebar-primary-foreground data-active:hover:bg-sidebar-primary-hover data-active:hover:text-sidebar-primary-foreground data-active:active:bg-sidebar-primary-hover data-active:active:text-sidebar-primary-foreground',
                                     )}
-                                >
-                                    {content}
-                                </SidebarMenuButton>
+                                />
                             </SidebarMenuItem>
                         );
                     })}

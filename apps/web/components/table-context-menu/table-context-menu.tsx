@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactElement } from 'react';
 import { ArrowDownToLine, Copy, Pencil, Play, TerminalSquare } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -14,7 +14,7 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { RenameTableTarget, TableContextTarget } from './types';
 
 type TableContextMenuProps = {
-    children: ReactNode;
+    children: ReactElement;
     target: TableContextTarget;
     onNewQuery?: () => void | Promise<void>;
     onQuickQuery?: (target: TableContextTarget) => void | Promise<void>;
@@ -63,24 +63,24 @@ export function TableContextMenu({ children, target, onNewQuery, onQuickQuery, o
     return (
         <>
             <ContextMenu>
-                <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+                <ContextMenuTrigger render={children} />
                 <ContextMenuContent className="w-52" data-testid="table-context-menu">
-                    <ContextMenuItem disabled={!onNewQuery} onSelect={() => void onNewQuery?.()}>
+                    <ContextMenuItem disabled={!onNewQuery} onClick={() => void onNewQuery?.()}>
                         <TerminalSquare className="mr-2 h-4 w-4" />
                         {t('Open Console')}
                     </ContextMenuItem>
-                    <ContextMenuItem disabled={!onQuickQuery} onSelect={() => void onQuickQuery?.(target)}>
+                    <ContextMenuItem disabled={!onQuickQuery} onClick={() => void onQuickQuery?.(target)}>
                         <Play className="mr-2 h-4 w-4" />
                         {t('Quick Query')}
                     </ContextMenuItem>
-                    <ContextMenuItem onSelect={() => void handleCopy()}>
+                    <ContextMenuItem onClick={() => void handleCopy()}>
                         <Copy className="mr-2 h-4 w-4" />
                         {t('Copy')}
                     </ContextMenuItem>
                     <ContextMenuSeparator />
                     <ContextMenuItem
                         disabled={!onRename}
-                        onSelect={() => {
+                        onClick={() => {
                             setRenameDraft(target.unqualifiedTableName);
                             setRenameOpen(true);
                         }}
@@ -88,7 +88,7 @@ export function TableContextMenu({ children, target, onNewQuery, onQuickQuery, o
                         <Pencil className="mr-2 h-4 w-4" />
                         {t('Rename')}
                     </ContextMenuItem>
-                    <ContextMenuItem disabled={!onImport} onSelect={() => void onImport?.(target)}>
+                    <ContextMenuItem disabled={!onImport} onClick={() => void onImport?.(target)}>
                         <ArrowDownToLine className="mr-2 h-4 w-4" />
                         {importT('ImportData')}
                     </ContextMenuItem>

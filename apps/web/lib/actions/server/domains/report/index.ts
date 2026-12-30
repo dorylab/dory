@@ -3,7 +3,7 @@ import { allowedSources } from '../../source-access';
 import { reportExploreAction } from './explore';
 import { reportRefreshAction } from './refresh';
 import { reportWorkspaceActions } from './workspace';
-import { reportComponentSourcesAction, reportEvidenceCandidatesAction } from './evidence';
+import { reportComponentRefreshAction, reportComponentSourcesAction, reportEvidenceCandidatesAction } from './evidence';
 import type { ActionContext } from '@dory/actions';
 import type { DBService } from '@dory/database';
 import { randomUUID } from 'node:crypto';
@@ -181,4 +181,14 @@ const reportUpdate = defineWebAction({
         return { document: bounded(saved) };
     },
 });
-export const reportActions = [reportCreate, reportGet, reportUpdate, reportExploreAction, reportRefreshAction, reportComponentSourcesAction, reportEvidenceCandidatesAction, ...reportWorkspaceActions];
+export const reportActions = [
+    reportCreate,
+    reportGet,
+    reportUpdate,
+    reportExploreAction,
+    reportRefreshAction,
+    reportComponentRefreshAction,
+    reportComponentSourcesAction,
+    reportEvidenceCandidatesAction,
+    ...reportWorkspaceActions,
+];

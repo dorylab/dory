@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import { useAtomValue } from 'jotai';
 import { useLocale, useTranslations } from 'next-intl';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Skeleton } from '@/registry/new-york-v4/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/registry/new-york-v4/ui/alert';
 import { TooltipProvider, Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
@@ -59,9 +59,7 @@ function formatDecimal(value?: number | null) {
 function NullValue({ className, tooltip }: { className?: string; tooltip: string }) {
     return (
         <Tooltip>
-            <TooltipTrigger asChild>
-                <span className={cn('text-muted-foreground', className)}>—</span>
-            </TooltipTrigger>
+            <TooltipTrigger render={<span className={cn('text-muted-foreground', className)} />}>—</TooltipTrigger>
             <TooltipContent className="text-xs">{tooltip}</TooltipContent>
         </Tooltip>
     );
@@ -357,9 +355,9 @@ export default function DatabaseSummary({ baseParams, catalog, database, schema 
                         <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0 max-w-full text-sm font-medium">{renderTableLink(item.name)}</div>
                             {buildObjectHref(item.name) ? (
-                                <Button size="sm" variant="outline" asChild className="shrink-0">
-                                    <Link href={buildObjectHref(item.name) ?? '#'}>{tCatalog('Open')}</Link>
-                                </Button>
+                                <Link href={buildObjectHref(item.name) ?? '#'} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'shrink-0')}>
+                                    {tCatalog('Open')}
+                                </Link>
                             ) : null}
                         </div>
                         <div className="mt-2 space-y-1 text-xs text-muted-foreground">
@@ -441,7 +439,7 @@ export default function DatabaseSummary({ baseParams, catalog, database, schema 
     }
 
     return (
-        <TooltipProvider delayDuration={200}>
+        <TooltipProvider delay={200}>
             <div className="space-y-6">
                 {/* <div className="space-y-1.5 px-1">
                     <h1 className="text-3xl font-semibold tracking-tight">{summaryTitle}</h1>

@@ -348,7 +348,7 @@ export function BackendSettings({ manifest, apps, client }: { manifest: Manifest
             {current && (
                 <div className="flex flex-wrap items-center gap-3">
                     <span className="text-muted-foreground">{app('connection')}</span>
-                    <Select value={current.id} onValueChange={setSelected}>
+                    <Select value={current.id} onValueChange={value => value !== null && setSelected(value)}>
                         <SelectTrigger aria-label={app('connection')} className="max-w-full min-w-44">
                             <SelectValue />
                         </SelectTrigger>

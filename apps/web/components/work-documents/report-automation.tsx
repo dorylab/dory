@@ -83,6 +83,7 @@ export function ReportSubscribeButton(props: Props & { shareId: string; document
 
 export function ReportAutomationButton(props: Props) {
     const t = useTranslations('ReportAutomation');
+    const headingRef = useRef<HTMLHeadingElement>(null);
     const [open, setOpen] = useState(false);
     const org = useOrganizationId();
     const summary = useQuery({
@@ -99,31 +100,31 @@ export function ReportAutomationButton(props: Props) {
     const label = t(props.shareId ? 'subscribe' : 'title');
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-                <Button type="button" title={label} aria-label={label} size={props.documentId && !props.shareId ? 'icon-sm' : 'sm'} disabled={props.disabled} variant="outline">
-                    {props.shareId ? <Bell /> : <CalendarClock />}
-                    {(!props.documentId || props.shareId) && label}
-                    {!!notices?.unread && <Badge title={ui('inbox')}>{notices.unread}</Badge>}
-                    {!!notices?.alerts && (
-                        <Badge variant="destructive" title={ui('alerts')}>
-                            <TriangleAlert />
-                            {notices.alerts}
-                        </Badge>
-                    )}
-                </Button>
-            </DialogTrigger>
-            <DialogContent
-                className="flex max-h-[90dvh] min-w-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
-                onOpenAutoFocus={event => {
-                    const title = (event.target as HTMLElement).querySelector<HTMLElement>('[data-slot="dialog-title"]');
-                    if (title) {
-                        event.preventDefault();
-                        title.focus();
-                    }
-                }}
+            <DialogTrigger
+                render={
+                    <Button
+                        type="button"
+                        title={label}
+                        aria-label={label}
+                        size={props.documentId && !props.shareId ? 'icon-sm' : 'sm'}
+                        disabled={props.disabled}
+                        variant="outline"
+                    />
+                }
             >
+                {props.shareId ? <Bell /> : <CalendarClock />}
+                {(!props.documentId || props.shareId) && label}
+                {!!notices?.unread && <Badge title={ui('inbox')}>{notices.unread}</Badge>}
+                {!!notices?.alerts && (
+                    <Badge variant="destructive" title={ui('alerts')}>
+                        <TriangleAlert />
+                        {notices.alerts}
+                    </Badge>
+                )}
+            </DialogTrigger>
+            <DialogContent className="flex max-h-[90dvh] min-w-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl" initialFocus={headingRef}>
                 <DialogHeader className="shrink-0 gap-2 border-b px-4 py-4 pe-12 text-start sm:px-6 sm:pe-12">
-                    <DialogTitle tabIndex={-1} className="flex items-center gap-2 outline-none">
+                    <DialogTitle ref={headingRef} tabIndex={-1} className="flex items-center gap-2 outline-none">
                         <CalendarClock className="size-4 text-muted-foreground" />
                         {label}
                     </DialogTitle>

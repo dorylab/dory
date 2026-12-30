@@ -13,7 +13,8 @@ import { CopyButton } from '@/components/@dory/ui/copy-button';
 import { SchemaDiffViewer } from '@/components/result-set-artifact/schema-diff-viewer';
 import type { ComparisonClient, ComparisonRunClient } from '@/lib/comparison/client-types';
 import { executeActionClient } from '@/lib/actions/client';
-import { Button } from '@/registry/new-york-v4/ui/button';
+import { cn } from '@dory/web-utils';
+import { buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/registry/new-york-v4/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/registry/new-york-v4/ui/collapsible';
 import { AiReviewCard } from '../../../components/ai-review-card';
@@ -69,12 +70,13 @@ export function ComparisonRunClientPage({ organization, comparisonId, runId }: {
         <div className="bg-n8 h-screen overflow-auto">
             <main className="container mx-auto flex flex-col gap-5 px-12 pt-8 pb-12 lg:px-12 xl:px-8 2xl:px-4">
                 <header>
-                    <Button asChild variant="ghost" size="sm" className="-ml-3 mb-3">
-                        <Link href={`/${encodeURIComponent(organization)}/comparisons/${encodeURIComponent(comparisonId)}`}>
-                            <ArrowLeft />
-                            {comparison.name}
-                        </Link>
-                    </Button>
+                    <Link
+                        href={`/${encodeURIComponent(organization)}/comparisons/${encodeURIComponent(comparisonId)}`}
+                        className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), '-ml-3 mb-3')}
+                    >
+                        <ArrowLeft />
+                        {comparison.name}
+                    </Link>
                     <div className="flex flex-wrap items-center gap-2">
                         <GitCommitHorizontal className="h-5 w-5 text-muted-foreground" />
                         <h1 className="text-2xl font-semibold">{t('Run.Title')}</h1>
@@ -84,7 +86,7 @@ export function ComparisonRunClientPage({ organization, comparisonId, runId }: {
 
                 <Collapsible className="group overflow-hidden rounded-xl border bg-card shadow-xs">
                     <CollapsibleTrigger className="group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-                        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-90" />
                         <div className="min-w-0 flex-1">
                             <div className="text-sm font-medium">{t('Run.Context')}</div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">

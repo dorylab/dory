@@ -237,23 +237,27 @@ export function ReportComponentEdit({ visual, onEdit, inline }: { visual: WorkVi
     const t = useTranslations('WorkDocuments.Report');
     return (
         <Tooltip>
-            <TooltipTrigger asChild>
-                <Button
-                    size="icon"
-                    variant="outline"
-                    className={
-                        inline ? 'report-component-edit absolute right-8 top-0 z-10 size-7 bg-background' : 'report-component-edit absolute right-2 top-2 z-10 size-9 bg-background'
-                    }
-                    aria-label={t('EditNamedComponent', { title: visual.title })}
-                    onClick={event => {
-                        // The block editor selects the atomic node on mousedown.
-                        // Restore the actual opener before the dialog captures it.
-                        event.currentTarget.focus({ preventScroll: true });
-                        onEdit();
-                    }}
-                >
-                    <Pencil className="size-4" />
-                </Button>
+            <TooltipTrigger
+                render={
+                    <Button
+                        size="icon"
+                        variant="outline"
+                        className={
+                            inline
+                                ? 'report-component-edit absolute right-8 top-0 z-10 size-7 bg-background'
+                                : 'report-component-edit absolute right-2 top-2 z-10 size-9 bg-background'
+                        }
+                        aria-label={t('EditNamedComponent', { title: visual.title })}
+                        onClick={event => {
+                            // The block editor selects the atomic node on mousedown.
+                            // Restore the actual opener before the dialog captures it.
+                            event.currentTarget.focus({ preventScroll: true });
+                            onEdit();
+                        }}
+                    />
+                }
+            >
+                <Pencil className="size-4" />
             </TooltipTrigger>
             <TooltipContent>{t('EditComponent')}</TooltipContent>
         </Tooltip>
@@ -281,11 +285,14 @@ export function ReportVisual({
 }) {
     const t = useTranslations('WorkDocuments.Report');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
+    const chartText = useTranslations('DoryUI.ChartResult');
     const dashboardT = useTranslations('ReportDashboard');
     return (
         <figure className="report-wide group relative min-w-0 space-y-3" data-visual={visual.id}>
             {onEditComponent && <ReportComponentEdit visual={visual} onEdit={() => onEditComponent(visual.id)} />}
             <figcaption className="pr-12 text-sm font-medium leading-6">{visual.title}</figcaption>
+            {evidence.pluginSource?.scope === 'topK' && <p className="text-xs text-muted-foreground">{chartText('TopK')}</p>}
+            {evidence.pluginSource && evidence.truncated && <p className="text-xs text-muted-foreground">{chartText('Preview')}</p>}
             {visual.type === 'metric' ? (
                 <div className="report-metric-grid grid gap-4 py-2">
                     {reportMetrics(visual, evidence).map((item, index) => (

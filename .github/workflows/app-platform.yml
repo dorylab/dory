@@ -20,6 +20,10 @@ on:
             - 'apps/web/app/**/connections/components/**'
             - 'apps/web/app/**/components/organization-app-shell.tsx'
             - 'apps/web/scripts/tests/app-*.test.ts'
+            - 'apps/web/scripts/tests/plugin-*.ts'
+            - 'apps/web/lib/server/plugin-results.ts'
+            - 'apps/web/lib/server/knowledge-metadata.ts'
+            - 'apps/web/lib/server/chat-analysis*.ts'
             - 'apps/web/scripts/tests/connection-app.test.ts'
             - 'packages/drivers/src/connection-app/**'
             - 'packages/drivers/scripts/tests/connection-app*'
@@ -78,6 +82,8 @@ jobs:
                   (cd apps/web && yarn tsx --test scripts/tests/{app-development,app-catalog,app-navigation,desktop-auth-proxy-signout}.test.ts)
                   node_modules/.bin/electron scripts/acceptance/app-runtime-smoke.mjs
                   node_modules/.bin/electron scripts/acceptance/app-health-smoke.mjs
+            - name: Verify two independently packaged data sources through Desktop and Web
+              run: node --import tsx scripts/acceptance/app-kit-orders.mjs --web
             - name: Assemble the Developer Kit for local review
               run: node scripts/pack-app-kit.mjs
             - name: Create, check and package all ten template combinations from the tarballs
@@ -121,6 +127,10 @@ jobs:
               env:
                   BACKEND_TEST_PG: postgres://postgres:disposable@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
               run: node --import tsx --test scripts/acceptance/{backend-services,reset-apps}.test.mjs
+            - name: Verify packaged Work, Chart, Report and Knowledge results on PostgreSQL
+              env:
+                  DORY_TEST_PLUGIN_POSTGRES_ADMIN_URL: postgres://postgres:disposable@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
+              run: node --import tsx scripts/acceptance/app-kit-orders.mjs --web
             - run: yarn workspace @dory/drivers test:connection-app
             - run: yarn playwright install --with-deps chromium firefox webkit
             - run: node --import tsx --test scripts/acceptance/app-frame.test.mjs

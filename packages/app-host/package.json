@@ -15,12 +15,14 @@
         "./data-verification": "./src/data-verification.ts",
         "./legacy-work-verification": "./src/legacy-work-verification.ts",
         "./work-agent": "./src/work-agent.ts",
+        "./work-result": "./src/work-result.ts",
         "./lance-agent": "./src/lance-agent.ts",
         "./manager": "./src/manager/index.ts",
         "./manager/catalog": "./src/manager/catalog.ts",
         "./manager/archive": "./src/manager/archive.ts",
         "./runtime": "./src/runtime/index.ts",
         "./runtime/child": "./src/runtime/child.ts",
+        "./runtime/remote-sql": "./src/runtime/remote-sql.ts",
         "./runtime/wire": "./src/runtime/wire.ts",
         "./assets": "./src/assets.ts"
     },
@@ -33,7 +35,7 @@
         "@dory/app-runtime": "0.1.0",
         "@dory/drivers": "0.1.0",
         "@duckdb/node-api": "^1.5.2-r.1",
-        "@getdory/app-protocol": "1.1.0",
+        "@getdory/app-protocol": "1.2.0",
         "tar": "^8.1.12",
         "undici": "^7.30.5",
         "zod": "^4.6.7"

@@ -63,7 +63,7 @@ function TraceCollapsible({ className, ...props }: React.ComponentProps<typeof C
     return <Collapsible data-slot="trace-collapsible" className={cn('flex w-full min-w-0 flex-col', className)} {...props} />;
 }
 
-function TraceCollapsibleTrigger({ className, children, ...props }: Omit<React.ComponentProps<typeof CollapsibleTrigger>, 'asChild'>) {
+function TraceCollapsibleTrigger({ className, children, ...props }: React.ComponentProps<typeof CollapsibleTrigger>) {
     return (
         <CollapsibleTrigger
             data-slot="trace-collapsible-trigger"
@@ -81,16 +81,16 @@ function TraceCollapsibleTrigger({ className, children, ...props }: Omit<React.C
     );
 }
 
-function TraceCollapsibleContent({ className, children, ...props }: Omit<React.ComponentProps<typeof CollapsibleContent>, 'asChild'>) {
+function TraceCollapsibleContent({ className, children, ...props }: React.ComponentProps<typeof CollapsibleContent>) {
     return (
         <CollapsibleContent
             data-slot="trace-collapsible-content"
-            className="min-w-0 overflow-hidden duration-200 [--radix-accordion-content-height:var(--radix-collapsible-content-height)] data-[state=open]:animate-accordion-down data-[state=closed]:animate-accordion-up"
+            className={cn('min-w-0 overflow-hidden duration-200 data-open:animate-collapsible-down data-closed:animate-collapsible-up', className)}
             {...props}
         >
             <div
                 data-slot="trace-collapsible-content-inner"
-                className={cn('mt-2 mb-1 ml-[calc(--spacing(2)-1px)] min-w-0 border-l pr-1 pl-4 leading-relaxed wrap-break-word text-muted-foreground', className)}
+                className="mt-2 mb-1 ml-[calc(--spacing(2)-1px)] min-w-0 border-l pr-1 pl-4 leading-relaxed wrap-break-word text-muted-foreground"
             >
                 {children}
             </div>

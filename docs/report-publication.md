@@ -16,7 +16,7 @@ Archiving the original revokes shares. Desktop queues revocation even when offli
 
 ### Upgrade checks for administrators
 
-Apply migration `0089_report_share_snapshots` to PostgreSQL and update the bundled PGlite migrations with the app. Back up storage first. Upgrade the serving instances, Desktop and scheduled delivery workers together. Keep a stable `DS_SECRET_KEY` on each installation and across its replicas. Redact `/report-share/` URLs, sign-in return URLs and authorization requests from proxy and telemetry logs.
+Apply migration `0092_report_share_snapshots` to PostgreSQL and update the bundled PGlite migrations with the app. Back up storage first. Upgrade the serving instances, Desktop and scheduled delivery workers together. Keep a stable `DS_SECRET_KEY` on each installation and across its replicas. Redact `/report-share/` URLs, sign-in return URLs and authorization requests from proxy and telemetry logs.
 
 The new permission checks apply immediately to existing links and scheduled deliveries. Owners and admins can share internally and publicly. Data analysts can share internally. Members, viewers and custom roles without explicit grants have neither permission. Review `report.shareInternal` and `report.sharePublic` separately in role settings. Export access alone grants neither. Revoking export access removes downloads while an otherwise valid read grant continues to work.
 

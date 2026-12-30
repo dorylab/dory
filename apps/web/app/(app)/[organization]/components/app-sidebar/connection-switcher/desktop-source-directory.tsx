@@ -70,27 +70,25 @@ export function DesktopSourceDirectory({
         <SidebarMenu>
             <SidebarMenuItem>
                 <DropdownMenu open={open} onOpenChange={onOpenChange}>
-                    <DropdownMenuTrigger asChild>
-                        <SidebarMenuButton size="lg" title={title} className="gap-2 data-[state=open]:bg-sidebar-accent">
-                            <span className="grid size-8 shrink-0 place-items-center">
-                                {plugin ? (
-                                    <DatabaseTypeIcon {...pluginDriver(plugin)} className="max-h-7 max-w-7" />
-                                ) : pluginRoute ? (
-                                    <Database className="size-5" />
-                                ) : selected ? (
-                                    <DatabaseTypeIcon type={selected.type} className="max-h-7 max-w-7" />
-                                ) : (
-                                    <WorkspaceIcon />
-                                )}
-                            </span>
-                            {pluginRoute ? <SourceStatus status={pluginStatus} /> : selected && <SourceStatus status={selected.lastCheckStatus} />}
-                            <span className="flex-1 truncate font-semibold">{title}</span>
-                            <ChevronsUpDown className="ml-auto size-3 shrink-0 text-muted-foreground" />
-                        </SidebarMenuButton>
+                    <DropdownMenuTrigger render={<SidebarMenuButton size="lg" title={title} className="gap-2 data-popup-open:bg-sidebar-accent" />}>
+                        <span className="grid size-8 shrink-0 place-items-center">
+                            {plugin ? (
+                                <DatabaseTypeIcon {...pluginDriver(plugin)} className="max-h-7 max-w-7" />
+                            ) : pluginRoute ? (
+                                <Database className="size-5" />
+                            ) : selected ? (
+                                <DatabaseTypeIcon type={selected.type} className="max-h-7 max-w-7" />
+                            ) : (
+                                <WorkspaceIcon />
+                            )}
+                        </span>
+                        {pluginRoute ? <SourceStatus status={pluginStatus} /> : selected && <SourceStatus status={selected.lastCheckStatus} />}
+                        <span className="flex-1 truncate font-semibold">{title}</span>
+                        <ChevronsUpDown className="ml-auto size-3 shrink-0 text-muted-foreground" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent side={isMobile ? 'bottom' : 'right'} align="start" sideOffset={4} className="w-70 max-w-[calc(100vw-1rem)] rounded-lg">
                         <DropdownMenuItem
-                            onSelect={onWorkspace}
+                            onClick={onWorkspace}
                             aria-current={!sourceId ? 'page' : undefined}
                             className="gap-2 p-2 text-muted-foreground aria-[current=page]:bg-sidebar-accent"
                         >
@@ -102,7 +100,7 @@ export function DesktopSourceDirectory({
                             <DropdownMenuItem
                                 key={source.id}
                                 disabled={busy || !canOpenPlugin}
-                                onSelect={() => onChoosePlugin(source)}
+                                onClick={() => onChoosePlugin(source)}
                                 aria-current={plugin === source ? 'page' : undefined}
                                 className="min-h-16 gap-2 p-2 aria-[current=page]:bg-sidebar-accent"
                             >
@@ -136,7 +134,7 @@ export function DesktopSourceDirectory({
                                             </DropdownMenuSubTrigger>
                                             <DropdownMenuSubContent>
                                                 {identities.map(identity => (
-                                                    <DropdownMenuItem key={identity.id} onSelect={() => onChoose(source, identity.id)}>
+                                                    <DropdownMenuItem key={identity.id} onClick={() => onChoose(source, identity.id)}>
                                                         {identity.name}
                                                     </DropdownMenuItem>
                                                 ))}
@@ -148,7 +146,7 @@ export function DesktopSourceDirectory({
                                         key={connection.id}
                                         disabled={busy || !canOpen || (source.identities.length > 0 && !identities.length)}
                                         aria-current={active ? 'page' : undefined}
-                                        onSelect={() => onChoose(source, identities[0]?.id)}
+                                        onClick={() => onChoose(source, identities[0]?.id)}
                                         className={rowClass}
                                     >
                                         {content}
@@ -161,7 +159,7 @@ export function DesktopSourceDirectory({
                             !sources.length &&
                             !pluginSources.length &&
                             (canCreate ? (
-                                <DropdownMenuItem onSelect={onCreate}>
+                                <DropdownMenuItem onClick={onCreate}>
                                     <Plus />
                                     {t('Add Connection')}
                                 </DropdownMenuItem>

@@ -1,11 +1,13 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { Database, FileUp, FolderOpen, Loader2 } from 'lucide-react';
-import type { CandidatePreview, ConnectionImportBridge, ImportDecision, ImportResult, ImportSource, SourceSummary } from '@dory/shared/types/connection-import';
+import { FileUp, FolderOpen, Loader2 } from 'lucide-react';
+import type { CandidatePreview, ConnectionImportBridge, ImportDecision, ImportResult, ImportSession, ImportSource, SourceSummary } from '@dory/shared/types/connection-import';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
+import { cn } from '@dory/web-utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/registry/new-york-v4/ui/dialog';
@@ -14,17 +16,18 @@ import { names, review, type Choices, type Choice } from './preview';
 
 interface Props {
     bridge: ConnectionImportBridge;
+    project?: ImportSession;
     existing: ConnectionListItem[];
     onClose: () => void;
     onEdit: (item: ConnectionListItem) => void;
 }
 
-export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Props) {
+export function ConnectionImportDialog({ bridge, project, existing, onClose, onEdit }: Props) {
     const t = useTranslations('Connections.Import');
     const client = useQueryClient();
     const fields = useRef<HTMLFieldSetElement>(null);
     const [step, setStep] = useState<'sources' | 'review' | 'result'>('sources');
-    const [chosen, setChosen] = useState<ImportSource[]>([]);
+    const [chosen, setChosen] = useState<ImportSource[]>(() => project?.sources.filter(s => s.count > 0).map(s => s.source) ?? []);
     const [updates, setUpdates] = useState<Partial<Record<ImportSource, SourceSummary>>>({});
     const [include, setInclude] = useState(true);
     const [items, setItems] = useState<CandidatePreview[]>([]);
@@ -34,7 +37,7 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
     const [instance] = useState(() => crypto.randomUUID());
     const discovery = useQuery({
         queryKey: ['import-connections', instance],
-        queryFn: () => bridge.discover(),
+        queryFn: () => project ?? bridge.discover(),
         retry: false,
         gcTime: 0,
         staleTime: Infinity,
@@ -112,7 +115,6 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
         });
     }
     const descriptions = {
-        sources: t('sourcesHint'),
         review: t('reviewHint'),
         result: t('summary', {
             created: results.filter(r => r.status === 'created').length,
@@ -122,18 +124,22 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
     };
     return (
         <Dialog
+            disablePointerDismissal
             open
             onOpenChange={open => {
                 if (!open) close();
             }}
         >
             <DialogContent
-                className="flex max-h-[min(90dvh,52rem)] w-[calc(100%-2rem)] flex-col gap-3 overflow-y-auto p-4 text-card-foreground sm:max-w-3xl sm:p-6"
-                onInteractOutside={event => event.preventDefault()}
+                className={cn(
+                    'flex max-h-[min(90dvh,52rem)] w-[calc(100%-2rem)] flex-col gap-3 overflow-y-auto p-4 text-card-foreground sm:p-6',
+                    step === 'sources' ? 'sm:max-w-2xl' : 'sm:max-w-3xl',
+                )}
             >
                 <DialogHeader className="shrink-0 pr-6 text-left">
-                    <DialogTitle>{t(step)}</DialogTitle>
-                    <DialogDescription>{descriptions[step]}</DialogDescription>
+                    <DialogTitle>{t(project && step === 'sources' ? 'project' : step)}</DialogTitle>
+                    {project && step === 'sources' && <DialogDescription>{t('projectHint')}</DialogDescription>}
+                    {step !== 'sources' && <DialogDescription>{descriptions[step]}</DialogDescription>}
                 </DialogHeader>
                 {discovery.isPending && <Loader2 aria-label={t('loading')} className="mx-auto animate-spin" />}
                 {(discovery.isError || action.isError) && (
@@ -146,36 +152,45 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
                     <fieldset ref={fields} disabled={busy} className="min-w-0 divide-y text-sm">
                         {step === 'sources' && session && (
                             <div className="divide-y">
-                                {sources.map(({ source, state, count }) => {
-                                    const Icon = source === 'navicat' ? FileUp : Database;
-                                    return (
-                                        <div className="flex flex-wrap items-center gap-2 px-3 py-3" key={source}>
-                                            <label className="flex flex-1 cursor-pointer items-center gap-3">
-                                                <Checkbox checked={chosen.includes(source)} onCheckedChange={v => select(source, v === true)} disabled={!count} />
-                                                <Icon className="size-5 shrink-0 text-muted-foreground" />
-                                                <span>
-                                                    <span className="block font-medium">{names[source]}</span>
-                                                    <span className="text-xs text-muted-foreground">{t(state, { count })}</span>
-                                                </span>
-                                            </label>
-                                            {(source === 'datagrip' || source === 'dbeaver') && (
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    aria-label={names[source] + (source === 'datagrip' ? ' dataSources.xml' : ' data-sources.json')}
-                                                    title={source === 'datagrip' ? 'dataSources.xml' : 'data-sources*.json'}
-                                                    onClick={() => browse(source, true)}
-                                                >
-                                                    <FileUp className="size-4" /> {source === 'datagrip' ? 'XML' : 'JSON'}
-                                                </Button>
-                                            )}
-                                            <Button variant="ghost" size="sm" aria-label={names[source] + ' ' + t('browse')} onClick={() => browse(source)}>
-                                                <FolderOpen className="size-4" />
-                                                {t('browse')}
+                                {sources.map(({ source, state, count }) => (
+                                    <div className="flex flex-wrap items-center gap-2 px-3 py-3" key={source}>
+                                        <label className="flex flex-1 cursor-pointer items-center gap-2">
+                                            <Checkbox checked={chosen.includes(source)} onCheckedChange={v => select(source, v === true)} disabled={!count} />
+                                            <Image
+                                                src={`/images/logos/connection-import/${source}.png`}
+                                                alt=""
+                                                width={32}
+                                                height={32}
+                                                unoptimized
+                                                className={cn(
+                                                    'size-8 shrink-0',
+                                                    // DataGrip fills its canvas, while DBeaver's white border blends into light backgrounds.
+                                                    source === 'datagrip' && 'p-[3px]',
+                                                    source === 'dbeaver' && 'scale-125 dark:scale-100',
+                                                )}
+                                            />
+                                            <span>
+                                                <span className="block font-medium">{names[source]}</span>
+                                                <span className="text-xs text-muted-foreground">{t(state, { count })}</span>
+                                            </span>
+                                        </label>
+                                        {(source === 'datagrip' || source === 'dbeaver') && (
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                aria-label={names[source] + (source === 'datagrip' ? ' dataSources.xml' : ' data-sources.json')}
+                                                title={source === 'datagrip' ? 'dataSources.xml' : 'data-sources*.json'}
+                                                onClick={() => browse(source, true)}
+                                            >
+                                                <FileUp className="size-4" /> {source === 'datagrip' ? 'XML' : 'JSON'}
                                             </Button>
-                                        </div>
-                                    );
-                                })}
+                                        )}
+                                        <Button variant="ghost" size="sm" aria-label={names[source] + ' ' + t('browse')} onClick={() => browse(source)}>
+                                            <FolderOpen className="size-4" />
+                                            {t('browse')}
+                                        </Button>
+                                    </div>
+                                ))}
                             </div>
                         )}
                         {/* Keep only failed inputs mounted for a retry, without copying passwords into React state. */}

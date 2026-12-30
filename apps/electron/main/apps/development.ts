@@ -366,7 +366,9 @@ export class DevelopmentHost {
                         result = await channel.request(
                             sessionId,
                             call.method,
-                            call.method === 'executeSql' ? remoteSqlRequest(page.session, call.params) : call.params,
+                            call.method === 'executeSql'
+                                ? remoteSqlRequest(page.session, call.params, false, manifest.type === 'datasource' ? manifest.driver.analyticDialect : undefined)
+                                : call.params,
                             controller.signal,
                         );
                     }

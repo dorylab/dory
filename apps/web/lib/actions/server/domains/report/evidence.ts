@@ -1,9 +1,22 @@
 import { z } from 'zod';
 
+import { refreshReportComponent } from '@/lib/server/result-refresh';
 import { reportComponentSources, reportEvidenceCandidates } from '@/lib/server/work-documents';
 
 import { defineWebAction } from '../../define-web-action';
-import { readReport } from '../../policies';
+import { readArtifact, readConnection, readData, readReport, writeReport } from '../../policies';
+
+export const reportComponentRefreshAction = defineWebAction({
+    id: 'report.component.refresh',
+    domain: 'report',
+    kind: 'command',
+    risk: 'low',
+    actors: ['user'],
+    permissions: [...writeReport, ...readReport, ...readArtifact, ...readConnection, ...readData],
+    inputSchema: z.object({ documentId: z.string().min(1), componentId: z.string().min(1), artifactId: z.string().min(1) }).strict(),
+    outputSchema: z.custom<Awaited<ReturnType<typeof refreshReportComponent>>>(),
+    handler: refreshReportComponent,
+});
 
 export const reportComponentSourcesAction = defineWebAction({
     id: 'report.component.sources',

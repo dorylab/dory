@@ -13,7 +13,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { Pool } from 'pg';
 
 import { PostgresKnowledgeRepository } from '../../src/postgres/impl/knowledge';
-import { connections, knowledgeDocumentGenerationTasks as tasks, knowledgeSources } from '../../src/postgres/schemas';
+import { organizations, user, connections, knowledgeDocumentGenerationTasks as tasks, knowledgeSources } from '../../src/postgres/schemas';
 
 async function fixture() {
     let db: PostgresDBClient, close: () => Promise<void>;
@@ -196,6 +196,74 @@ test('reviewed save updates task atomically, rejects invalid scope and creates d
         const stored = await f.repo.documentGeneration.get({ ...f.owner, id: task.id });
         assert.equal(stored.status, 'saved');
         assert.deepEqual(stored.documents, one);
+    } finally {
+        await f.close();
+    }
+});
+
+test('an app with no database can bind, generate Markdown and inspect changes with one lease and version-checked edits', async () => {
+    const f = await fixture();
+    try {
+        const { repo, owner } = f;
+        const checks = repo.schemaChecks;
+        await f.db.insert(user).values({ id: owner.userId, name: 'Test', email: 'test@example.test', isAnonymous: false });
+        await f.db.insert(organizations).values({ id: owner.organizationId, name: 'Test', ownerUserId: owner.userId });
+        await repo.registerSnapshotSource('org', { id: 'app_example', name: 'Example', driverId: 'test-service' });
+        const model = await repo.createModel({ organizationId: 'org', connectionIds: ['app_example'], name: 'Plugin' });
+        const binding = { organizationId: 'org', knowledgeModelId: model.id, connectionId: 'app_example' };
+        const context = await repo.documentGenerationContext({ ...binding, documentIds: [], queryIds: [] });
+        assert.equal(context.source.engine, 'test-service');
+        assert.equal(await checks.source(binding, ['other']), null);
+        assert.deepEqual(await checks.source(binding, ['app_example']), { engine: 'test-service', name: 'Example' });
+        assert.equal(await checks.source({ ...binding, organizationId: 'other' }), null);
+        assert.deepEqual(context.references, []);
+        await assert.rejects(checks.read({ ...binding, organizationId: 'other' }));
+        assert.equal(await checks.nextAt(), null);
+        await checks.configure(binding, owner.userId);
+        assert.ok((await checks.nextAt())! <= Date.now() + 2);
+        assert.equal((await checks.due()).length, 1);
+        const [a, b] = await Promise.all([checks.claim(binding, { scheduledBy: owner.userId }), checks.claim(binding, { scheduledBy: owner.userId })]);
+        assert.ok(!!a !== !!b);
+        assert.equal((await checks.due()).length, 0);
+        const lease = (a ?? b)!;
+        const schema = { coverage: 'complete' as const, origin: 'declared' as const, access: 'b'.repeat(64), columns: [{ name: 'status', type: 'text' }] };
+        const baseline = [{ database: '', name: 'orders', schema }];
+        const evidence = { database: '', tables: [{ name: 'orders', schema, digest: 'a'.repeat(64) }], references: [] };
+        const [document] = await repo.createDocumentBatch({
+            ...binding,
+            createdBy: owner.userId,
+            batchId: randomUUID(),
+            folderId: null,
+            elapsedMs: 0,
+            topics: [{ name: 'Orders', documents: [{ fileName: 'Guide.md', contentText: 'Only valid orders.', evidence }] }],
+        });
+        assert.equal(await checks.finish(binding, lease.token, 'unavailable'), false, 'new documents invalidate an outstanding check');
+        const token = (await checks.claim(binding, { before: new Date() }))!.token;
+        const current = [{ ...baseline[0], schema: { ...schema, columns: [...schema.columns, { name: 'discount', type: 'decimal' }] } }];
+        assert.equal(await checks.finish(binding, token, { baseline, current, partial: false }), true);
+        assert.equal((await checks.due()).length, 0);
+        assert.equal(await checks.claim(binding, { before: new Date(Date.now() - 60_000) }), null);
+        assert.deepEqual((await checks.documents(binding))[0].evidence?.tables, evidence.tables);
+        const proposed = {
+            checkedAt: (await checks.read(binding)).schemaCheckedAt!,
+            sourceId: document.id,
+            userId: owner.userId,
+            expectedRevision: 1,
+            contentText: 'Only valid orders. Discount in USD.',
+            evidence,
+        };
+        assert.equal(await checks.apply(binding, proposed), 2);
+        await assert.rejects(checks.apply(binding, { ...proposed, contentText: 'overwrite' }));
+        assert.equal((await repo.getKnowledgeSource({ ...binding, id: document.id })).contentText, proposed.contentText);
+        const paused = await checks.claim(binding, {});
+        assert.equal(await checks.finish(binding, paused!.token, 'paused'), true);
+        assert.equal(await checks.nextAt(), null);
+        await checks.configure(binding, owner.userId);
+        assert.equal((await checks.due()).length, 1);
+        const cancelled = await checks.claim(binding, { scheduledBy: owner.userId });
+        await checks.configure(binding, null);
+        assert.equal(await checks.finish(binding, cancelled!.token, { baseline, current, partial: false }), false);
+        assert.equal(await checks.nextAt(), null);
     } finally {
         await f.close();
     }

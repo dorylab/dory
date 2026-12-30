@@ -992,10 +992,7 @@ function PreviewStep({
                                 <div className="grid grid-cols-2 gap-3">
                                     <div className="min-w-0 space-y-2">
                                         <Label>{t('Preview.Delimiter')}</Label>
-                                        <Select
-                                            value={sourceOptions.delimiter}
-                                            onValueChange={(value: Parsing['delimiter']) => onSourceOptions({ ...sourceOptions, delimiter: value })}
-                                        >
+                                        <Select value={sourceOptions.delimiter} onValueChange={value => value !== null && onSourceOptions({ ...sourceOptions, delimiter: value })}>
                                             <SelectTrigger className="w-full min-w-0">
                                                 <SelectValue />
                                             </SelectTrigger>
@@ -1009,7 +1006,7 @@ function PreviewStep({
                                     </div>
                                     <div className="min-w-0 space-y-2">
                                         <Label>{t('Preview.Encoding')}</Label>
-                                        <Select value={sourceOptions.encoding} onValueChange={(value: string) => onSourceOptions({ ...sourceOptions, encoding: value })}>
+                                        <Select value={sourceOptions.encoding} onValueChange={value => value !== null && onSourceOptions({ ...sourceOptions, encoding: value })}>
                                             <SelectTrigger className="w-full min-w-0">
                                                 <SelectValue />
                                             </SelectTrigger>
@@ -1087,7 +1084,7 @@ function EncodingSelectionStep({
             <div className="max-w-md space-y-5">
                 <div className="space-y-2">
                     <Label>{t('Preview.Encoding')}</Label>
-                    <Select value={parsing.encoding} onValueChange={(value: string) => onParsing({ ...parsing, encoding: value })}>
+                    <Select value={parsing.encoding} onValueChange={value => value !== null && onParsing({ ...parsing, encoding: value })}>
                         <SelectTrigger>
                             <SelectValue />
                         </SelectTrigger>
@@ -1236,6 +1233,7 @@ function TargetStep({
                     <Select
                         value={selectedDatabase}
                         onValueChange={database =>
+                            database !== null &&
                             onTarget({
                                 ...target,
                                 database,
@@ -1268,7 +1266,7 @@ function TargetStep({
                         <Label htmlFor="import-target-schema">{t('Target.Schema')}</Label>
                         <Select
                             value={target.schema ?? ''}
-                            onValueChange={schema => onTarget({ ...target, schema, table: target.mode === 'existing' ? '' : target.table })}
+                            onValueChange={schema => schema !== null && onTarget({ ...target, schema, table: target.mode === 'existing' ? '' : target.table })}
                             disabled={pending || !selectedDatabase || schemasQuery.isPending || !schemaOptions.length}
                         >
                             <SelectTrigger id="import-target-schema" className="w-full">
@@ -1295,6 +1293,7 @@ function TargetStep({
                             <Select
                                 value={selectedTableValue}
                                 onValueChange={value => {
+                                    if (value === null) return;
                                     const option = tableOptions.find(candidate => candidate.value === value);
                                     if (option) onTarget({ ...target, table: option.table, schema: option.schema ?? target.schema });
                                 }}
@@ -1393,6 +1392,7 @@ function MappingStep({
                                         <Select
                                             value={mapping.target}
                                             onValueChange={value => {
+                                                if (value === null) return;
                                                 const column = targetSchema?.columns.find(item => item.name === value);
                                                 update(index, { target: value, targetType: column?.importType ?? mapping.targetType, ignored: false });
                                             }}
@@ -1418,7 +1418,7 @@ function MappingStep({
                                             {targetSchema?.columns.find(column => column.name === mapping.target)?.databaseType ?? '—'}
                                         </span>
                                     ) : (
-                                        <Select value={mapping.targetType} onValueChange={(value: ImportColumnType) => update(index, { targetType: value })}>
+                                        <Select value={mapping.targetType} onValueChange={value => value !== null && update(index, { targetType: value })}>
                                             <SelectTrigger className="min-w-36">
                                                 <SelectValue />
                                             </SelectTrigger>
@@ -1508,7 +1508,7 @@ function CleanDataStep({
                 <section className="flex min-h-0 flex-col border">
                     <div className="border-b p-4">
                         <Label>{t('Clean.Column')}</Label>
-                        <Select value={selected?.source} onValueChange={setSelectedSource}>
+                        <Select value={selected?.source ?? null} onValueChange={value => value !== null && setSelectedSource(value)}>
                             <SelectTrigger className="mt-2 w-full">
                                 <SelectValue />
                             </SelectTrigger>

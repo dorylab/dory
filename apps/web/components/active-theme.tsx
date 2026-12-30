@@ -2,50 +2,34 @@
 
 import { ReactNode, createContext, useContext, useEffect, useState } from 'react';
 
-const COOKIE_NAME = 'active_theme';
-const DEFAULT_THEME = 'blue';
+import { DEFAULT_THEME, THEME_COOKIE, themeClasses, type Theme } from '@/lib/themes';
 
-function getThemeCookie() {
-    if (typeof document === 'undefined') return null;
+function setThemeCookie(theme: Theme) {
+    const pair = `${THEME_COOKIE}=${encodeURIComponent(theme)}`;
+    if (document.cookie.split(';').some(part => part.trim() === pair)) return;
 
-    const prefix = `${COOKIE_NAME}=`;
-    const entry = document.cookie
-        .split(';')
-        .map(part => part.trim())
-        .find(part => part.startsWith(prefix));
-
-    return entry ? decodeURIComponent(entry.slice(prefix.length)) : null;
-}
-
-function setThemeCookie(theme: string) {
-    if (typeof window === 'undefined') return;
-    if (getThemeCookie() === theme) return;
-
-    document.cookie = `${COOKIE_NAME}=${encodeURIComponent(theme)}; path=/; max-age=31536000; SameSite=Lax; ${window.location.protocol === 'https:' ? 'Secure;' : ''}`;
+    document.cookie = `${pair}; path=/; max-age=31536000; SameSite=Lax; ${window.location.protocol === 'https:' ? 'Secure;' : ''}`;
 }
 
 type ThemeContextType = {
-    activeTheme: string;
-    setActiveTheme: (theme: string) => void;
+    activeTheme: Theme;
+    setActiveTheme: (theme: Theme) => void;
 };
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-export function ActiveThemeProvider({ children, initialTheme }: { children: ReactNode; initialTheme?: string }) {
-    const [activeTheme, setActiveTheme] = useState<string>(() => initialTheme || DEFAULT_THEME);
+export function ActiveThemeProvider({ children, initialTheme }: { children: ReactNode; initialTheme?: Theme }) {
+    const [activeTheme, setActiveTheme] = useState<Theme>(initialTheme ?? DEFAULT_THEME);
 
     useEffect(() => {
         setThemeCookie(activeTheme);
 
-        Array.from(document.body.classList)
-            .filter(className => className.startsWith('theme-'))
-            .forEach(className => {
-                document.body.classList.remove(className);
-            });
-        document.body.classList.add(`theme-${activeTheme}`);
-        if (activeTheme.endsWith('-scaled')) {
-            document.body.classList.add('theme-scaled');
+        const classes = document.body.classList;
+        const next = themeClasses(activeTheme);
+        for (const name of Array.from(classes)) {
+            if (name.startsWith('theme-') && !next.includes(name)) classes.remove(name);
         }
+        classes.add(...next);
     }, [activeTheme]);
 
     return <ThemeContext.Provider value={{ activeTheme, setActiveTheme }}>{children}</ThemeContext.Provider>;

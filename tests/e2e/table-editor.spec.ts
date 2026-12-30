@@ -740,7 +740,9 @@ test('edits SQLite table rows through the pending changes workflow', async ({ pa
     await expect(page.getByRole('tooltip')).toHaveText('All updates commit atomically.');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('tooltip')).toHaveCount(0);
-    await commitAllButton.focus();
+    await page.mouse.move(0, 0);
+    await editorPanel.getByRole('button', { name: 'Clear all' }).press('Tab');
+    await expect(commitAllButton).toBeFocused();
     await expect(page.getByRole('tooltip')).toHaveText('All updates commit atomically.');
     await page.keyboard.press('Escape');
 

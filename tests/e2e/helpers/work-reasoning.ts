@@ -14,7 +14,7 @@ export async function exerciseWorkReasoning(page: Page) {
     const picker = page.getByTestId('agent-composer').getByRole('button', { name: 'AI model' });
     await picker.click();
     const slider = page.getByRole('slider', { name: 'Reasoning effort' });
-    await expect(slider).toHaveAttribute('aria-valuemax', '5');
+    await expect(slider).toHaveAttribute('max', '5');
     const panel = page.getByRole('dialog', { name: 'Reasoning effort' });
     await expect(panel.getByRole('button')).toHaveCount(2);
     await panel.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
@@ -36,7 +36,7 @@ export async function exerciseWorkReasoning(page: Page) {
     await page.getByRole('option', { name: 'O3', exact: true }).click();
     await expect(picker).toContainText('Default');
     await picker.click();
-    await expect(slider).toHaveAttribute('aria-valuemax', '3');
+    await expect(slider).toHaveAttribute('max', '3');
     await panel.getByRole('button', { name: 'AI model' }).click();
     await page.getByRole('option', { name: 'GPT-4o', exact: true }).click();
     await expect(picker).toHaveText('GPT-4o');

@@ -32,7 +32,7 @@ export const connectionCreateAction = defineWebAction({
             if (ctx.actor.type !== 'user') {
                 throw new Error('Only an interactive user can create a local database file');
             }
-            const prepared = await prepareLocalDatabaseCreation(persistablePayload.connection);
+            const prepared = await prepareLocalDatabaseCreation(persistablePayload.connection, ctx.organizationId);
             persistablePayload.connection = prepared.connection;
             cleanupCreatedDatabase = prepared.cleanup;
         }

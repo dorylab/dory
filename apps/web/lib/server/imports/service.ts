@@ -2,11 +2,11 @@ import { resultSourceName } from '@/lib/apps/result-import';
 import { requireBackgroundSource } from '../authz/background';
 import 'server-only';
 
-import { createHash } from 'node:crypto';
+import { HashAndLimitTransform } from './upload-meter';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable, Transform } from 'node:stream';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { getDoryArtifactStore } from '@dory/artifacts';
@@ -960,31 +960,4 @@ function mergeParsing(detected: CsvParsingOptions, override?: Partial<CsvParsing
     const quoteChar = override?.quoteChar ?? detected.quoteChar;
     if (quoteChar.length !== 1) throw new ImportServiceError('Quote character must contain one character', 400, 'IMPORT_PARSING_OPTIONS');
     return { delimiter, encoding: encoding as CsvEncoding, hasHeader: override?.hasHeader ?? detected.hasHeader, quoteChar };
-}
-
-class HashAndLimitTransform extends Transform {
-    private readonly hash = createHash('sha256');
-    bytes = 0;
-    private finalized = false;
-
-    constructor(private readonly maxBytes: number) {
-        super();
-    }
-
-    override _transform(chunk: Buffer | string, encoding: BufferEncoding, callback: (error?: Error | null, data?: Buffer) => void) {
-        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding);
-        this.bytes += buffer.length;
-        if (this.bytes > this.maxBytes) {
-            callback(new Error('IMPORT_FILE_TOO_LARGE'));
-            return;
-        }
-        this.hash.update(buffer);
-        callback(null, buffer);
-    }
-
-    digest() {
-        if (this.finalized) throw new Error('Upload hash was already finalized');
-        this.finalized = true;
-        return this.hash.digest('hex');
-    }
 }
