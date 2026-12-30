@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { FileUp, FolderOpen, Loader2 } from 'lucide-react';
 import type { CandidatePreview, ConnectionImportBridge, ImportDecision, ImportResult, ImportSource, SourceSummary } from '@dory/shared/types/connection-import';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
+import { cn } from '@dory/web-utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/registry/new-york-v4/ui/dialog';
@@ -147,9 +148,21 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
                             <div className="divide-y">
                                 {sources.map(({ source, state, count }) => (
                                     <div className="flex flex-wrap items-center gap-2 px-3 py-3" key={source}>
-                                        <label className="flex flex-1 cursor-pointer items-center gap-3">
+                                        <label className="flex flex-1 cursor-pointer items-center gap-2">
                                             <Checkbox checked={chosen.includes(source)} onCheckedChange={v => select(source, v === true)} disabled={!count} />
-                                            <Image src={`/images/logos/connection-import/${source}.png`} alt="" width={24} height={24} unoptimized className="size-6 shrink-0" />
+                                            <Image
+                                                src={`/images/logos/connection-import/${source}.png`}
+                                                alt=""
+                                                width={32}
+                                                height={32}
+                                                unoptimized
+                                                className={cn(
+                                                    'size-8 shrink-0',
+                                                    // DataGrip fills its canvas, while DBeaver's white border blends into light backgrounds.
+                                                    source === 'datagrip' && 'p-[3px]',
+                                                    source === 'dbeaver' && 'scale-125 dark:scale-100',
+                                                )}
+                                            />
                                             <span>
                                                 <span className="block font-medium">{names[source]}</span>
                                                 <span className="text-xs text-muted-foreground">{t(state, { count })}</span>
