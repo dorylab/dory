@@ -1,13 +1,31 @@
+import { workingCopy } from './report-working-copy';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import type { Page } from '@playwright/test';
 
 export async function chooseReportMode(page: Page, mode: 'View' | 'Edit' | 'Source') {
     const toolbar = page.getByTestId('report-toolbar');
-    const button = toolbar.getByRole('button', { name: mode, exact: true });
-    const compact = toolbar.getByRole('button', { name: 'Report mode', exact: true });
-    await button.or(compact).first().click();
-    const option = page.getByRole('menuitemradio', { name: mode, exact: true });
-    if (await option.isVisible()) await option.click();
+    const edit = toolbar.getByRole('button', { name: 'Edit', exact: true });
+    const more = toolbar.locator('[data-report-more]');
+    const editing = toolbar.locator('input[aria-label="Title"]');
+    await toolbar.waitFor();
+    await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
+    if (mode === 'Source') {
+        if (!(await editing.isVisible())) await edit.click();
+        // Source editing is reserved for Markdown that cannot be represented as editable blocks.
+        return page.getByRole('button', { name: 'Open Source', exact: true }).first().click();
+    }
+    const name = mode === 'View' ? 'Cancel' : mode;
+    const button = toolbar.getByRole('button', { name, exact: true });
+    if (mode === 'Edit' && !(await editing.isVisible())) {
+        await edit.click();
+        return;
+    }
+    await editing.waitFor();
+    if (await button.isVisible()) return button.click();
+    await more.click();
+    const menu = page.locator('[data-slot="popover-content"]').filter({ has: page.getByRole('button', { name, exact: true }) });
+    await menu.getByRole('button', { name, exact: true }).click();
+    if ((await menu.isVisible()) && !(await page.getByRole('alertdialog').isVisible())) await page.keyboard.press('Escape');
 }
 
 export async function replaceReportSource(page: Page, body: string) {
@@ -19,10 +37,14 @@ export async function replaceReportSource(page: Page, body: string) {
     await page.keyboard.insertText(body);
 }
 
-export function pendingReport(page: Page): Promise<WorkDocumentView> {
-    return page.evaluate(() => {
+export async function pendingReport(page: Page): Promise<WorkDocumentView> {
+    const local = await page.evaluate(() => {
         const key = Object.keys(sessionStorage).find(key => key.startsWith('["report-editor",'));
-        if (!key) throw new Error('No pending report edit');
-        return JSON.parse(sessionStorage.getItem(key)!);
+        if (!key) return null;
+        const entry = JSON.parse(sessionStorage.getItem(key)!);
+        return entry.view ?? entry;
     });
+    const view = local ?? workingCopy(page);
+    if (!view) throw new Error('No pending report edit');
+    return view;
 }

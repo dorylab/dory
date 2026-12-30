@@ -7,7 +7,20 @@ import { exportDoryMdxZip } from '@/lib/work-documents/export';
 import { renderWorkHtml } from '@/lib/work-documents/render';
 import { referencedEvidence } from '@/lib/work-documents/markdown';
 import { editableReport } from '@/lib/work-documents/report-core';
-import { layoutExport, reconcileLayouts, reportLayoutItems, reportSlides } from '@/lib/work-documents/report-layout';
+import {
+    joinReportRow,
+    layoutExport,
+    reconcileLayouts,
+    reportColumns,
+    reportLayoutItems,
+    reportRows,
+    reportPairRatio,
+    slideTableEvidence,
+    reportSlides,
+    reportWidth,
+    toUnifiedReport,
+    unifiedSlides,
+} from '@/lib/work-documents/report-layout';
 import { reportLayoutsSchema, workAgentDraftSchema } from '@/lib/work-documents/schema';
 
 function coffee(): WorkDocumentView {
@@ -207,10 +220,110 @@ test('explicitly arranged components survive MDX removal without leaking into a 
     }
 });
 
-test('a new paragraph stays on the page being edited without moving existing blocks', () => {
+test('unified report has one layout, forced full-width prose and deterministic placement anchors', () => {
+    const doc = coffee();
+    const before = structuredClone(doc);
+    const items = reportLayoutItems(doc.content, 'dashboard').items;
+    const old = {
+        ...doc.content,
+        layouts: {
+            version: 1 as const,
+            defaultLayout: 'document' as const,
+            document: items.map(item => item.placement),
+            dashboard: items.map(item => ({ ...item.placement, ...reportWidth(4) })),
+            slides: [{ id: 'v_0_profit', breakBefore: true }],
+        },
+    };
+    const content = toUnifiedReport(old);
+    assert.equal(toUnifiedReport(content), content);
+    assert.equal(content.layouts?.defaultLayout, 'dashboard');
+    assert.equal(content.layouts?.slides, undefined);
+    assert.equal(content.layouts?.document, undefined);
+    assert.equal(content.layouts?.dashboard?.at(-1)?.breakBefore, true);
+    const visible = reportLayoutItems(content, 'dashboard').items;
+    assert.deepEqual(visible.map(reportColumns), [12, 12, 4, 4]);
+    assert.deepEqual(reportLayoutItems(content, 'slides').items, visible);
+    assert.deepEqual(reportLayoutItems(content, 'document').items, visible);
+    const edited = { ...content, body: content.body!.replace('Coffee revenue', 'Coffee revenue\n\nNew paragraph') };
+    edited.layouts = reconcileLayouts(content, edited, content.layouts);
+    assert.deepEqual(
+        reportLayoutItems(edited, 'dashboard').items.map(item => item.block.title),
+        ['Overview', 'Coffee revenue', 'New paragraph', 'revenue', 'profit'],
+    );
+    assert.equal(reportLayoutsSchema.safeParse(content.layouts).success, true);
+    assert.equal(reportLayoutsSchema.safeParse({ ...content.layouts, slides: [] }).success, false);
+    for (const columns of [2, 13, 4.25, '4']) {
+        assert.equal(reportLayoutsSchema.safeParse({ ...content.layouts, dashboard: [{ id: 'v_0_profit', columns }] }).success, false);
+    }
+    assert.deepEqual(doc, before);
+});
+
+test('presentations paginate by row, respect manual breaks, and preserve the authored order', () => {
     const { content } = coffee();
-    content.layouts = { version: 1, defaultLayout: 'dashboard', unified: true };
-    const layouts = content.layouts;
+    const items = reportLayoutItems(toUnifiedReport(content), 'dashboard').items;
+    const heading = items[0];
+    const long = { ...items[1], block: { ...items[1].block, source: 'text'.repeat(190) } };
+    const metrics = ['first', 'second', 'third'].map(id => ({ ...items[2], placement: { id, ...reportWidth(4) } }));
+    const short = [heading, ...metrics];
+    assert.deepEqual(
+        reportRows(short).map(row => row.length),
+        [1, 3],
+    );
+    assert.deepEqual(
+        unifiedSlides([long, ...short]).map(page => page.length),
+        [1, 4],
+    );
+    assert.deepEqual(
+        unifiedSlides(short).map(page => page.length),
+        [4],
+    );
+    const broken = short.map((item, i) => (i === 2 ? { ...item, placement: { ...item.placement, breakBefore: true } } : item));
+    assert.deepEqual(
+        unifiedSlides(broken).map(page => page.map(item => item.placement.id)),
+        [[heading.placement.id], ['first', 'second', 'third']],
+    );
+    assert.equal(unifiedSlides([{ ...metrics[0], placement: { id: 'first', hidden: true, breakBefore: true } }, ...metrics.slice(1)]).length, 1);
+    assert.deepEqual(
+        reportRows([7, 5, 8, 4].map((n, i) => ({ ...items[2], placement: { id: String(i), ...reportWidth(n) } }))).map(row => row.map(reportColumns)),
+        [
+            [7, 5],
+            [8, 4],
+        ],
+    );
+});
+
+test('side drops join a row without splitting the pair, losing bindings, or moving across pages', () => {
+    const { content } = coffee();
+    const card = reportLayoutItems(content, 'dashboard').items.at(-1)!;
+    const cards = ['before', 'chart', 'table', 'other'].map((id, index) => ({
+        ...card,
+        placement: { id, binding: { grain: id }, ...reportWidth(index ? 12 : 6), pageId: index === 3 ? 'other' : 'main' },
+    }));
+    const joined = joinReportRow(cards, 'table', 'chart', 'left')!;
+    assert.deepEqual(
+        joined.map(placement => placement.binding?.grain),
+        ['before', 'table', 'chart', 'other'],
+    );
+    assert.deepEqual(
+        reportRows(joined.map(placement => ({ ...card, placement }))).map(row => row.map(reportColumns)),
+        [[6], [6, 6], [12]],
+    );
+    assert.equal(joinReportRow(cards, 'other', 'table', 'left'), undefined);
+    const three = joinReportRow(
+        joined.map(placement => ({ ...card, placement })),
+        'before',
+        'chart',
+        'right',
+    )!;
+    assert.deepEqual(
+        three.map(placement => placement.columns),
+        [4, 4, 4, 12],
+    );
+});
+
+test('a new paragraph stays on the page being edited without moving existing blocks', () => {
+    const content = toUnifiedReport(coffee().content);
+    const layouts = content.layouts!;
     layouts.dashboardPages = [
         { id: 'overview', label: 'Overview' },
         { id: 'detail', label: 'Details' },
@@ -224,4 +337,78 @@ test('a new paragraph stays on the page being edited without moving existing blo
     const pages = reportLayoutItems(next, 'dashboard').items.map(item => item.placement.pageId);
     assert.deepEqual(pages, ['overview', 'overview', 'overview', 'detail', 'detail']);
     assert.equal(layouts.dashboard.length, 4);
+});
+
+test('unified exports never reintroduce a hidden item, hidden page or secondary-only visual', () => {
+    const doc = coffee();
+    const old = {
+        ...doc.content,
+        body: '## Summary\n\n<Metric source="revenue" />',
+        layouts: {
+            version: 1 as const,
+            defaultLayout: 'dashboard' as const,
+            dashboardPages: [
+                { id: 'main', label: 'Main' },
+                { id: 'secret', label: 'Internal', hidden: true },
+            ],
+            dashboard: [{ id: 'v_0_revenue', pageId: 'secret' }],
+            slides: [{ id: 'v_0_profit' }],
+        },
+    };
+    doc.content = toUnifiedReport(old);
+    assert.equal(reportLayoutItems(doc.content, 'dashboard').items.find(item => item.placement.id === 'v_0_profit')?.placement.hidden, true);
+    for (const layout of ['dashboard', 'document', 'slides'] as const) {
+        const exported = layoutExport(doc, layout);
+        assert.equal(exported.content.visuals.length, 0);
+        assert.equal(exported.content.evidence.length, 0);
+        assert.doesNotMatch(renderWorkHtml(doc, 'en', layout), /461,?860|704,?075|Internal|profit|revenue/);
+    }
+    assert.doesNotMatch(renderWorkHtml(doc, 'en'), /461,?860|704,?075|profit|revenue/);
+    assert.equal(old.layouts.slides.length, 1);
+});
+
+test('only full 7/5 pairs snap to exact 3:2, including the mirrored order', () => {
+    const doc = coffee();
+    doc.content = toUnifiedReport(doc.content);
+    const items = reportLayoutItems(doc.content, 'dashboard').items.slice(-2);
+    const pair = items.map((item, i) => ({ ...item, placement: { ...item.placement, ...reportWidth(i ? 5 : 7) } }));
+    assert.equal(reportPairRatio(pair), '3-2');
+    assert.equal(reportPairRatio([...pair].reverse()), '2-3');
+    assert.equal(reportPairRatio(pair.slice(0, 1)), undefined);
+    assert.equal(reportPairRatio([pair[1], pair[1]]), undefined);
+    doc.content.layouts!.dashboard = pair.map(item => item.placement);
+    const html = renderWorkHtml(doc, 'en', 'slides');
+    assert.match(html, /class="ratio-3-2"/);
+    assert.match(html, /grid-template-columns:minmax\(0,3fr\) minmax\(0,2fr\)/);
+});
+
+test('standalone tables continue with repeated headers using only the projected rows', () => {
+    const doc = coffee();
+    const rows = Array.from({ length: 12 }, (_, i) => ({ city: 'City-' + i + '!' }));
+    const evidence = { ...doc.content.evidence[0], columns: ['city'], rows, rowCount: rows.length };
+    doc.content = toUnifiedReport(
+        editableReport({
+            markdown: '## Revenue\n\n![Cities](dory://visual/cities)',
+            visuals: [{ id: 'cities', evidenceId: evidence.artifactId, title: 'Cities', type: 'table' }],
+            evidence: [evidence],
+            knowledge: [],
+        }),
+    );
+    const items = reportLayoutItems(doc.content, 'dashboard').items;
+    const filtered = { ...evidence, rows: rows.slice(0, 7), rowCount: 7 };
+    const pages = unifiedSlides(items, () => filtered.rows.length);
+    assert.deepEqual(
+        pages.map(page => page.at(-1)?.tableOffset),
+        [0, 5],
+    );
+    assert.deepEqual(
+        pages.flatMap(page => slideTableEvidence(filtered, page.at(-1)?.tableOffset).rows),
+        filtered.rows,
+    );
+    const html = renderWorkHtml(doc, 'en', 'slides');
+    assert.equal(html.match(/<thead>/g)?.length, 3);
+    assert.equal(html.match(/<section class="layout slides unified">/g)?.length, 3);
+    assert.equal(renderWorkHtml(doc, 'en', 'dashboard').match(/<thead>/g)?.length, 1);
+    for (const row of rows) assert.equal(html.split(row.city).length, 2);
+    assert.equal(doc.content.evidence[0].rows.length, 12);
 });

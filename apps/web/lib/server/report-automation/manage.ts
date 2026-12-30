@@ -98,11 +98,12 @@ export async function schedules(db: DBService, viewer: Viewer, target?: { docume
                   }),
             runs: job.runs
                 .filter(r => r.state !== 'accepted' || (!revoked && (plan.kind !== 'delivery' || plan.channel !== 'inbox' || plan.inbox?.some(item => item.runId === r.id))))
-                .map(({ id, state, batchId, scheduledAt, readAt, reason, actorId, changedBy }) => ({
+                .map(({ id, state, batchId, scheduledAt, finishedAt, readAt, reason, actorId, changedBy }) => ({
                     id,
                     state,
                     batchId,
                     scheduledAt: scheduledAt.toISOString(),
+                    finishedAt: finishedAt?.toISOString() ?? null,
                     readAt: readAt?.toISOString() ?? null,
                     reason,
                     actorId,

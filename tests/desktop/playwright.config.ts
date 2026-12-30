@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 const baseURL = 'http://127.0.0.1:3217';
-const userData = resolve('apps/web/.tmp/playwright-desktop/profile');
+const userData = resolve(process.env.DORY_TEST_DESKTOP_PROFILE ?? 'apps/web/.tmp/playwright-desktop/profile');
 const cloud = 'http://127.0.0.1:3218/api';
 
 export default defineConfig({

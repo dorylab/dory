@@ -3,14 +3,19 @@ import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { WorkDocumentContent, WorkVisual } from '@dory/shared/types/work-document';
 
 type Report = { title: string; content: WorkDocumentContent };
-type ReviewContent = WorkDocumentContent & { pendingEdit?: { token: string; submittedAt: string } };
+export type WorkingProposal = { draftId: string; userId: string; baseRevision: number; revision: number };
+type ReviewContent = WorkDocumentContent & { workingProposal?: WorkingProposal; pendingEdit?: { token: string; submittedAt: string } };
 
 // This server-only marker exists exclusively in report_agent_drafts, never in saved versions.
+export function workingProposal(content: ReviewContent) {
+    return content.workingProposal;
+}
+
 export function reviewMarker(content: ReviewContent) {
     return content.pendingEdit;
 }
 
-export function agentContent({ pendingEdit: _marker, ...content }: ReviewContent): WorkDocumentContent {
+export function agentContent({ pendingEdit: _marker, workingProposal: _working, ...content }: ReviewContent): WorkDocumentContent {
     return content;
 }
 

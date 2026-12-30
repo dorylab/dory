@@ -25,7 +25,14 @@ export function projectHistory(history: ChatMessageRecord[], scope: AnalysisScop
 
 // A quoted Work can be moved or archived after it was referenced. Do not replay its cached
 // snapshot, or an answer derived from it, into a project it no longer belongs to.
-export async function loadProjectHistory(db: DBService, owner: Owner, scope: AnalysisScope, requestId: string, chatId: string | undefined, access: OrganizationAccess) {
+export async function loadProjectHistory(
+    db: DBService,
+    owner: Owner,
+    scope: AnalysisScope,
+    requestId: string,
+    chatId: string | undefined,
+    access: Pick<OrganizationAccess, 'permissions'>,
+) {
     const history = chatId ? await db.chat.listMessages({ ...owner, sessionId: chatId }) : [];
     const context = projectHistory(history, scope, requestId);
     const reset = { contextId: requestId, messages: [], reset: true };

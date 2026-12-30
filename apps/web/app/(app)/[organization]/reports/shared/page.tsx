@@ -1,4 +1,5 @@
-import { SharedLibrary } from '@/components/work-documents/shared-library';
+import { ReportsHome } from '@/components/work-documents/reports-home';
+
 export default function Page() {
-    return <SharedLibrary />;
+    return <ReportsHome shared />;
 }

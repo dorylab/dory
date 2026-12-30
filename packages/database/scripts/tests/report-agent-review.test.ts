@@ -71,6 +71,43 @@ test('review candidates are frozen, owner-scoped and committed at most once agai
         await stage('style', first.revision, presentation);
         const second = await reports.finishAgent({ ...target, requestId: 'style', targetVisualId: 'trend' });
         assert.equal(second.version, 2);
+        // Interactive edits start with the private working copy, even for presentation-only edits.
+        const workingContent = { ...presentation, markdown: 'Unsaved text' };
+        const draft = await reports.initializeWorkingDraft({
+            ...target,
+            baseRevision: second.revision,
+            state: { title: seed.title, content: workingContent, tabs: [], activeTabId: null, proseNeedsReview: false },
+        });
+        const workingTurn = async (requestId: string) => {
+            const turn = { ...target, requestId };
+            await reports.beginWorkingProposal({ ...turn, draft, content: workingContent });
+            assert.equal((await reports.agentView(turn)).content.markdown, 'Unsaved text');
+            assert.equal('workingProposal' in (await reports.agentView(turn)).content, false);
+            await stage(requestId, second.revision, { ...workingContent, visuals: [line] });
+            assert.ok('pendingReview' in (await reports.finishAgent({ ...turn, targetVisualId: line.id })));
+            const [review] = await reports.pendingAgentEdits(turn);
+            assert.equal(review.workingProposal, true);
+            assert.equal(review.current.content.markdown, 'Unsaved text');
+            assert.equal(review.stale, false);
+            await assert.rejects(reports.finishAgent({ ...turn, approvalToken: review.token }), /working draft/);
+            return { ...turn, token: review.token };
+        };
+        const workingLeft = await workingTurn('working-left');
+        const workingRight = await workingTurn('working-right');
+        const accept = (input: typeof workingLeft) => reports.acceptWorkingProposal({ ...input, merge: (state, content, title) => ({ ...state, content, title }) });
+        await assert.rejects(accept({ ...workingLeft, token: workingRight.token }), /not|pending/);
+        const accepted = await accept(workingLeft);
+        assert.equal(accepted.draftRevision, draft.revision + 1);
+        await assert.rejects(accept(workingLeft), /pending/);
+        assert.equal((await reports.pendingAgentEdits(workingRight))[0].stale, true);
+        await assert.rejects(accept(workingRight), /changed/);
+        await reports.cancelAgentEdit(workingRight);
+        const edited = await reports.workingDraft({ ...target, baseRevision: second.revision });
+        assert.equal(edited?.state.content.visuals[0].chart?.type, 'line');
+        assert.equal(edited?.state.content.markdown, 'Unsaved text');
+        assert.equal('workingProposal' in edited!.state.content, false);
+        assert.equal((await reports.get(target)).content.visuals[0].chart?.type, 'bar');
+        assert.equal((await reports.versions(target)).length, 2);
         const change = { ...presentation, markdown: 'New headline' };
         await stage('outside', second.revision, change);
         await assert.rejects(reports.finishAgent({ ...target, requestId: 'outside', targetVisualId: 'trend' }), /selected component/);

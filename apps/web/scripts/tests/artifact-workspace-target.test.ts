@@ -93,3 +93,12 @@ test('reuses a recovery tab already bound to the Artifact session', () => {
     assert.equal(resolveInitialResultTargetTabId(tabs, { 'recovery-tab': 'session-1' }, target), 'recovery-tab');
     assert.equal(resolveInitialResultTargetTabId(tabs, {}, target), null);
 });
+
+test('a report split across two results opens the matching SQL without overwriting a sibling tab', () => {
+    const target: SqlWorkspaceInitialResultTarget = { tabId: 'original', sessionId: 'previous', setIndex: 0, sql: 'select amount from sales', title: 'Sales', strictSql: true };
+    const original = { tabId: 'original', tabType: 'sql' as const, tabName: 'Sales', content: 'select amount from sales order by amount', userId: 'alice', connectionId: 'db' };
+    const restored = { ...original, tabId: 'copy', content: 'select amount from sales' };
+    assert.equal(resolveInitialResultTargetTabId([original], { original: 'previous' }, target), null);
+    assert.equal(resolveInitialResultTargetTabId([original, restored], { copy: 'previous' }, target), 'copy');
+    assert.equal(resolveInitialResultTargetTabId([original], {}, { ...target, strictSql: false }), 'original');
+});

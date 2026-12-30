@@ -1,6 +1,7 @@
 'use client';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { useReportListLink } from './report-navigation';
 import { ReportVersionRemoved } from './report-version-removed';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -48,6 +49,7 @@ import { useReportWorkingDraft } from './use-report-working-draft';
 type Connection = { connection: { id: string; name: string; type: ConnectionType } };
 
 export function ReportAnalysisWorkspace({ organization, reference, intercepted = false }: { organization: string; reference: ReportEvidenceReference; intercepted?: boolean }) {
+    const listLink = useReportListLink();
     const organizationId = useOrganizationId();
     const t = useTranslations('WorkDocuments.Workspace');
     const context = useQuery({
@@ -63,7 +65,7 @@ export function ReportAnalysisWorkspace({ organization, reference, intercepted =
             <AgentWorkspaceDrawer
                 hideHeader={Boolean(context.data)}
                 preferBack={intercepted}
-                closeHref={reportWorkspaceReturnPath(organization, reference)}
+                closeHref={listLink(reportWorkspaceReturnPath(organization, reference))}
                 title={context.data?.draft.state.title ?? t('Title')}
                 backLabel={context.data?.draft.state.title ?? t('Back')}
                 closeLabel={t('Close')}
@@ -108,6 +110,7 @@ function Analysis({
 }) {
     const t = useTranslations('WorkDocuments.ConnectedWorkspace');
     const w = useTranslations('WorkDocuments.Workspace');
+    const listLink = useReportListLink();
     const router = useRouter();
     const client = useQueryClient();
     const [busy, setBusy] = useState(false);
@@ -295,7 +298,7 @@ function Analysis({
             controller.signal.throwIfAborted();
             const context = await executeActionClient<ReportAnalysisContext>(
                 'report.workspace.analysis',
-                { ...executionReference, revision: draft.baseRevision },
+                { ...executionReference, revision: draft.expectedReportRevision },
                 { organizationId, signal: controller.signal },
             );
             return { tab, result, results: context.draft.results };
@@ -504,7 +507,13 @@ function Analysis({
                                 editor.current?.flushSave();
                                 await flush();
                                 router.push(
-                                    reportWorkspaceReturnPath(organization, { ...reference, revision: state.baseline?.revision ?? reference.revision, publicationId: undefined }),
+                                    listLink(
+                                        reportWorkspaceReturnPath(organization, {
+                                            ...reference,
+                                            revision: state.baseline?.revision ?? reference.revision,
+                                            publicationId: undefined,
+                                        }),
+                                    ),
                                 );
                             })
                         }

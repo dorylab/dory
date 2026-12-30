@@ -2,21 +2,24 @@
 import { useAiAvailability } from '@/lib/client/ai-availability';
 import { useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/registry/new-york-v4/ui/select';
 import { Textarea } from '@/registry/new-york-v4/ui/textarea';
 import type { GrantAction, SharedDisplay, SharedEditingState, SharedQuestion, SharedWorkEntry } from '@dory/shared/types/report-grant';
+import type { AutomationView } from '@dory/shared/types/report-automation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUp, ArrowDown } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
+import { useQueryStates } from 'nuqs';
 import { toast } from 'sonner';
 
 import { authFetch } from '@/lib/client/auth-fetch';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { ReaderControls, ReaderSelection } from '@/lib/work-documents/report-publication';
+import { serializeSharedList, sharedListParsers } from '@/lib/work-documents/shared-list-state';
 import { useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { EmbedCode, SharedText } from './shared-code';
 import { shareCode } from './report-grant-fields';
@@ -400,56 +403,102 @@ function SharedDetail({ id, conversation, identity }: { id: string; conversation
     );
 }
 
-export function SharedLibrary({ shareId, conversation = false }: { shareId?: string; conversation?: boolean }) {
+export function SharedReportList({ schedules }: { schedules?: AutomationView }) {
     const { organization } = useParams<{ organization: string }>();
+    const router = useRouter();
     const t = useTranslations('ReportGrant');
     const p = useTranslations('ReportPublish');
+    const library = useTranslations('WorkDocuments.Library');
     const locale = useLocale();
+    const [state, setState] = useQueryStates(sharedListParsers, { history: 'replace' });
     const access = useCurrentOrganizationAccess();
-    const identity = access.data?.userId;
+    const identity = access.isSuccess && access.data.permissions.report?.read ? access.data.userId : undefined;
     const query = useQuery({
         queryKey: ['shared-reader', organization, 'inbox', identity],
-        enabled: !!identity && !shareId,
+        enabled: !!identity,
         gcTime: 0,
         retry: false,
         queryFn: ({ signal }) => request<{ items: SharedItem[] }>('/api/shared-reader', signal),
         refetchInterval: 30000,
     });
     if (access.isPending) return <DelayedLoader />;
+    if (!identity) return <p role="alert">{t('expired')}</p>;
+    const items = query.data?.items.filter(item => state.kind === 'all' || item.kind === state.kind);
+    return (
+        <div className="space-y-4">
+            <Select
+                value={state.kind}
+                onValueChange={kind => {
+                    if (kind === 'all' || kind === 'report' || kind === 'work') void setState({ kind });
+                }}
+            >
+                <SelectTrigger aria-label={t('sharedType')}>
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">{t('allTypes')}</SelectItem>
+                    <SelectItem value="report">{t('report')}</SelectItem>
+                    <SelectItem value="work">{t('work')}</SelectItem>
+                </SelectContent>
+            </Select>
+            {query.isError ? (
+                <div className="space-y-2">
+                    <p role="alert">{t('sharedLoadFailed')}</p>
+                    <Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
+                        {library('Retry')}
+                    </Button>
+                </div>
+            ) : !items ? (
+                <DelayedLoader />
+            ) : !query.data?.items.length ? (
+                <p className="text-muted-foreground">{t('noShares')}</p>
+            ) : !items.length ? (
+                <div className="space-y-2">
+                    <p className="text-muted-foreground">{t('noSharedMatches')}</p>
+                    <Button variant="outline" size="sm" onClick={() => void setState({ kind: null })}>
+                        {library('ClearFilters')}
+                    </Button>
+                </div>
+            ) : (
+                items.map(item => (
+                    <div key={item.id} className="flex flex-wrap items-center gap-2 border-b pb-4">
+                        <Link
+                            href={serializeSharedList(`/${organization}/reports/shared/${item.id}`, state)}
+                            className="min-w-0 flex-1 hover:underline"
+                            onNavigate={event => {
+                                event.preventDefault();
+                                void setState({}).then(() => router.push(serializeSharedList(`/${organization}/reports/shared/${item.id}`, state)));
+                            }}
+                        >
+                            <h2 className="truncate font-medium">{item.title}</h2>
+                            <p className="text-xs text-muted-foreground">
+                                {t(item.kind)} {item.version ? '· v' + item.version : ''} · {p('expires', { date: new Date(item.expiresAt).toLocaleString(locale) })}
+                            </p>
+                        </Link>
+                        {item.kind === 'report' && item.documentId && item.actions.includes('subscribe') && (
+                            <ReportSubscribeButton schedules={schedules} canDownload={item.actions.includes('download')} shareId={item.id} documentId={item.documentId} />
+                        )}
+                    </div>
+                ))
+            )}
+        </div>
+    );
+}
+
+export function SharedLibrary({ shareId, conversation = false }: { shareId: string; conversation?: boolean }) {
+    const { organization } = useParams<{ organization: string }>();
+    const t = useTranslations('ReportGrant');
+    const [state] = useQueryStates(sharedListParsers);
+    const access = useCurrentOrganizationAccess();
+    const identity = access.data?.userId;
+    if (access.isPending) return <DelayedLoader />;
     if (!identity || access.isError) return <p role="alert">{t('expired')}</p>;
     return (
         <main className="mx-auto w-full max-w-5xl space-y-4 overflow-y-auto p-5">
-            <Link className="text-sm text-muted-foreground hover:underline" href={`/${organization}/reports${shareId ? '/shared' : ''}`}>
-                ← {t(shareId ? 'shared' : 'back')}
+            <Link className="text-sm text-muted-foreground hover:underline" href={serializeSharedList(`/${organization}/reports/shared`, state)}>
+                ← {t('shared')}
             </Link>
-            {shareId ? (
-                <SharedDetail id={shareId} conversation={conversation} identity={identity} key={identity + shareId} />
-            ) : (
-                <>
-                    <h1 className="text-2xl font-semibold">{t('sharedTitle')}</h1>
-                    {query.isPending ? (
-                        <DelayedLoader />
-                    ) : query.isError ? (
-                        <p role="alert">{t('expired')}</p>
-                    ) : !query.data.items.length ? (
-                        <p className="text-muted-foreground">{t('noShares')}</p>
-                    ) : (
-                        query.data.items.map(item => (
-                            <div key={item.id} className="flex flex-wrap items-center gap-2 border-b pb-4">
-                                <Link href={`/${organization}/reports/shared/${item.id}`} className="min-w-0 flex-1 hover:underline">
-                                    <h2 className="truncate font-medium">{item.title}</h2>
-                                    <p className="text-xs text-muted-foreground">
-                                        {t(item.kind)} {item.version ? '· v' + item.version : ''} · {p('expires', { date: new Date(item.expiresAt).toLocaleString(locale) })}
-                                    </p>
-                                </Link>
-                                {item.documentId && item.actions.includes('subscribe') && (
-                                    <ReportSubscribeButton canDownload={item.actions.includes('download')} shareId={item.id} documentId={item.documentId} />
-                                )}
-                            </div>
-                        ))
-                    )}
-                </>
-            )}
+            <SharedDetail id={shareId} conversation={conversation} identity={identity} key={JSON.stringify([organization, identity, shareId])} />
         </main>
     );
 }

@@ -1,3 +1,4 @@
+import { projectDashboardVisual } from '@/lib/work-documents/report-dashboard';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 
@@ -16,38 +17,78 @@ export function reportVisualContext(document: Pick<WorkDocumentView, 'id' | 'cha
     if (!reference.visualId) return undefined;
     const visual = document.content.visuals.find(item => item.id === reference.visualId);
     if (!visual) throw new DatabaseError('Report visual no longer exists. Select the target again.', 409);
+    const selection = reference.selection;
+    const placement = document.content.layouts?.dashboard?.find(
+        item => item.id === selection?.placementId && /^v_\d+_/.test(item.id) && item.id.replace(/^v_\d+_/, '') === visual.id,
+    );
+    const sourceId = placement?.binding?.sourceVisualId ?? visual.id;
+    const source = document.content.visuals.find(item => item.id === sourceId);
+    if (!source) throw new DatabaseError('Report source changed. Select the visual again.', 409);
     const evidence = selectReportEvidence(
         document,
         {
             documentId: document.id,
             revision: document.revision,
-            componentId: visual.id,
-            artifactId: visual.evidenceId,
-            snapshotId: document.content.embeds?.[visual.id]?.snapshotId,
+            componentId: source.id,
+            artifactId: source.evidenceId,
+            snapshotId: document.content.embeds?.[source.id]?.snapshotId,
         },
         userId,
     );
+    const filters = selection?.filters ?? [];
+    if (filters.some(item => !evidence.columns.includes(item.column))) throw new DatabaseError('Report filter changed. Select the visual again.', 409);
+    // The UI has already mapped filter IDs to the source columns. Recompute values from the saved rows.
+    const filtered = projectDashboardVisual(
+        visual,
+        evidence,
+        { metric: placement?.binding?.metric },
+        filters.map(({ column }) => ({ id: column, label: column, column, kind: 'category' })),
+        filters,
+    );
+    const available = filtered.status === 'filtered' || filtered.status === 'original';
+    const visibleRows = available ? filtered.source.rows : [];
+    const metric = available ? filtered.visual.metric : undefined;
+    const point = selection?.point;
+    const selectedRows = point
+        ? visibleRows.filter(
+              row =>
+                  Object.hasOwn(row, point.column) &&
+                  (Object.is(row[point.column], point.value) || (typeof point.value === 'string' && row[point.column] !== null && String(row[point.column]) === point.value)),
+          )
+        : [];
+    if (point && (!evidence.columns.includes(point.column) || (!selectedRows.length && available && !evidence.truncated && !visual.chartSpec)))
+        throw new DatabaseError('Report point changed. Select the visual again.', 409);
     return {
         id: visual.id,
+        ...(selection
+            ? {
+                  filters,
+                  filterStatus: filtered.status,
+                  pageId: document.content.layouts?.dashboardPages?.find(page => page.id === selection.pageId)?.id,
+                  selectedPoint: selectedRows.length ? point : undefined,
+                  selectedPointUnavailable: Boolean(point && !selectedRows.length),
+                  selectedRows: selectedRows.length ? JSON.stringify(selectedRows.slice(0, 10)).slice(0, 4000) : undefined,
+              }
+            : {}),
         title: visual.title,
         type: visual.type,
-        metric: visual.metric,
-        metricValues: visual.metric
-            ? [visual.metric, ...(visual.metric.items ?? []), ...(visual.metric.comparison ? [visual.metric.comparison] : [])].map(({ column, rowIndex }) => ({
+        metric,
+        metricValues: metric
+            ? [metric, ...(metric.items ?? []), ...(metric.comparison ? [metric.comparison] : [])].map(({ column, rowIndex }) => ({
                   column,
                   rowIndex,
-                  value: evidence.rows[rowIndex]?.[column],
+                  value: visibleRows[rowIndex]?.[column],
               }))
             : undefined,
         chart: visual.chart,
         chartSpec: visual.chartSpec,
-        evidenceId: visual.evidenceId,
+        evidenceId: source.evidenceId,
         snapshotId: evidence.snapshotId,
         capturedAt: evidence.capturedAt,
-        columns: evidence.columns,
+        columns: filtered.source.columns,
         sql: canReadSql ? evidence.sql?.slice(0, 6000) : undefined,
-        rowCount: evidence.rowCount,
-        preview: JSON.stringify(evidence.rows.slice(0, 20)).slice(0, 8000),
+        rowCount: available ? filtered.source.rowCount : null,
+        preview: JSON.stringify(visibleRows.slice(0, 20)).slice(0, 8000),
         previewOnly: true,
     };
 }

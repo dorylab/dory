@@ -152,3 +152,98 @@ test('whole-report prompts retain a version and allow an explicit edit in both o
         assert.equal(reportTargetReference(report, id, 'edit'), null);
     }
 });
+
+test('point questions resolve the selected rows inside the active filters from server evidence', () => {
+    const visual = { id: 'trend', title: 'Orders', evidenceId: 'result', type: 'chart' as const, chart: { type: 'line' as const, xKey: 'day', yKey: 'value' } };
+    const document = {
+        ...report,
+        content: {
+            ...report.content,
+            visuals: [visual],
+            evidence: [
+                {
+                    ...report.content.evidence[0],
+                    columns: ['region', 'day', 'value'],
+                    rows: [
+                        { region: 'west', day: 'Mon', value: 7 },
+                        { region: 'east', day: 'Mon', value: 4 },
+                        { region: 'west', day: 'Tue', value: 5 },
+                    ],
+                    rowCount: 3,
+                },
+            ],
+        },
+    };
+    const reference = {
+        ...reportTargetReference(document, visual.id, 'ask')!,
+        selection: { filters: [{ column: 'region', values: ['west'] }], point: { column: 'day', value: 'Mon' } },
+    };
+    const result = reportVisualContext(document, reference, 'alice', false);
+    assert.equal(result?.filterStatus, 'filtered');
+    assert.equal(result?.rowCount, 2);
+    assert.deepEqual(JSON.parse(result!.selectedRows!), [document.content.evidence[0].rows[0]]);
+    assert.equal(result?.sql, undefined);
+    assert.throws(() => reportVisualContext(document, { ...reference, selection: { point: { column: 'day', value: 'Wed' } } }, 'alice', true), /point changed/);
+    assert.throws(() => reportVisualContext(document, { ...reference, selection: { filters: [{ column: 'secret', values: ['test'] }] } }, 'alice', true), /filter changed/);
+});
+
+test('filtered dashboard metrics use the bound source and selected point values come from trusted rows', () => {
+    const document: WorkDocumentView = {
+        ...report,
+        content: {
+            ...report.content,
+            layouts: {
+                version: 1,
+                defaultLayout: 'dashboard',
+                dashboard: [{ id: 'v_0_margin-card', binding: { sourceVisualId: 'orders', metric: { mode: 'sum', numerator: 'revenue' } } }],
+            },
+            visuals: [...report.content.visuals, { id: 'orders', type: 'table', title: 'Orders', evidenceId: 'raw' }],
+            evidence: [
+                ...report.content.evidence,
+                {
+                    ...report.content.evidence[0],
+                    artifactId: 'raw',
+                    snapshotId: 'raw_snapshot',
+                    columns: ['store', 'revenue'],
+                    rows: [
+                        { store: 'north', revenue: 4 },
+                        { store: 'north', revenue: 6 },
+                        { store: 'south', revenue: 20 },
+                    ],
+                    rowCount: 3,
+                },
+            ],
+        },
+    };
+    const reference = {
+        ...reportTargetReference(document, 'margin-card', 'ask')!,
+        selection: { placementId: 'v_0_margin-card', filters: [{ column: 'store', values: ['north'] }] },
+    };
+    const result = reportVisualContext(document, reference, 'alice', false);
+    assert.equal(result?.evidenceId, 'raw');
+    assert.equal(result?.metricValues?.[0].value, 10);
+});
+
+test('selected excerpts are verified against rendered text and inserted next to the selected placement even after reordering', async () => {
+    const { insertAnswer, placeAnswer, selectedAnswerText } = await import('@/lib/server/report-answer');
+    const { reportLayoutItems, reconcileLayouts } = await import('@/lib/work-documents/report-layout');
+    assert.equal(selectedAnswerText('Revenue **increased** by 3%.', 'increased by 3%'), 'increased by 3%');
+    assert.throws(() => selectedAnswerText('Revenue **increased** by 3%.', 'increased by 4%'), /selected text/);
+    const content: WorkDocumentView['content'] = {
+        ...report.content,
+        body: '## Sales\n\n<Metric source="margin-card" />\n\nEnd.\n\n<Metric source="margin-card" />',
+        format: 'restricted-mdx',
+        schemaVersion: 1,
+        layouts: { version: 1, unified: true, defaultLayout: 'dashboard', dashboard: [{ id: 'v_1_margin-card', pageId: 'second' }, { id: 'v_0_margin-card' }] },
+    };
+    assert.throws(() => insertAnswer(content, 'New text', 'unknown'), /position/);
+    const next = { ...content, body: insertAnswer(content, 'New text', 'v_1_margin-card') };
+    next.layouts = reconcileLayouts(content, next, content.layouts);
+    placeAnswer(content, next, 'v_1_margin-card');
+    const items = reportLayoutItems(next, 'dashboard').items;
+    const pos = items.findIndex(item => item.placement.id === 'v_1_margin-card');
+    assert.equal(items[pos + 1].block.source, 'New text');
+    assert.equal(items[pos + 1].placement.pageId, 'second');
+    assert.match(insertAnswer(content, 'After the first metric', 'v_0_margin-card'), /After the first metric\n\nEnd\./);
+    assert.ok(insertAnswer(content, 'At the end').endsWith('At the end'));
+});

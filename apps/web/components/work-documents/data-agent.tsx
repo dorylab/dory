@@ -28,7 +28,8 @@ import { useAiAvailability, useAutomaticAi } from '@/lib/client/ai-availability'
 import { AiSetupNotice } from '@/components/ai-setup-notice';
 import type { ChatMetadata, ChatSubmission } from '@/lib/chat-context/types';
 import { readOnlyPrompt } from '@/lib/chat-context/work-queue';
-import { clearReportTarget, reportTargetParsers, reportTargetReference, type ReportTarget } from '@/lib/chat-context/report-target';
+import { flushReportDraft } from './report-draft-bridge';
+import { clearPromptContext, clearReportTarget, reportTargetParsers, reportTargetReference, type ReportTarget } from '@/lib/chat-context/report-target';
 import { authClient } from '@/lib/auth-client';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { WorkModelSelector } from './work-model-selector';
@@ -530,13 +531,16 @@ export function DataAgent() {
                                     search={search}
                                     reportTarget={target}
                                     missingTarget={Boolean(state.visualMode && !target)}
-                                    onClearTarget={() => void setState(clearReportTarget)}
+                                    onClearTarget={() => {
+                                        if (state.document) clearPromptContext(state.document, state.visualId ?? undefined);
+                                        void setState(clearReportTarget);
+                                    }}
                                     handoffDraft={handoffDraft}
                                     onBranch={branchQuestion}
                                     onLocate={origin => locateMatch({ ...origin, title: null, kind: 'message', snippet: '' })}
                                     onBranchSent={() => setHandoffDraft(null)}
                                     onDraftChange={setDirtyDraft}
-                                    blocked={!canEdit || editingReport}
+                                    blocked={!canEdit}
                                     ready={databases.ready && options.isSuccess && !unavailable}
                                     onBusy={value => {
                                         if (activeChatId.current === chatId) setBusy(value);
@@ -916,12 +920,18 @@ function AgentConversation({
             setTurnPending(true);
             onBusy(true);
             try {
+                const draft = documentId && !message.sourceMessageId && !message.regenerateMessageId ? await flushReportDraft(documentId) : null;
+                const references = message.references?.length
+                    ? message.references
+                    : documentId && reportRevision && !message.sourceMessageId && !message.regenerateMessageId
+                      ? [{ kind: 'report' as const, id: documentId, title: reports.find(item => item.id === documentId)?.title ?? 'Report', revision: reportRevision }]
+                      : [];
                 const metadata = {
-                    references: message.references?.length
-                        ? message.references
-                        : documentId && reportRevision && !message.sourceMessageId && !message.regenerateMessageId
-                          ? [{ kind: 'report' as const, id: documentId, title: reports.find(item => item.id === documentId)?.title ?? 'Report', revision: reportRevision }]
-                          : [],
+                    references: references.map(ref =>
+                        ref.kind === 'report' && ref.id === documentId && draft?.id && draft.expectedReportRevision === ref.revision
+                            ? { ...ref, workingDraft: { id: draft.id, revision: draft.revision, baseRevision: draft.baseRevision } }
+                            : ref,
+                    ),
                     mentionSpans: message.mentionSpans,
                     outputIntent: message.outputIntent ?? 'answer',
                     sourceMessageId: message.sourceMessageId,
@@ -1222,6 +1232,7 @@ function AgentConversation({
                                         reports={reports}
                                         busy={busy}
                                         onOpen={onOpenReport}
+                                        answerTarget={!blocked && !turnPending && !preparing ? { chatId, documentId, projectId: project?.id } : undefined}
                                         onCreateFromAnswer={
                                             reportEditing &&
                                             permissions?.report?.write &&

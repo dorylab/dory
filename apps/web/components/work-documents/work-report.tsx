@@ -1,6 +1,7 @@
 'use client';
 import { useWorkReportStage } from '@/components/work-documents/work-report-rollout';
 import { ReportAutomationButton } from './report-automation';
+import { needsLayoutConfirmation } from '@/lib/work-documents/report-editor-session';
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import dynamic from 'next/dynamic';
@@ -12,15 +13,17 @@ import type { ReportLayout, WorkDocumentView } from '@dory/shared/types/work-doc
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
 import { useLocale, useTranslations } from 'next-intl';
-import { createSerializer, parseAsInteger, parseAsString, useQueryState, useQueryStates } from 'nuqs';
+import { createSerializer, parseAsInteger, parseAsString, useQueryState } from 'nuqs';
 import { toast } from 'sonner';
 
-import { reportTargetUrl } from '@/lib/chat-context/report-target';
-import { layoutExport } from '@/lib/work-documents/report-layout';
+import { rememberPromptDraft, reportTargetUrl } from '@/lib/chat-context/report-target';
+import { reportWorkspaceRunId } from '@dory/shared/types/report-updates';
+import { useReportEditorDraft } from './use-report-editor-draft';
+import { layoutExport, toUnifiedReport } from '@/lib/work-documents/report-layout';
 import { workRequest } from '@/lib/work-documents/client';
-import { reportListParsers, serializeReportList } from '@/lib/work-documents/list-state';
+import { useReportListLink } from './report-navigation';
 import { renderWorkHtml } from '@/lib/work-documents/render';
-import { editableReport, parseReport, reportEmbeds } from '@/lib/work-documents/report-core';
+import { reportEvidenceParagraphs } from '@/lib/work-documents/evidence-groups';
 import type { ReportMode } from '@/lib/work-documents/report-blocks';
 import { reportRunWorkspacePath } from '@/lib/work-documents/workspace-url';
 import type { AgentWorkspaceTarget } from '@/lib/agent-runs/workspace-url';
@@ -47,6 +50,7 @@ const continueUrl = createSerializer({ document: parseAsString, revision: parseA
 type Detail = {
     workspace: (AgentWorkspaceTarget & { workId: string }) | null;
     editorOwnerId: string;
+    unifiedWrites?: boolean;
     document: WorkDocumentView;
     versions: Array<{ revision: number; version?: number; sourceChatId?: string | null; source: string; createdAt: string }>;
 };
@@ -86,11 +90,12 @@ export function WorkReport({
     const [layoutChoice, setLayoutChoice] = useState<{ id: string; layout: ReportLayout } | undefined>(() =>
         initialLayout ? { id: documentId, layout: initialLayout } : undefined,
     );
-    const [arranging, setArranging] = useState(false);
+    const [conversion, setConversion] = useState<'blocks' | 'source' | null>(null);
+    const u = useTranslations('UnifiedReport');
     const reportT = useTranslations('WorkDocuments.Report');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
     const router = useRouter();
-    const [listState] = useQueryStates(reportListParsers);
+    const listLink = useReportListLink();
     const client = useQueryClient();
     const key = ['work-document', organization, documentId];
     const query = useQuery({
@@ -155,18 +160,11 @@ export function WorkReport({
     });
     const [editorReady, setEditorReady] = useState(false);
     const editorRef = useRef<ReportEditorHandle>(null);
-    const [editing, setEditing] = useState<WorkDocumentView | null>(null);
-    const [editMode, setEditMode] = useState<'blocks' | 'source'>('blocks');
-    const [dirty, setDirty] = useState(false);
-    const [leaveDecision, setLeaveDecision] = useState<((leave: boolean) => void) | null>(null);
-    const leaveAfterSave = useRef(false);
-    const finishAfterSave = useRef(false);
-    const resolveLeave = (leave: boolean) => {
-        leaveAfterSave.current = false;
-        leaveDecision?.(leave);
-        setLeaveDecision(null);
-    };
-    const [saveError, setSaveError] = useState(false);
+    const unified = query.data?.unifiedWrites !== false && (interactive || Boolean(query.data?.document.content.layouts?.unified));
+    const mayEdit = Boolean(reportEditing && permissions?.report?.write && !query.data?.document.archivedAt && (unified || !query.data?.document.content.layouts?.unified));
+    const session = useReportEditorDraft(documentId, query.data?.editorOwnerId, query.data?.document, mayEdit && !historical && !changingDocument, unified, editorRef);
+    const { editing, editMode, saveError, setSaveError, dirty, change, flush } = session;
+    const [confirmDiscard, setConfirmDiscard] = useState(false);
     const [knowledgeDraft, setKnowledgeDraft] = useState<{ title: string; text: string } | null>(null);
     const reportBodyRef = useRef<HTMLDivElement>(null);
     const [evidenceSelection, setEvidenceSelection] = useState<ReportEvidenceSelection | null>(null);
@@ -175,42 +173,13 @@ export function WorkReport({
         onEditingChange?.(editingActive);
     }, [editingActive, onEditingChange]);
     useEffect(() => () => onEditingChange?.(false), [onEditingChange]);
-    const editRef = useRef(editing);
-    editRef.current = editing;
     const mutation = useMutation({
-        mutationFn: (body: unknown) => workRequest<{ document: WorkDocumentView }>(`/api/work-documents/${encodeURIComponent(documentId)}`, body),
-        onSuccess: async data => {
-            updates.current?.postMessage(data.document.revision);
-            client.setQueryData<Detail>(key, previous => (previous ? { ...previous, document: data.document } : undefined));
-            if (editRef.current) {
-                baseline.current = data.document;
-                const wasChangedDuringSave = editRef.current !== savingRef.current;
-                setEditing(previous =>
-                    previous
-                        ? wasChangedDuringSave
-                            ? {
-                                  ...previous,
-                                  revision: data.document.revision,
-                                  version: data.document.version,
-                                  content: {
-                                      ...previous.content,
-                                      evidence: data.document.content.evidence,
-                                      embeds: reportEmbeds(previous.content.visuals, data.document.content.evidence),
-                                  },
-                              }
-                            : data.document
-                        : null,
-                );
-                setDirty(wasChangedDuringSave);
-                if (wasChangedDuringSave) finishAfterSave.current = false;
-                if (!wasChangedDuringSave && recoveryKey) sessionStorage.removeItem(recoveryKey);
-                if (!wasChangedDuringSave && leaveAfterSave.current) resolveLeave(true);
-                if (!wasChangedDuringSave && finishAfterSave.current) {
-                    finishAfterSave.current = false;
-                    setEditing(null);
-                }
-            }
-            setSaveError(false);
+        mutationFn: session.save,
+        retry: false,
+        onSuccess: async saved => {
+            updates.current?.postMessage(saved.revision);
+            client.setQueryData<Detail>(key, previous => (previous ? { ...previous, document: saved } : undefined));
+            await setSelectedRevision(null);
             await Promise.all([
                 client.invalidateQueries({ queryKey: key }),
                 client.invalidateQueries({ queryKey: ['work-documents', organization] }),
@@ -218,30 +187,34 @@ export function WorkReport({
             ]);
         },
         onError: error => {
-            leaveAfterSave.current = false;
-            finishAfterSave.current = false;
-            setSaveError(true);
-            void query.refetch();
             toast.error(error.message);
+            if (error.message !== t('Evidence.ReviewRequired')) setSaveError(true);
+            if ((error as { status?: number }).status === 409) void query.refetch();
         },
     });
     const requestLeave = useCallback(async () => {
-        if (!((await editorRef.current?.requestLeave()) ?? true)) return false;
-        if (!dirty && !mutation.isPending) return Promise.resolve(true);
-        return new Promise<boolean>(resolve => {
-            setLeaveDecision((previous: ((leave: boolean) => void) | null) => {
-                previous?.(false);
-                return resolve;
-            });
-        });
-    }, [dirty, mutation.isPending]);
+        if (mutation.isPending) return false;
+        try {
+            await flush();
+            return true;
+        } catch (error) {
+            setSaveError(true);
+            toast.error(error instanceof Error ? error.message : t('Resources.SaveFailed'));
+            return false;
+        }
+    }, [flush, mutation.isPending, setSaveError, t]);
     useImperativeHandle(ref, () => ({ requestLeave }), [requestLeave]);
     const leaveReport = async (navigate: () => void) => {
-        if (!(await requestLeave())) return;
-        setEditing(null);
-        setDirty(false);
-        setSaveError(false);
-        navigate();
+        if (await requestLeave()) navigate();
+    };
+    const prompt = async (navigate: () => void) => {
+        try {
+            const draft = await flush();
+            if (draft && draft.expectedReportRevision === latestRevision) rememberPromptDraft(draft);
+            navigate();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : t('Resources.SaveFailed'));
+        }
     };
     const evidenceOpener = useRef<HTMLElement | null>(null);
     const openEvidence = (artifactId: string) => {
@@ -254,9 +227,7 @@ export function WorkReport({
     };
     const switchVersion = async (revision: number | null) => {
         if (!(await requestLeave())) return;
-        setEditing(null);
-        setDirty(false);
-        setSaveError(false);
+        session.reset();
         setKnowledgeDraft(null);
         setEvidenceSelection(null);
         await setSelectedPublication(null);
@@ -265,79 +236,29 @@ export function WorkReport({
     useEffect(() => {
         if (previousDocument.current === documentId) return;
         previousDocument.current = documentId;
-        setEditing(null);
-        setDirty(false);
-        setSaveError(false);
         setRestoreOpen(false);
         setEvidenceSelection(null);
-        recovered.current = null;
+        setConversion(null);
+        setConfirmDiscard(false);
     }, [documentId]);
-    const savingRef = useRef<WorkDocumentView | null>(null);
-    const { mutate, isPending } = mutation;
-    const save = useCallback(() => {
-        const current = editRef.current;
-        if (!current || isPending) return;
-        savingRef.current = current;
-        mutate({
-            action: 'save',
-            expectedRevision: current.revision,
-            draft: {
-                title: current.title,
-                format: current.content.format,
-                body: current.content.body,
-                markdown: current.content.body ?? current.content.markdown,
-                visuals: current.content.visuals,
-                layouts: current.content.layouts,
-                evidenceGroups: current.content.evidenceGroups?.map(({ id, references }) => ({ id, references })),
-                reviewedEvidenceGroupIds: current.content.reviewedEvidenceGroupIds,
-                status: 'ready',
-            },
-        });
-    }, [mutate, isPending]);
-    const recoveryKey = query.data?.editorOwnerId ? JSON.stringify(['report-editor', organization, query.data.editorOwnerId, documentId]) : null;
-    const recovered = useRef<string | null>(null);
-    const baseline = useRef<WorkDocumentView | null>(null);
-    const discard = () => {
-        if (recoveryKey) sessionStorage.removeItem(recoveryKey);
-        setEditing(null);
-        setDirty(false);
-        setSaveError(false);
+    const discard = async () => {
+        try {
+            await session.discard();
+            setConfirmDiscard(false);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : t('Conflict'));
+        }
     };
-    useEffect(() => {
-        if (historical || !recoveryKey || !query.data || changingDocument || recovered.current === recoveryKey) return;
-        recovered.current = recoveryKey;
-        try {
-            const raw = sessionStorage.getItem(recoveryKey);
-            if (!raw) return;
-            const draft: WorkDocumentView = JSON.parse(raw);
-            if (draft.id !== documentId || !draft.content) return;
-            if (selectedRevision !== null) void setSelectedRevision(null);
-            baseline.current = query.data.document;
-            setEditing(draft);
-            setDirty(true);
-            setEditMode(parseReport(draft.content.body ?? '', draft.content.visuals).diagnostics.length ? 'source' : 'blocks');
-            setSaveError(draft.revision !== query.data.document.revision);
-        } catch {
-            /* Unavailable browser storage does not prevent editing. */
-        }
-    }, [recoveryKey, historical, query.data, changingDocument, documentId, selectedRevision, setSelectedRevision]);
-    useEffect(() => {
-        if (editing?.id !== documentId || !dirty || !recoveryKey) return;
-        try {
-            sessionStorage.setItem(recoveryKey, JSON.stringify(editing));
-        } catch {
-            /* Keep in-memory edits when storage is full. */
-        }
-    }, [editing, dirty, recoveryKey, documentId]);
+    const localEdits = session.pending;
     useEffect(() => {
         const warn = (event: BeforeUnloadEvent) => {
-            if (dirty || editorRef.current?.hasPendingChanges()) event.preventDefault();
+            if (localEdits || editorRef.current?.hasPendingChanges()) event.preventDefault();
         };
         const guard = (event: MouseEvent) => {
             if (event.target instanceof Element && event.target.closest('[data-report-evidence-navigation]')) return;
             if (event.target instanceof Element && event.target.closest('[data-evidence], [data-evidence-group], a[href^="dory://evidence/"], a[href^="dory://evidence-group/"]'))
                 return;
-            if ((dirty || editorRef.current?.hasPendingChanges()) && event.target instanceof Element && event.target.closest('a[href]')) {
+            if ((localEdits || editorRef.current?.hasPendingChanges()) && event.target instanceof Element && event.target.closest('a[href]')) {
                 event.preventDefault();
                 event.stopPropagation();
                 const link = event.target.closest<HTMLAnchorElement>('a[href]');
@@ -357,14 +278,13 @@ export function WorkReport({
             window.removeEventListener('beforeunload', warn);
             window.document.removeEventListener('click', guard, true);
         };
-    }, [dirty, requestLeave, router]);
-    const isEditing = reportEditing && Boolean(permissions?.report?.write) && !historical && !changingDocument && Boolean(editing);
+    }, [localEdits, requestLeave, router]);
+    const isEditing = mayEdit && !historical && !changingDocument && Boolean(editing && editing.id === documentId);
     const sourceMode = isEditing && editMode === 'source';
-    const layoutEditing = isEditing && arranging && !sourceMode;
     const viewPending = historical && historyQuery.isPending;
     const viewError = historical ? historyQuery.error : null;
     const viewUnavailable = viewPending || Boolean(viewError);
-    const document = (!historical && !changingDocument ? editing : null) ?? (historical ? historyQuery.data?.document : undefined) ?? query.data?.document;
+    const document = (isEditing ? editing : null) ?? (historical ? historyQuery.data?.document : undefined) ?? query.data?.document;
     useEffect(() => {
         if (!document || !window.location.hash) return;
         const focus = decodeURIComponent(window.location.hash.slice(1));
@@ -390,40 +310,28 @@ export function WorkReport({
         );
     if (!document) return null;
     const preferredLayout = layoutChoice?.id === documentId ? layoutChoice.layout : (document.content.layouts?.defaultLayout ?? 'document');
-    const layout = !interactive && preferredLayout === 'slides' ? 'document' : preferredLayout;
-    const change = (next: WorkDocumentView) => {
-        setEditing(next);
-        const changed = next.title !== baseline.current?.title || JSON.stringify(next.content) !== JSON.stringify(baseline.current?.content);
-        setDirty(changed);
-        if (!changed && recoveryKey) sessionStorage.removeItem(recoveryKey);
-        setSaveError(false);
-    };
-    const switchMode = async (mode: ReportMode, arrange = false) => {
-        if (mode !== 'view' && (!reportEditing || !permissions?.report?.write)) return;
-        if (mode === (isEditing ? editMode : 'view') && arranging === arrange) return;
-        if (historical && mode !== 'view') {
+    const layout = !interactive && preferredLayout === 'slides' ? (document.content.layouts?.unified ? 'dashboard' : 'document') : preferredLayout;
+    const switchMode = async (mode: ReportMode, accepted = false) => {
+        if (mode === 'view') {
+            if (await requestLeave()) session.reset();
+            return;
+        }
+        if (!mayEdit) return;
+        if (historical) {
             setRestoreOpen(true);
             return;
         }
-        if (mode === 'view') {
-            if (await requestLeave()) discard();
+        if (!accepted && !isEditing && unified && needsLayoutConfirmation(document.content.layouts)) {
+            setConversion(mode);
             return;
         }
-        if (!((await editorRef.current?.requestLeave()) ?? true)) return;
-        const content = editableReport(editRef.current?.content ?? document.content);
-        if (mode === 'blocks' && parseReport(content.body ?? '', content.visuals).diagnostics.length) {
-            toast.error(reportT('FixSourceFirst'));
-            return;
-        }
-        // Both editing surfaces share the same draft. Entering an editor alone is not a mutation.
-        if (!editRef.current) {
+        try {
             if (selectedRevision !== null) await setSelectedRevision(null);
-            baseline.current = { ...structuredClone(document), content };
-            setEditing(baseline.current);
+            await session.enter(mode, accepted);
+            setLayoutChoice(undefined);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : t('Conflict'));
         }
-        finishAfterSave.current = false;
-        setArranging(arrange);
-        setEditMode(mode);
     };
     const exportReport = async (format: 'html' | 'pdf' | 'markdown' | 'mdx') => {
         if (!permissions?.exports.run || viewUnavailable) return;
@@ -461,20 +369,28 @@ export function WorkReport({
             toast.error(error instanceof Error ? error.message : reportT('Invalid'));
         }
     };
-    const workspace = permissions?.sql.read ? (historical ? historyQuery.data : query.data)?.workspace : null;
+    const draftConnection = document.content.evidence.find(item => item.connectionId)?.connectionId;
+    const workspace = permissions?.sql.read
+        ? historical
+            ? historyQuery.data?.workspace
+            : (query.data?.workspace ?? (draftConnection ? { workId: reportWorkspaceRunId(document.id), connectionId: draftConnection } : null))
+        : null;
+    const workspaceLink = (href: string) => (presentation === 'standalone' ? listLink(href) : href);
     const openAt = (origin: { artifactId?: string; componentId?: string; section?: string } = {}) => {
         if (workspace)
             void leaveReport(() =>
                 router.push(
-                    reportRunWorkspacePath(
-                        organization,
-                        {
-                            documentId: document.id,
-                            revision: document.revision,
-                            artifactId: origin.artifactId ?? '',
-                            componentId: origin.componentId,
-                        },
-                        { ...workspace, historical, section: origin.section },
+                    workspaceLink(
+                        reportRunWorkspacePath(
+                            organization,
+                            {
+                                documentId: document.id,
+                                revision: document.revision,
+                                artifactId: origin.artifactId ?? '',
+                                componentId: origin.componentId,
+                            },
+                            { ...workspace, historical, section: origin.section },
+                        ),
                     ),
                     { scroll: false },
                 ),
@@ -482,14 +398,14 @@ export function WorkReport({
     };
     const openWorkspace = () => openAt();
     const startPrompt: ReportPrompt = (id, mode, newWork = false) => {
-        void leaveReport(() => {
+        void prompt(() => {
             if (onVisualPrompt) onVisualPrompt(id, mode, newWork, layout);
             else router.push(reportTargetUrl(organization, document, id, mode, newWork, layout));
         });
     };
     const actions = {
         onPrompt: permissions?.work?.write && !busy && !document.archivedAt ? startPrompt : undefined,
-        canEdit: Boolean(reportEditing && !historical && permissions?.report?.write),
+        canEdit: mayEdit && !historical,
         onSql: reportEditing && workspace ? openAt : undefined,
         onEvidence: openEvidence,
     };
@@ -501,6 +417,7 @@ export function WorkReport({
                     document={document}
                     selection={evidenceSelection}
                     run={workspace ? { ...workspace, historical } : undefined}
+                    workspaceLink={workspaceLink}
                     returnFocusRef={evidenceOpener}
                     organization={organization}
                     onClose={() => setEvidenceSelection(null)}
@@ -513,55 +430,109 @@ export function WorkReport({
                 />
             ) : null}
             <div className={cn('min-w-0', sourceMode && 'flex h-full min-h-0 flex-col')}>
-                <AlertDialog
-                    open={Boolean(leaveDecision)}
-                    onOpenChange={open => {
-                        if (!open) resolveLeave(false);
-                    }}
-                >
+                <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
                     <AlertDialogContent>
                         <AlertDialogHeader>
-                            <AlertDialogTitle>{t('Resources.UnsavedTitle')}</AlertDialogTitle>
-                            <AlertDialogDescription>{t('Resources.UnsavedDescription')}</AlertDialogDescription>
+                            <AlertDialogTitle>{t('Resources.Discard')}</AlertDialogTitle>
+                            <AlertDialogDescription>{u('discard')}</AlertDialogDescription>
                         </AlertDialogHeader>
-                        {saveError || editingConflict ? (
-                            <p role="alert" className="text-sm text-destructive">
-                                {t('Resources.SaveFailed')}
-                            </p>
-                        ) : null}
                         <AlertDialogFooter>
-                            <Button variant="ghost" onClick={() => resolveLeave(false)}>
+                            <Button variant="ghost" onClick={() => setConfirmDiscard(false)}>
                                 {t('VersionHistory.KeepEditing')}
                             </Button>
-                            <Button
-                                variant="outline"
-                                disabled={mutation.isPending}
-                                onClick={() => {
-                                    discard();
-                                    resolveLeave(true);
-                                }}
-                            >
+                            <Button variant="destructive" onClick={() => void discard()}>
                                 {t('Resources.Discard')}
+                            </Button>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+                <AlertDialog
+                    open={!!conversion}
+                    onOpenChange={open => {
+                        if (!open) setConversion(null);
+                    }}
+                >
+                    <AlertDialogContent className="max-h-[85dvh] overflow-auto sm:max-w-4xl">
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>{u('convertTitle')}</AlertDialogTitle>
+                            <AlertDialogDescription>{u('convertDescription')}</AlertDialogDescription>
+                        </AlertDialogHeader>
+                        {conversion && (
+                            <div className="work-prose max-h-[50dvh] overflow-auto rounded-md border p-4">
+                                <ReportLayoutView
+                                    layout="dashboard"
+                                    content={toUnifiedReport(document.content)}
+                                    canEdit={false}
+                                    onEvidence={openEvidence}
+                                    onGroup={openEvidenceGroup}
+                                />
+                            </div>
+                        )}
+                        <AlertDialogFooter>
+                            <Button variant="ghost" onClick={() => setConversion(null)}>
+                                {t('Resources.Cancel')}
                             </Button>
                             <Button
                                 onClick={() => {
-                                    leaveAfterSave.current = true;
-                                    if (!mutation.isPending) {
-                                        if (!dirty) resolveLeave(true);
-                                        else save();
-                                    }
+                                    if (conversion) void switchMode(conversion, true);
+                                    setConversion(null);
                                 }}
-                                disabled={mutation.isPending}
                             >
-                                {t('Resources.SaveAndContinue')}
+                                {u('edit')}
                             </Button>
                         </AlertDialogFooter>
                     </AlertDialogContent>
                 </AlertDialog>
                 <ReportToolbar
-                    moreActions={!isEditing && !viewUnavailable && <ReportPublishButton document={document} layout={layout} disabled={busy || restore.isPending} />}
                     layout={layout}
-                    canEdit={Boolean(reportEditing && permissions?.report?.write)}
+                    canEdit={mayEdit && session.ready}
+                    presentationControl={
+                        !viewUnavailable && !isEditing && interactive ? (
+                            <ReportLayoutPicker
+                                layout={layout}
+                                onChange={choice =>
+                                    setLayoutChoice({
+                                        id: documentId,
+                                        layout:
+                                            choice === 'slides'
+                                                ? 'slides'
+                                                : document.content.layouts?.defaultLayout === 'slides'
+                                                  ? 'document'
+                                                  : (document.content.layouts?.defaultLayout ?? 'document'),
+                                    })
+                                }
+                            />
+                        ) : undefined
+                    }
+                    refresh={
+                        !viewUnavailable && !isEditing && interactive && permissions?.report?.write && !historical && !document.archivedAt ? (
+                            <ReportRefresh
+                                layout={layout}
+                                documentId={document.id}
+                                revision={document.revision}
+                                content={document.content}
+                                busy={busy || restore.isPending}
+                                onApplied={() => void setSelectedRevision(null)}
+                            />
+                        ) : undefined
+                    }
+                    moreActions={
+                        !isEditing && !viewUnavailable ? (
+                            <>
+                                {actions.onPrompt && (
+                                    <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => startPrompt('', 'ask', true)}>
+                                        {layoutT('newWork')}
+                                    </Button>
+                                )}
+                                <ReportAutomationButton showLabel documentId={document.id} revision={document.revision} layout={layout} disabled={busy || restore.isPending} />
+                                <ReportPublishButton document={document} layout={layout} disabled={busy || restore.isPending} />
+                                {reportEditing && <ReportSaveAsButton document={document} chatId={activeChatId} onSaved={onCopy} disabled={busy || restore.isPending} />}
+                            </>
+                        ) : undefined
+                    }
+                    canUndo={Boolean(session.draft?.state.canvas?.undo) && !session.pending}
+                    onUndo={() => void session.undo().catch(error => toast.error(error.message))}
+                    pending={session.pending}
                     canWork={Boolean(permissions?.work?.write)}
                     onOpenWorkspace={openWorkspace}
                     workspaceAvailable={reportEditing && Boolean(workspace)}
@@ -576,12 +547,15 @@ export function WorkReport({
                     disabled={busy || restore.isPending || Boolean(document.archivedAt)}
                     versions={versions}
                     latestRevision={latestRevision}
-                    onCancel={discard}
+                    onCancel={() => {
+                        if (dirty || editorRef.current?.hasPendingChanges()) setConfirmDiscard(true);
+                        else session.reset();
+                    }}
                     onSourceChat={id => void leaveReport(() => router.push(continueUrl(`/${organization}/work`, { chat: id })))}
                     canExport={Boolean(permissions?.exports.run) && !dirty && !viewUnavailable && !busy && !restore.isPending}
-                    onBack={() => void leaveReport(() => router.push(serializeReportList(`/${organization}/reports`, listState)))}
+                    onBack={() => void leaveReport(() => router.push(listLink(`/${organization}/reports`)))}
                     onContinue={() =>
-                        void leaveReport(() => {
+                        void prompt(() => {
                             if (onContinue) onContinue('', { id: document.id, title: document.title, revision: document.revision, version: document.version });
                             else router.push(reportTargetUrl(organization, document, '', 'ask', false, layout));
                         })
@@ -590,65 +564,26 @@ export function WorkReport({
                     mode={isEditing ? editMode : 'view'}
                     onMode={mode => void switchMode(mode)}
                     onEdit={() => {
-                        if (!dirty) discard();
-                        else {
-                            finishAfterSave.current = true;
-                            save();
-                        }
+                        if (!dirty && !editorRef.current?.hasPendingChanges()) session.reset();
+                        else mutation.mutate();
                     }}
                     onVersion={revision => void switchVersion(revision)}
                     onExport={format => void exportReport(format)}
-                    editorReady={editorReady && !layoutEditing}
+                    editorReady={editorReady}
                     onInsert={type => editorRef.current?.insert(type)}
                 />
                 <div
                     className={cn(
                         'w-full px-4 sm:px-6',
-                        sourceMode ? 'flex min-h-0 flex-1 flex-col pb-4' : layout !== 'document' ? 'mx-auto max-w-[1480px] pb-8' : 'mx-auto max-w-[960px] pb-8',
+                        sourceMode
+                            ? 'flex min-h-0 flex-1 flex-col pb-4'
+                            : layout !== 'document' || document.content.layouts?.unified
+                              ? 'mx-auto max-w-[1480px] pb-8'
+                              : 'mx-auto max-w-[960px] pb-8',
                     )}
                     data-testid="report-content"
                 >
-                    {!viewUnavailable && (!isEditing || layoutEditing) && (
-                        <div className="mb-4 flex flex-wrap items-center gap-2">
-                            <ReportLayoutPicker layout={layout} onChange={choice => setLayoutChoice({ id: documentId, layout: choice })} />
-                            {!layoutEditing && (
-                                <>
-                                    {actions.canEdit && (
-                                        <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            className="h-7 px-2 text-xs"
-                                            disabled={busy || !!document.archivedAt || restore.isPending}
-                                            data-testid="report-arrange"
-                                            onClick={() => void switchMode('blocks', true)}
-                                        >
-                                            {layoutT('arrange')}
-                                        </Button>
-                                    )}
-                                    <div className="ml-auto flex flex-wrap items-center gap-2">
-                                        {actions.onPrompt && (
-                                            <Button variant="ghost" className="h-7 px-2 text-xs" size="sm" onClick={() => startPrompt('', 'ask', true)}>
-                                                {layoutT('newWork')}
-                                            </Button>
-                                        )}
-                                        {interactive && permissions?.report?.write && !historical && !document.archivedAt && (
-                                            <ReportRefresh
-                                                layout={layout}
-                                                documentId={document.id}
-                                                revision={document.revision}
-                                                content={document.content}
-                                                busy={busy || restore.isPending}
-                                                onApplied={() => void setSelectedRevision(null)}
-                                            />
-                                        )}
-                                        <ReportAutomationButton documentId={document.id} revision={document.revision} layout={layout} disabled={busy || restore.isPending} />
-                                        {reportEditing && <ReportSaveAsButton document={document} chatId={activeChatId} onSaved={onCopy} disabled={busy || restore.isPending} />}
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    )}
-                    {!viewUnavailable && !isEditing && !historical && permissions?.report?.write && !document.archivedAt && (
+                    {!viewUnavailable && !historical && permissions?.report?.write && !document.archivedAt && (
                         <ReportEditReview documentId={documentId} busy={busy} onApplied={() => void setSelectedRevision(null)} />
                     )}
                     <AlertDialog
@@ -698,12 +633,10 @@ export function WorkReport({
                             )}
                             <Button
                                 variant="outline"
-                                onClick={() =>
-                                    void leaveReport(() => {
-                                        discard();
-                                        void query.refetch();
-                                    })
-                                }
+                                onClick={() => {
+                                    if (dirty) setConfirmDiscard(true);
+                                    else void query.refetch();
+                                }}
                             >
                                 {t('Reload')}
                             </Button>
@@ -738,6 +671,34 @@ export function WorkReport({
                                     </Button>
                                 </div>
                             )}
+                            {isEditing && session.draft?.state.proseNeedsReview && (
+                                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm" role="status">
+                                    {t('Analysis.ReviewNeeded')}
+                                    <Button size="sm" variant="outline" disabled={session.pending} onClick={() => change(document, true)}>
+                                        {t('Analysis.Reviewed')}
+                                    </Button>
+                                </div>
+                            )}
+                            {isEditing &&
+                                document.content.evidenceGroups?.some(group => group.needsReview) &&
+                                !document.content.diagnostics?.length &&
+                                reportEvidenceParagraphs(document.content.body ?? document.content.markdown)
+                                    .filter(row => row.groupId && document.content.evidenceGroups?.some(group => group.id === row.groupId && group.needsReview))
+                                    .map(row => (
+                                        <div key={row.groupId} className="mb-2 flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
+                                            <button className="min-w-0 flex-1 truncate text-start underline" type="button" onClick={() => openEvidenceGroup(row.groupId!)}>
+                                                {row.text}
+                                            </button>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={session.pending}
+                                                onClick={() => change({ ...document, content: { ...document.content, reviewedEvidenceGroupIds: [row.groupId!] } })}
+                                            >
+                                                {u('review')}
+                                            </Button>
+                                        </div>
+                                    ))}
                             {document.content.evidenceGroups?.some(group => group.needsReview) ? (
                                 <p role="status" className="mb-3 text-sm text-muted-foreground">
                                     {evidenceT('ReviewRequired')}
@@ -761,26 +722,19 @@ export function WorkReport({
                                     }
                                 }}
                             >
-                                {isEditing && !layoutEditing ? (
+                                {isEditing ? (
                                     <ReportEditor
+                                        key={documentId + ':' + session.generation}
                                         ref={editorRef}
-                                        onReadyChange={setEditorReady}
-                                        mode={editMode}
-                                        dashboard={layout === 'dashboard'}
-                                        renderActions={visual => <VisualActions {...actions} visual={visual} />}
-                                        onSource={() => void switchMode('source')}
-                                        documentId={documentId}
-                                        content={document.content}
-                                        onChange={content => change({ ...document, content })}
-                                        onEvidenceGroup={openEvidenceGroup}
-                                    />
-                                ) : layoutEditing || layout !== 'document' || document.content.layouts?.document || document.content.visuals.some(visual => visual.simulation) ? (
-                                    <ReportLayoutView
-                                        key={[document.id, layout, layoutEditing, layout === 'slides' && !historical ? 'live' : document.revision].join(':')}
-                                        context={{ documentId: document.id, revision: document.revision, ownerId: query.data?.editorOwnerId ?? '', historical }}
-                                        onExit={() => setLayoutChoice({ id: documentId, layout: 'document' })}
+                                        onSql={actions.onSql}
+                                        onPrompt={actions.onPrompt}
+                                        onArrange={
+                                            unified && !needsLayoutConfirmation(document.content.layouts)
+                                                ? layouts => change({ ...document, content: { ...document.content, layouts } })
+                                                : undefined
+                                        }
                                         onSimulation={
-                                            layoutEditing
+                                            interactive
                                                 ? (id, simulation) =>
                                                       change({
                                                           ...document,
@@ -791,11 +745,28 @@ export function WorkReport({
                                                       })
                                                 : undefined
                                         }
+                                        onReadyChange={setEditorReady}
+                                        mode={editMode}
+                                        onSource={() => void switchMode('source')}
+                                        documentId={documentId}
+                                        content={document.content}
+                                        onChange={content => change({ ...document, content })}
+                                        onEvidenceGroup={openEvidenceGroup}
+                                    />
+                                ) : layout !== 'document' || document.content.layouts?.document || document.content.visuals.some(visual => visual.simulation) ? (
+                                    <ReportLayoutView
+                                        key={[document.id, historical ? document.revision : 'live'].join(':')}
+                                        context={{ documentId: document.id, revision: document.revision, ownerId: query.data?.editorOwnerId ?? '', historical }}
+                                        onExit={() =>
+                                            setLayoutChoice({
+                                                id: documentId,
+                                                layout: document.content.layouts?.defaultLayout === 'slides' ? 'document' : (document.content.layouts?.defaultLayout ?? 'document'),
+                                            })
+                                        }
                                         {...actions}
                                         layout={layout}
                                         content={document.content}
                                         onGroup={openEvidenceGroup}
-                                        onArrange={layoutEditing ? layouts => change({ ...document, content: { ...document.content, layouts } }) : undefined}
                                     />
                                 ) : (
                                     <ReportBody

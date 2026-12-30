@@ -1,11 +1,11 @@
-import { requireReportContentWrite, requireWorkReportStage } from '@/lib/server/work-report-rollout';
+import { requireReportContentWrite, requireWorkReportStage, unifiedReportWritesEnabled } from '@/lib/server/work-report-rollout';
 import { createHash } from 'node:crypto';
 import { translate } from '@dory/i18n/translate';
 import { routing, type Locale } from '@dory/i18n/routing';
 import type { DBService } from '@dory/database';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { canReadAttachmentSource } from '@dory/shared/types/chat-attachment';
-import type { AnalysisScope, WorkDocumentContent, WorkEvidence } from '@dory/shared/types/work-document';
+import type { AnalysisScope, WorkDocumentContent, WorkDocumentView, WorkEvidence } from '@dory/shared/types/work-document';
 import { getAnalysisKnowledgeModelIds, isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
 import { z } from 'zod';
 
@@ -26,14 +26,15 @@ import { appliedFromEvents } from '@/lib/agent-runs/applied-knowledge';
 import { assertProjectReport, projectKnowledgeAllowed } from './work-project-context';
 import { reportChatChartAxes, resolveReportChatCharts } from './report-chat-charts';
 import { listWorkSources } from './work-sources';
+import { initialReportLayout } from './unified-report';
 
 type Owner = { organizationId: string; userId: string };
-export const emptyWorkContent = (layout?: 'dashboard' | 'document'): WorkDocumentContent => ({
+export const emptyWorkContent = (layout?: 'dashboard' | 'document', organizationId?: string): WorkDocumentContent => ({
     markdown: '',
     visuals: [],
     evidence: [],
     knowledge: [],
-    ...(layout ? { layouts: { version: 1, defaultLayout: layout } } : {}),
+    layouts: initialReportLayout(layout, organizationId),
 });
 
 export async function validateAnalysisScope(db: DBService, owner: Owner, raw: unknown, feature: 'report' | 'work' | 'project' = 'work'): Promise<AnalysisScope> {
@@ -105,21 +106,20 @@ export async function reportEvidenceCandidates(db: DBService, input: Owner & { d
     return { artifacts: [...candidates.values()] };
 }
 
-export async function saveWorkDraft(
-    db: DBService,
-    input: Owner & {
-        documentId: string;
-        expectedRevision: number;
-        draft: z.infer<typeof workDraftSchema>;
-        source: 'agent' | 'user';
-        runId?: string;
-        requestId?: string;
-        writeKey?: string;
-        scope?: AnalysisScope;
-        locale?: Locale;
-        chatMessages?: readonly unknown[];
-    },
-) {
+type ReportWriteInput = Owner & {
+    documentId: string;
+    expectedRevision: number;
+    draft: z.infer<typeof workDraftSchema>;
+    source: 'agent' | 'user';
+    runId?: string;
+    requestId?: string;
+    writeKey?: string;
+    scope?: AnalysisScope;
+    locale?: Locale;
+    chatMessages?: readonly unknown[];
+};
+
+export async function saveWorkDraft(db: DBService, input: ReportWriteInput) {
     await assertDocumentWrite(input);
     const requestKey =
         input.source === 'user'
@@ -133,10 +133,25 @@ export async function saveWorkDraft(
         if (saved) return saved;
     }
     const existing = input.requestId ? await db.workDocuments.agentView({ ...input, requestId: input.requestId }) : await db.workDocuments.get(input);
+    const { update, sourceChatId } = await prepareWorkDraft(db, input, existing);
+    const write = { ...update, requestKey };
+    return input.source === 'agent' && input.requestId ? db.workDocuments.stageAgent({ ...write, requestId: input.requestId, sourceChatId }) : db.workDocuments.update(write);
+}
+
+/** Resolve sources and validate the editor payload without creating a formal version. */
+export async function prepareWorkDraft(
+    db: DBService,
+    input: ReportWriteInput,
+    existing: Pick<WorkDocumentView, 'id' | 'content' | 'scope' | 'chatId' | 'title' | 'revision' | 'status'>,
+    selectedCharts?: ReturnType<typeof resolveReportChatCharts>,
+) {
     if (input.source === 'agent' && input.scope?.projectId) await assertProjectReport(db, input, input.scope, existing, existing.chatId);
     if (existing.revision !== input.expectedRevision) throw new DatabaseError('Report changed. Read the latest version before editing.', 409);
     const draft = workDraftSchema.parse(input.draft);
     const layouts = draft.layouts ?? existing.content.layouts;
+    if ((layouts?.unified || existing.content.layouts?.unified) && !unifiedReportWritesEnabled(input.organizationId, !existing.content.layouts?.unified))
+        throw new DatabaseError('Unified report editing is paused.', 409);
+    if (existing.content.layouts?.unified && !layouts?.unified) throw new DatabaseError('This report uses a newer layout. Reopen it before editing.', 409);
     // Workspace chart projections are computed from trusted immutable results, never accepted as client data.
     for (const visual of draft.visuals) {
         const previous = existing.content.visuals.find(item => item.id === visual.id);
@@ -151,7 +166,7 @@ export async function saveWorkDraft(
 
     if (input.source !== 'user' && draft.reviewedEvidenceGroupIds?.length) throw new DatabaseError('Only a person can mark evidence as reviewed.', 403);
     const sourceBody = draft.format === 'restricted-mdx' ? (draft.body ?? draft.markdown) : draft.markdown;
-    let chatCharts: ReturnType<typeof resolveReportChatCharts> | undefined;
+    let chatCharts = selectedCharts;
     if (input.source === 'agent' && existing.chatId && sourceBody.includes('dory://chart/')) {
         const history = await db.chat.listMessages({ ...input, sessionId: existing.chatId });
         const converted = resolveReportChatCharts(
@@ -465,17 +480,16 @@ export async function saveWorkDraft(
     };
     if (input.source === 'agent' && draft.status === 'ready') await checkReportClaims(content, existing.status === 'ready' ? existing.content : emptyWorkContent());
     if (layouts) content.layouts = reconcileLayouts(existing.content, content, layouts);
-    requireReportContentWrite(existing.content, content);
+    requireReportContentWrite(existing.content, content, input.organizationId);
     if (Buffer.byteLength(JSON.stringify(content), 'utf8') > 4_000_000) throw new DatabaseError('Report snapshot is too large. Use smaller aggregated results.', 400);
     const update = {
         ...input,
-        requestKey,
         title: draft.title,
         content,
         scope: scope.connectionMode === 'auto' ? { ...scope, connectionIds: [...new Set(evidence.flatMap(item => (item.connectionId ? [item.connectionId] : [])))] } : scope,
         status: draft.status,
     };
-    return input.source === 'agent' && input.requestId ? db.workDocuments.stageAgent({ ...update, requestId: input.requestId, sourceChatId }) : db.workDocuments.update(update);
+    return { update, sourceChatId };
 }
 
 /** Explicit promotion of a historical run; old runs are never migrated automatically. */

@@ -217,6 +217,25 @@ test('report jobs on real SQLite and application persistence', async t => {
         const publication = { days: 1, layout: 'document', title: 'Revenue', locale: 'en', revision, itemIds: [items[0].placement.id], actions: ['subscribe', 'download'] };
         const { share } = await publishReport(db, access, doc.id, { ...publication, kind: 'organization', follow: true });
         const sub = { ...form, revision: undefined, bindings: [], shareId: share.id, formats: ['link', 'metrics'] };
+        await t.test('desktop delivery checks the background identity even when the publisher is a workspace member', async () => {
+            const originalProfile = process.env.DORY_STORAGE_PROFILE;
+            const originalPath = process.env.DORY_DESKTOP_USER_DATA_PATH;
+            process.env.DORY_STORAGE_PROFILE = 'desktop';
+            process.env.DORY_DESKTOP_USER_DATA_PATH = directory;
+            try {
+                const preview = () => command({ ...sub, action: 'preview' });
+                await assert.rejects(preview, /Shared content unavailable/);
+                await database.update(schema.user).set({ isAnonymous: true }).where(eq(schema.user.id, owner.userId));
+                const result = await preview();
+                assert.ok('preview' in result && result.preview?.text.includes('35'));
+            } finally {
+                if (originalProfile === undefined) delete process.env.DORY_STORAGE_PROFILE;
+                else process.env.DORY_STORAGE_PROFILE = originalProfile;
+                if (originalPath === undefined) delete process.env.DORY_DESKTOP_USER_DATA_PATH;
+                else process.env.DORY_DESKTOP_USER_DATA_PATH = originalPath;
+                await database.update(schema.user).set({ isAnonymous: false }).where(eq(schema.user.id, owner.userId));
+            }
+        });
         await t.test('follow subscriptions wait for a successful batch, isolate recipients and stop on revoke', async () => {
             const p = await command({ ...sub, action: 'preview' });
             assert.ok('preview' in p && p.preview?.text.includes('35'));
@@ -247,13 +266,33 @@ test('report jobs on real SQLite and application persistence', async t => {
             const [first] = (await repo.list(viewer)).find(j => j.id === job.id)!.runs;
             assert.equal(first.state, 'accepted');
             assert.equal(first.readAt, null);
-            const read = { action: 'read', id: job.id, expected: job.updatedAt.toISOString(), runId: first.id };
+            const inbox = async () => (await schedules(db, viewer)).jobs.find(j => j.id === job.id)!;
+            const listed = await inbox();
+            assert.ok(first.finishedAt);
+            assert.equal(listed.runs[0].finishedAt, first.finishedAt.toISOString());
+            assert.equal(listed.runs[0].readAt, null);
+            const read = { action: 'read', id: job.id, expected: listed.updatedAt, runId: first.id };
+            const otherAdmin = { ...viewer, userId: 'admin' };
+            assert.ok(!(await schedules(db, otherAdmin)).jobs.some(j => j.id === job.id));
+            await assert.rejects(scheduleCommand(db, otherAdmin, read, signal));
+            assert.equal((await inbox()).runs[0].readAt, null);
             const opened = await command(read);
             assert.ok('preview' in opened && opened.preview?.text.includes('35'));
             await executeClaim(db, await run(job.id));
             const attempts = (await repo.list(viewer)).find(j => j.id === job.id)!.runs;
             assert.equal(attempts[0].state, 'skipped');
             assert.ok(attempts[1].readAt);
+            await executeClaim(db, await run(personal.id));
+            await executeClaim(db, await run(job.id));
+            const more = await inbox();
+            const accepted = more.runs.filter(r => r.state === 'accepted');
+            assert.equal(accepted.length, 2);
+            assert.equal(accepted[0].readAt, null);
+            assert.deepEqual(await command({ ...read, expected: more.updatedAt }), opened);
+            assert.deepEqual(
+                (await inbox()).runs.filter(r => r.state === 'accepted').map(r => !!r.readAt),
+                [false, true],
+            );
             const pending = await run(job.id);
             await db.reportShares.revoke({ ...target, shareId: share.id });
             await executeClaim(db, pending);

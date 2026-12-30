@@ -298,28 +298,10 @@ export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], 
         const source = visualSource(placement.binding?.sourceVisualId ?? block.visualId);
         return source && state(source).mode ? [placement.id] : [];
     });
-    return {
-        content,
-        authorization,
-        activeTab,
-        interactive,
-        pages,
-        filters,
-        currentItems,
-        active,
-        all,
-        tables,
-        unavailableIds,
-        config,
-        toolbar,
-        controls,
-        state,
-        visualSource,
-        ownPlacement,
-        canRead,
-    };
+    return { content, authorization, activeTab, interactive, pages, filters, currentItems, active, all, tables, unavailableIds, config, toolbar, controls, state, visualSource, ownPlacement, canRead };
 }
 export type DashboardState = ReturnType<typeof useDashboard>;
+export type VisualSelection = { pageId?: string; filters?: ReportFilter[]; point?: { column: string; value: string } };
 export const reportCardClass = 'min-w-0 rounded-lg border bg-card p-4 text-card-foreground shadow-xs';
 
 function Drilldown({ source, path, columns, setPath }: { source: WorkEvidence; path: string[]; columns: string[]; setPath: (values: string[]) => void }) {
@@ -400,20 +382,21 @@ export function DashboardCard({
     item: LayoutItem;
     visual: WorkVisual;
     state: DashboardState;
-    actions?: ReactNode;
+    actions?: (context: VisualSelection) => ReactNode;
     presenting?: boolean;
     onEditComponent?: (visual: WorkVisual) => void;
 }) {
     const t = useTranslations('ReportDashboard');
     const explore = useTranslations('ReportExplore');
     const [path, setPath] = useState<string[]>([]);
+    const [point, setPoint] = useState<string>();
     const edit = onEditComponent && <ReportComponentEdit inline visual={visual} onEdit={() => onEditComponent(visual)} />;
     if (!state.interactive) {
         const evidence = state.visualSource(visual.id);
         return evidence ? (
             <div className="group relative min-w-0">
                 {edit}
-                {actions}
+                {actions?.({})}
                 <ReportVisual placementId={item.placement.id} visual={visual} evidence={evidence} />
             </div>
         ) : (
@@ -456,7 +439,11 @@ export function DashboardCard({
     return (
         <div className="group relative min-w-0">
             {edit}
-            {actions}
+            {actions?.({
+                filters: projected.status === 'filtered' ? chosen : [],
+                pageId: state.activeTab?.id,
+                point: point !== undefined && visual.chart?.xKey ? { column: visual.chart.xKey, value: point } : undefined,
+            })}
             {!presenting && state.controls(sourceId, original, chosen, item.placement.id)}
             {projected.unaffected || projected.status === 'unbound' ? <p className="mb-1 pr-8 text-xs text-muted-foreground">{explore('unbound')}</p> : null}
             {loaded.loading || loaded.error || unavailable ? (
@@ -483,8 +470,20 @@ export function DashboardCard({
                         evidence={projected.source}
                         compact={presenting}
                         tableOffset={item.tableOffset}
-                        onPointSelect={!presenting && pointDrill ? value => setPath([value]) : undefined}
+                        onPointSelect={
+                            !presenting && (pointDrill || (actions && visual.chart?.xKey))
+                                ? value => {
+                                      setPoint(value);
+                                      if (pointDrill) setPath([value]);
+                                  }
+                                : undefined
+                        }
                     />
+                    {!pointDrill && point !== undefined && (
+                        <Button size="sm" variant="secondary" className="h-6 max-w-full truncate text-xs" onClick={() => setPoint(undefined)}>
+                            {visual.chart?.xKey} · {point} ×
+                        </Button>
+                    )}
                     {!presenting && (
                         <>
                             {(range.length > 0 || binding?.grain || drillData) && (
@@ -496,7 +495,15 @@ export function DashboardCard({
                             )}
                             {drill.length > 0 && detail && detailId !== sourceId && detailPlacement && state.controls(detailId, detail, detailFilters, detailPlacement.id)}
                             {drillData ? (
-                                <Drilldown source={drillData} columns={drill} path={path} setPath={setPath} />
+                                <Drilldown
+                                    source={drillData}
+                                    columns={drill}
+                                    path={path}
+                                    setPath={next => {
+                                        setPath(next);
+                                        if (pointDrill) setPoint(next[0]);
+                                    }}
+                                />
                             ) : (
                                 drill.length > 0 && <p className="text-xs text-muted-foreground">{t('noDetail')}</p>
                             )}

@@ -24,6 +24,7 @@ import { Conversation, ConversationContent, ConversationScrollButton } from '@/c
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit, PromptInputTextarea } from '@/components/ai-elements/prompt-input';
 import { AgentComposer } from '@/components/work-documents/agent-composer';
 import { useWorkWrites } from '@/components/work-documents/write-permissions';
+import { flushReportDraft } from '@/components/work-documents/report-draft-bridge';
 import { AgentMessageReports, useChatReports } from '@/components/work-documents/agent-message-reports';
 import { WorkReport, type WorkReportHandle } from '@/components/work-documents/work-report';
 import { getSidebarConfig } from '../../../components/sql-console-sidebar/sidebar-config';
@@ -315,7 +316,7 @@ const ChatBotComp = ({
         async (message: ChatSubmission, { confirmed = false } = {}) => {
             const hasText = Boolean(message.text);
             const hasAttachments = Boolean(message.files?.length);
-            if (!(hasText || hasAttachments) || editingReport) return false;
+            if (!(hasText || hasAttachments)) return false;
             if (submitInFlightRef.current || status === 'submitted' || status === 'streaming') return false;
             submitInFlightRef.current = true;
             sendFailed.current = false;
@@ -359,6 +360,19 @@ const ChatBotComp = ({
                     connection_id: connectionId,
                 });
 
+                const draft = editingReport && reportId ? await flushReportDraft(reportId) : null;
+                const references =
+                    draft?.id && reportId && !message.references?.length
+                        ? [
+                              {
+                                  kind: 'report' as const,
+                                  id: reportId,
+                                  title: draft.state.title,
+                                  revision: draft.expectedReportRevision,
+                                  workingDraft: { id: draft.id, revision: draft.revision, baseRevision: draft.baseRevision },
+                              },
+                          ]
+                        : message.references;
                 const requestOptions = {
                     body: {
                         webSearch,
@@ -372,7 +386,7 @@ const ChatBotComp = ({
                         copilotEnvelope,
                         chatId: chatIdForRequest,
                         writeChoice: message.writeChoice,
-                        references: message.references,
+                        references,
                         mentionSpans: message.mentionSpans,
                         outputIntent: message.outputIntent,
                         sourceMessageId: message.sourceMessageId,
@@ -387,7 +401,7 @@ const ChatBotComp = ({
                         role: 'user',
                         parts: [{ type: 'text', text: message.text || t('Input.SentWithAttachments') }, ...message.files],
                         metadata: {
-                            references: message.references,
+                            references,
                             mentionSpans: message.mentionSpans,
                             outputIntent: message.outputIntent,
                             sourceMessageId: message.sourceMessageId,
@@ -404,6 +418,7 @@ const ChatBotComp = ({
         },
         [
             editingReport,
+            reportId,
             confirmAi,
             status,
             mode,
@@ -470,7 +485,7 @@ const ChatBotComp = ({
             <Conversation className="min-h-0 flex-1" contextRef={handleStickToBottomContextRef}>
                 <ConversationContent className="mx-auto w-full max-w-5xl gap-2 px-2 pb-6 pt-2 lg:px-4 lg:pt-4">
                     {chatMessageRows(renderedMessages, busy).map(({ key, message, thread }, messageIndex) => (
-                        <div key={key}>
+                        <div key={key} data-work-message={message.id}>
                             <MessageRenderer
                                 sessionId={sessionId}
                                 onChartUpdated={(toolCallId, entry) =>
@@ -499,7 +514,7 @@ const ChatBotComp = ({
                                 mode={mode}
                                 onCopySql={handleCopySql}
                                 onSelectSuggestion={text => void submitPrompt({ text, files: [] })}
-                                suggestionsDisabled={busy || editingReport}
+                                suggestionsDisabled={busy}
                                 onManualExecute={handleManualExecute}
                                 onExecuteAction={onExecuteAction}
                                 onOpenReport={(id, revision) => {
@@ -511,6 +526,7 @@ const ChatBotComp = ({
                             {writes.cardsFor(message.id)}
                             {mode === 'global' && messageIndex < renderedMessages.length && (
                                 <AgentMessageReports
+                                    answerTarget={sessionId ? { chatId: sessionId, documentId: reportId } : undefined}
                                     message={message}
                                     messages={renderedMessages}
                                     reports={reports.data?.documents ?? []}
@@ -562,7 +578,6 @@ const ChatBotComp = ({
                         chatId={sessionId}
                         runIds={runIds}
                         busy={busy}
-                        disabled={editingReport}
                     >
                         <div className="px-3 pt-2">
                             <DatabaseSchemaSelect onDatabaseChange={() => setSelectedTable('')} onSchemaChange={() => setSelectedTable('')} />

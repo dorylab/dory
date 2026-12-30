@@ -386,7 +386,14 @@ export class PostgresArtifactsRepository {
             .where(and(eq(artifacts.organizationId, input.organizationId), inArray(artifacts.id, input.artifactIds)));
     }
 
-    async get(input: { organizationId: string; artifactId: string; allowedIds?: string[] | null; userId?: string; chatId?: string | null }): Promise<ArtifactDetail> {
+    async get(input: {
+        organizationId: string;
+        artifactId: string;
+        allowedIds?: string[] | null;
+        userId?: string;
+        chatId?: string | null;
+        reportSource?: boolean;
+    }): Promise<ArtifactDetail> {
         this.assertInited();
         const [row] = await this.db
             .select({
@@ -416,11 +423,15 @@ export class PostgresArtifactsRepository {
             !(await isReportArtifactReferenced(this.db, input.organizationId, input.artifactId))
         )
             throw new DatabaseError('Artifact is no longer available', 404);
+        // A saved report may reference an execution that never had a Console tab.
+        // This key identifies the source only. New executions still need a real tab.
+        const set = row.resultSet;
         const workspaceTarget = resolveArtifactWorkspaceTarget({
             type: row.artifact.type,
             comparisonId: row.artifact.comparisonId,
             artifactWorkId: row.artifact.workId,
-            resultSet: row.resultSet,
+            resultSet:
+                input.reportSource && set?.sql?.trim() && !set.tabId && !set.attachmentSource && set.status === 'success' ? { ...set, tabId: `report_result_${set.id}` } : set,
         });
         const usedByRows = await this.db
             .select({ findingId: findings.id, workId: findings.workId, title: findings.title })

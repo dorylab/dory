@@ -38,7 +38,7 @@ import { reportBlocksFromMdx, serializeReportBlocks, type ReportBlockSchema, typ
 import { reportSourceBlockConfig, reportStyleSpecs, reportTextBlockSpecs, reportVisualBlockConfig } from '@/lib/work-documents/report-block-schema';
 import type { LayoutItem } from '@/lib/work-documents/report-layout';
 import { ReportBlockView, ReportVisual } from './report-body';
-import { DashboardCard } from './report-dashboard';
+import { DashboardCard, type VisualSelection } from './report-dashboard';
 import { reportBlockLayout, useReportBlockLayout } from './report-block-layout';
 import { ReportEvidenceDialog } from './report-evidence-editor';
 import '@blocknote/shadcn/style.css';
@@ -64,8 +64,9 @@ function evidenceTarget(block?: Block) {
 }
 type EvidenceTarget = NonNullable<ReturnType<typeof evidenceTarget>>;
 type Context = {
+    suspended?: boolean;
     layout: ReturnType<typeof useReportBlockLayout>;
-    renderActions?: (visual: WorkVisual) => ReactNode;
+    renderActions?: (visual: WorkVisual, placementId?: string, selection?: VisualSelection) => ReactNode;
     content: WorkDocumentContent;
     edit: (visual: WorkVisual) => void;
     source: () => void;
@@ -84,11 +85,12 @@ function EditorVisual({ visualId, item }: { visualId: string; item?: LayoutItem 
                 {t('Configure', { title: visual.title })}
             </Button>
         );
-    const actions = renderActions && (
-        <div className={layout.dashboard ? 'absolute right-0 top-0 z-10' : 'absolute right-14 top-2 z-20'} onMouseDown={event => event.stopPropagation()}>
-            {renderActions(visual)}
-        </div>
-    );
+    const actions = (selection?: VisualSelection) =>
+        renderActions && (
+            <div className={layout.dashboard ? 'absolute right-0 top-0 z-10' : 'absolute right-14 top-2 z-20'} onMouseDown={event => event.stopPropagation()}>
+                {renderActions(visual, item?.placement.id, selection)}
+            </div>
+        );
     return (
         <div className="relative w-full min-w-0" contentEditable={false}>
             <Suspense fallback={<p role="status">{visual.title}</p>}>
@@ -103,7 +105,7 @@ function EditorVisual({ visualId, item }: { visualId: string; item?: LayoutItem 
                     />
                 ) : (
                     <>
-                        {actions}
+                        {actions()}
                         <ReportVisual content={content} visual={visual} evidence={evidence} onEditComponent={() => edit(visual)} />
                     </>
                 )}
@@ -113,9 +115,9 @@ function EditorVisual({ visualId, item }: { visualId: string; item?: LayoutItem 
 }
 const VisualBlock = createReactBlockSpec(reportVisualBlockConfig, {
     render: function ReportVisualBlock({ block }) {
-        const { layout } = useContext(ReportContext)!;
+        const { suspended, layout } = useContext(ReportContext)!;
         const item = layout.byBlock.get(block.id);
-        if (layout.dashboard && !item) return null;
+        if (suspended || (layout.dashboard && !item)) return null;
         return <EditorVisual visualId={block.props.visualId} item={item} />;
     },
 });
@@ -232,7 +234,8 @@ function ReportFormattingToolbar() {
     );
 }
 type ReportBlockEditorProps = {
-    dashboard: boolean;
+    layoutControl?: ReactNode;
+    suspended?: boolean;
     renderActions?: Context['renderActions'];
     ref?: Ref<ReportBlockEditorHandle>;
     content: WorkDocumentContent;
@@ -283,8 +286,9 @@ function ReportBlockEditorSurface({
     onInsert,
     onEdit,
     onSource,
-    dashboard,
+    layoutControl,
     renderActions,
+    suspended,
 }: ReportBlockEditorProps) {
     const t = useTranslations('WorkDocuments.BlockEditor');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
@@ -322,7 +326,7 @@ function ReportBlockEditorSurface({
         domAttributes: { editor: { role: 'textbox', 'aria-label': t('Body'), 'aria-multiline': 'true' } },
     });
     const display = useMemo(() => ({ ...content, evidence: displayEvidence }), [content, displayEvidence]);
-    const layout = useReportBlockLayout(editor, display, nodeIds, dashboard);
+    const layout = useReportBlockLayout(editor, display, nodeIds);
     const pageId = layout.dashboard?.activeTab?.id;
     const latest = useRef({ content, onChange, pageId });
     latest.current = { content, onChange, pageId };
@@ -409,6 +413,7 @@ function ReportBlockEditorSurface({
                 edit: onEdit,
                 source: onSource,
                 manageEvidence,
+                suspended,
                 renderActions,
             }}
         >
@@ -455,14 +460,18 @@ function ReportBlockEditorSurface({
                             <DropdownMenuItem onClick={() => editor.removeBlocks([editor.getTextCursorPosition().block])}>{t('Delete')}</DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
+                    {layoutControl}
                 </div>
                 {error && (
                     <p role="alert" className="text-sm text-destructive">
                         {error}
                     </p>
                 )}
-                {layout.dashboard?.toolbar()}
-                {layout.detached.map(({ item, host }) => item.block.visualId && createPortal(<EditorVisual visualId={item.block.visualId} item={item} />, host, item.placement.id))}
+                {!suspended && layout.dashboard?.toolbar()}
+                {!suspended &&
+                    layout.detached.map(
+                        ({ item, host }) => item.block.visualId && createPortal(<EditorVisual visualId={item.block.visualId} item={item} />, host, item.placement.id),
+                    )}
                 <BlockNoteView editor={editor} theme={resolvedTheme === 'dark' ? 'dark' : 'light'} formattingToolbar={false} sideMenu={false} slashMenu={false}>
                     <FormattingToolbarController formattingToolbar={ReportFormattingToolbar} />
                     {/* Closing animations clone inert menu HTML; remove it immediately when the report scrolls. */}

@@ -36,12 +36,14 @@ function EvidenceData({
     reference,
     organization,
     run,
+    workspaceLink,
     onBeforeNavigate,
 }: {
     inspection: ReportEvidenceInspection;
     reference: ReportEvidenceReference;
     organization: string;
     run?: ReportRunOrigin;
+    workspaceLink: (href: string) => string;
     onBeforeNavigate: (href: string) => void;
 }) {
     const t = useTranslations('WorkDocuments.Evidence');
@@ -80,7 +82,7 @@ function EvidenceData({
     const pages = total == null ? null : Math.max(1, Math.ceil(total / 25));
     const paginate = pages == null ? fullMode && (page > 0 || loaded.length === 25) : pages > 1;
     const sql = evidence.sql;
-    const workspaceHref = run ? reportRunWorkspacePath(organization, reference, run) : buildReportWorkspacePath(organization, reference);
+    const workspaceHref = workspaceLink(run ? reportRunWorkspacePath(organization, reference, run) : buildReportWorkspacePath(organization, reference));
     const artifactHref = artifactUrl(`/${encodeURIComponent(organization)}/artifacts/${encodeURIComponent(evidence.artifactId)}`, {
         report: reference.documentId,
         revision: reference.revision,
@@ -280,6 +282,7 @@ export function ReportEvidencePanel({
     organization,
     onClose,
     run,
+    workspaceLink,
     onBeforeNavigate,
     returnFocusRef,
 }: {
@@ -288,6 +291,7 @@ export function ReportEvidencePanel({
     organization: string;
     onClose: () => void;
     run?: ReportRunOrigin;
+    workspaceLink: (href: string) => string;
     onBeforeNavigate: (href: string) => void;
     returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
@@ -413,6 +417,7 @@ export function ReportEvidencePanel({
                             run={run}
                             reference={entries[index].reference}
                             organization={organization}
+                            workspaceLink={workspaceLink}
                             onBeforeNavigate={onBeforeNavigate}
                         />
                     </>

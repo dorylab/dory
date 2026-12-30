@@ -1,4 +1,4 @@
-import { requireWorkReportStage, requireReportContentWrite, workReportStageEnabled } from '@/lib/server/work-report-rollout';
+import { unifiedReportWritesEnabled, requireWorkReportStage, requireReportContentWrite } from '@/lib/server/work-report-rollout';
 import { randomUUID } from 'node:crypto';
 import type { ActionContext } from '@dory/actions';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
@@ -11,8 +11,16 @@ import { reconcileReportEvidenceGroups } from '@/lib/work-documents/evidence-gro
 import { withReportCanvas } from '@/lib/work-documents/report-canvas';
 import { canonicalValue, sameChartSpec } from '@/lib/work-documents/workspace-presentation';
 import { editableReport, parseReport } from '@/lib/work-documents/report-core';
-import { reportEvidenceGroupsSchema, reviewedEvidenceGroupIdsSchema, workspaceChartSpecSchema, workVisualSchema } from '@/lib/work-documents/schema';
-import { applyWorkingResult, changeReportDraft, initialWorkingState, materializeWorkingContent, upgradeWorkingState, versionContent } from '@/lib/work-documents/working-draft';
+import { reportEvidenceGroupsSchema, reportLayoutsSchema, reviewedEvidenceGroupIdsSchema, workspaceChartSpecSchema, workVisualSchema } from '@/lib/work-documents/schema';
+import {
+    applyWorkingResult,
+    changeReportDraft,
+    initialWorkingState,
+    materializeWorkingContent,
+    reconcileReportSources,
+    upgradeWorkingState,
+    versionContent,
+} from '@/lib/work-documents/working-draft';
 
 import { attachmentReadAccess } from '../../attachment-access';
 import { defineWebAction } from '../../define-web-action';
@@ -20,6 +28,7 @@ import { readReport, writeReport } from '../../policies';
 import type { WebActionServices } from '../../types';
 
 const referenceSchema = z.object({
+    editor: z.enum(['resume', 'open']).optional(),
     documentId: z.string().min(1),
     revision: z.number().int().positive(),
     artifactId: z.string().default(''),
@@ -32,7 +41,7 @@ const applyTargetSchema = z
     .object({ artifactId: z.string().min(1), componentId: z.string().min(1).optional(), groupId: z.string().min(1).optional() })
     .refine(value => Boolean(value.componentId) !== Boolean(value.groupId), 'Select one report target.');
 const targetSchema = z.object({ documentId: z.string().min(1), baseRevision: z.number().int().positive() });
-const editSchema = targetSchema.extend({ expectedDraftRevision: z.number().int().positive() });
+const editSchema = targetSchema.extend({ expectedDraftRevision: z.number().int().positive(), draftId: z.string().min(1).optional() });
 const tabSchema = z.object({
     id: z.string().min(1).max(100),
     title: z.string().min(1).max(200),
@@ -61,9 +70,11 @@ const tabSchema = z.object({
 });
 type Context = ActionContext<WebActionServices>;
 const owner = (ctx: Context) => ({ organizationId: ctx.organizationId, userId: ctx.userId });
-async function readDraft(ctx: Context, input: z.infer<typeof targetSchema>) {
+async function readDraft(ctx: Context, input: z.infer<typeof targetSchema> & { draftId?: string }) {
     const draft = await ctx.services.db.workDocuments.workingDraft({ ...owner(ctx), ...input });
     if (!draft) throw new DatabaseError('Working draft not found.', 404);
+    if (input.draftId && draft.id !== input.draftId) throw new DatabaseError('Report draft changed. Reopen the report.', 409);
+    if (draft.state.content.layouts?.unified && !unifiedReportWritesEnabled(ctx.organizationId)) throw new DatabaseError('Unified report editing is paused.', 409);
     return draft;
 }
 const context = defineWebAction({
@@ -72,7 +83,7 @@ const context = defineWebAction({
     kind: 'query',
     risk: 'read',
     inputSchema: referenceSchema,
-    outputSchema: z.custom<ReportAnalysisContext>(),
+    outputSchema: z.custom<ReportAnalysisContext | { draft: null; sources: never[] }>(),
     permissions: readReport,
     scopes: ['query:read'],
     actors: ['user'],
@@ -80,8 +91,14 @@ const context = defineWebAction({
         requireWorkReportStage('P1');
         const target = { ...owner(ctx), documentId: reference.documentId };
         if (reference.publicationId) throw new DatabaseError('REPORT_VERSION_REMOVED', 410);
+        if (reference.editor && !ctx.access.permissions.report?.write) throw new DatabaseError('Report edit access required.', 403);
+        if (reference.editor === 'resume') {
+            const draft = await ctx.services.db.workDocuments.currentWorkingDraft({ ...target, revision: reference.revision });
+            return { draft, sources: [] };
+        }
         const document = await ctx.services.db.workDocuments.getVersion({ ...target, revision: reference.revision });
         let draft = await ctx.services.db.workDocuments.initializeWorkingDraft({
+            requireCurrent: true,
             ...owner(ctx),
             documentId: reference.documentId,
             baseRevision: reference.revision,
@@ -90,20 +107,7 @@ const context = defineWebAction({
                 baseline: { revision: document.revision, version: document.version, title: document.title, content: editableReport(document.content) },
             },
         });
-        const origin = draft.baseRevision === document.revision ? document : await ctx.services.db.workDocuments.getVersion({ ...target, revision: draft.baseRevision });
-        const sources = await Promise.all(
-            origin.content.evidence.map(evidence =>
-                reportWorkspaceContext(ctx, {
-                    ...reference,
-                    revision: origin.revision,
-                    publicationId: undefined,
-                    componentId: undefined,
-                    groupId: undefined,
-                    artifactId: evidence.artifactId,
-                    snapshotId: evidence.snapshotId,
-                }),
-            ),
-        );
+        if (reference.editor && draft.expectedReportRevision !== reference.revision) throw new DatabaseError('The report changed. Reopen the latest version.', 409);
         if (draft.state.bindingVersion !== 2 || !draft.state.canvas) {
             draft = await ctx.services.db.workDocuments.saveWorkingDraft({
                 ...target,
@@ -112,6 +116,25 @@ const context = defineWebAction({
                 state: withReportCanvas(upgradeWorkingState(draft, document.content)),
             });
         }
+        if (reference.editor) return { draft, sources: [] };
+        const origin = { ...document, title: draft.state.title, content: draft.state.content };
+        const sources = await Promise.all(
+            origin.content.evidence.map(evidence =>
+                reportWorkspaceContext(
+                    ctx,
+                    {
+                        ...reference,
+                        revision: origin.revision,
+                        publicationId: undefined,
+                        componentId: undefined,
+                        groupId: undefined,
+                        artifactId: evidence.artifactId,
+                        snapshotId: evidence.snapshotId,
+                    },
+                    origin,
+                ),
+            ),
+        );
         draft.state.tabs = draft.state.tabs.map(tab => ({ ...tab, source: tab.source ?? sources.find(source => source.reference.artifactId === tab.sourceArtifactId)?.source }));
         return { draft, sources };
     },
@@ -126,6 +149,8 @@ const save = defineWebAction({
     scopes: ['query:write'],
     actors: ['user'],
     inputSchema: editSchema.extend({
+        editor: z.enum(['sync', 'discard']).optional(),
+        layouts: reportLayoutsSchema.optional(),
         title: z.string().trim().min(1).max(300),
         body: z.string().max(200000),
         visuals: z.array(workVisualSchema).max(200),
@@ -144,6 +169,55 @@ const save = defineWebAction({
     handler: async (ctx, input) => {
         const draft = await readDraft(ctx, input);
         requireWorkReportStage('P1');
+        if (input.editor) {
+            const target = { ...owner(ctx), documentId: input.documentId };
+            const current = await ctx.services.db.workDocuments.get(target);
+            if (current.revision !== draft.expectedReportRevision || input.expectedDraftRevision !== draft.revision)
+                throw new DatabaseError('The report or working draft changed. Your edits are preserved.', 409);
+            const { prepareWorkDraft } = await import('@/lib/server/work-documents');
+            const resetting = input.editor === 'discard';
+            const content = resetting
+                ? editableReport(current.content)
+                : (
+                      await prepareWorkDraft(
+                          ctx.services.db,
+                          {
+                              ...target,
+                              expectedRevision: current.revision,
+                              source: 'user',
+                              draft: {
+                                  title: input.title,
+                                  format: 'restricted-mdx',
+                                  body: input.body,
+                                  markdown: input.body,
+                                  visuals: input.visuals,
+                                  layouts: input.layouts,
+                                  evidenceGroups: input.evidenceGroups,
+                                  reviewedEvidenceGroupIds: input.reviewedEvidenceGroupIds,
+                                  status: 'draft',
+                              },
+                          },
+                          { ...current, content: draft.state.content, title: draft.state.title },
+                      )
+                  ).update.content;
+            requireReportContentWrite(draft.state.content, content, ctx.organizationId);
+            const state = withReportCanvas({
+                ...draft.state,
+                ...reconcileReportSources(draft.state, content, draft.results),
+                title: resetting ? current.title : input.title,
+                content,
+                proseNeedsReview: !resetting && draft.state.proseNeedsReview && !input.proseReviewed,
+                canvas: draft.state.canvas ? { ...draft.state.canvas, undo: undefined } : undefined,
+            });
+            if (Buffer.byteLength(JSON.stringify(state)) > 4 * 1024 * 1024) throw new DatabaseError('The working report exceeds 4 MiB. Reduce the result range.', 400);
+            return ctx.services.db.workDocuments.saveWorkingDraft({
+                ...target,
+                baseRevision: draft.baseRevision,
+                revision: current.revision,
+                expectedDraftRevision: draft.revision,
+                state,
+            });
+        }
         const base = await ctx.services.db.workDocuments.getVersion({ ...owner(ctx), documentId: input.documentId, revision: input.baseRevision });
         const ids = new Set<string>();
         const tabs = await Promise.all(
@@ -159,7 +233,13 @@ const save = defineWebAction({
                     if (!base.content.evidence.some(e => e.artifactId === tab.sourceArtifactId && e.attachmentSource)) throw new DatabaseError('Attachment unavailable.', 403);
                     source = tab.source;
                 }
-                if (tab.snapshotArtifactId && !base.content.evidence.some(e => e.artifactId === tab.snapshotArtifactId)) throw new DatabaseError('Invalid snapshot binding.', 403);
+                if (
+                    tab.snapshotArtifactId &&
+                    ![...base.content.evidence, ...draft.state.content.evidence, ...(draft.state.baseline?.content.evidence ?? [])].some(
+                        e => e.artifactId === tab.snapshotArtifactId,
+                    )
+                )
+                    throw new DatabaseError('Invalid snapshot binding.', 403);
                 if ((tab.resultIds ?? []).some(id => !draft.results[id])) throw new DatabaseError('Result unavailable.', 403);
                 return { ...tab, source };
             }),
@@ -205,7 +285,14 @@ const save = defineWebAction({
             activeTabId: input.activeTabId,
             applyTarget: input.applyTarget,
             proseNeedsReview: draft.state.proseNeedsReview && !input.proseReviewed,
-            content: { ...draft.state.content, body: input.body, visuals, evidenceGroups, reviewedEvidenceGroupIds: undefined },
+            content: {
+                ...draft.state.content,
+                layouts: input.layouts ?? draft.state.content.layouts,
+                body: input.body,
+                visuals,
+                evidenceGroups,
+                reviewedEvidenceGroupIds: undefined,
+            },
         };
         if (
             draft.state.bindingVersion === 2 &&
@@ -217,7 +304,7 @@ const save = defineWebAction({
             state.proseNeedsReview = true;
         if (draft.state.canvas?.undo && (canonicalValue(draft.state.content.visuals) !== canonicalValue(state.content.visuals) || draft.state.content.body !== state.content.body))
             state.canvas = { ...draft.state.canvas, undo: undefined };
-        requireReportContentWrite(draft.state.content, state.content);
+        requireReportContentWrite(draft.state.content, state.content, ctx.organizationId);
         const prepared = withReportCanvas(state);
         if (Buffer.byteLength(JSON.stringify(prepared)) > 4 * 1024 * 1024) throw new DatabaseError('The working report exceeds 4 MiB. Reduce the result range.', 400);
         return ctx.services.db.workDocuments.saveWorkingDraft({ ...owner(ctx), ...input, state: prepared });
@@ -330,8 +417,8 @@ const apply = defineWebAction({
             });
         }
         state.content = materializeWorkingContent(state, draft.results, true);
-        requireReportContentWrite(draft.state.content, state.content);
-        return ctx.services.db.workDocuments.saveWorkingDraft({ ...owner(ctx), ...input, state });
+        requireReportContentWrite(draft.state.content, state.content, ctx.organizationId);
+        return ctx.services.db.workDocuments.saveWorkingDraft({ ...owner(ctx), ...input, revision: draft.expectedReportRevision, state });
     },
 });
 const saveVersion = defineWebAction({
@@ -351,10 +438,11 @@ const saveVersion = defineWebAction({
         if (retry) return { ...retry, draft: await readDraft(ctx, input) };
         const draft = await readDraft(ctx, input);
         const content = versionContent(draft);
-        if (!workReportStageEnabled('P3')) {
-            const current = await ctx.services.db.workDocuments.get({ ...owner(ctx), documentId: input.documentId });
-            requireReportContentWrite(current.content, content);
-        }
+        if (!content.body?.trim() && !content.visuals.length) throw new DatabaseError('Add content before saving the report.', 400);
+        // A conversion can be paused after a personal draft was prepared. Re-check the
+        // persisted version here even if a sync already validated the draft's layout.
+        const current = await ctx.services.db.workDocuments.get({ ...owner(ctx), documentId: input.documentId });
+        requireReportContentWrite(current.content, content, ctx.organizationId);
         const document = await ctx.services.db.workDocuments.saveWorkingVersion({ ...owner(ctx), ...input, content });
         return { ...document, draft: await readDraft(ctx, input) };
     },

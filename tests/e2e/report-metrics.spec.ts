@@ -22,18 +22,87 @@ test('Report metrics are private and scoped to the active organization', async (
     }
 });
 
+const counts = {
+    since: '2026-11-27T12:00:00.000Z',
+    until: '2026-12-27T12:00:00.000Z',
+    reports: { created: 4, reopened: 3 },
+    saves: { attempts: 9, failed: 1, conflicts: 2 },
+    filters: { attempts: 3, failed: 0, mismatches: 1 },
+    queue: { items: 10, repeated: 1 },
+    refresh: { runs: 2, meanSeconds: 12, maxSeconds: 21 },
+    delivery: { attempts: 5, failed: 1, unknown: 2 },
+};
+
+test('Report tabs keep filters and history separate and load metrics only when opened', async ({ page, appErrors }) => {
+    let calls = 0;
+    await page.route('**/api/report-metrics', route => {
+        calls++;
+        return route.fulfill({ json: counts });
+    });
+    await page.route('**/api/work-documents**', route => route.fulfill({ json: { documents: [] } }));
+    await page.route('**/api/shared-reader**', route => route.fulfill({ json: { items: [] } }));
+    await page.route('**/api/report-automation**', route => route.fulfill({ json: { jobs: [], accounts: [], sources: [], admin: false, enabled: true } }));
+    await page.goto('/');
+    await page.waitForURL(/\/[^/]+\/(work|connections)$/);
+    const reports = '/' + new URL(page.url()).pathname.split('/')[1] + '/reports';
+    await page.goto(reports);
+    const mine = page.getByRole('tab', { name: 'My reports', exact: true });
+    const shared = page.getByRole('tab', { name: 'Shared with me', exact: true });
+    const automation = page.getByRole('tab', { name: /^Schedules & inbox/ });
+    const inbox = page.getByRole('tab', { name: /^Inbox/ });
+    const search = page.getByRole('textbox', { name: 'Search reports…' });
+    const checkMetrics = async (initial: number) => {
+        const url = page.url();
+        expect(calls).toBe(initial);
+        await page.getByRole('button', { name: 'Run metrics', exact: true }).click();
+        await expect(page.getByTestId('report-metrics')).toContainText('75%');
+        expect(calls).toBe(initial + 1);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page).toHaveURL(url);
+    };
+
+    await expect(mine).toHaveAttribute('aria-selected', 'true');
+    await search.fill('Olist');
+    await expect(page).toHaveURL(url => url.searchParams.get('q') === 'Olist');
+    await checkMetrics(0);
+    await mine.focus();
+    await mine.press('ArrowRight');
+    await expect(shared).toBeFocused();
+    await expect(mine).toHaveAttribute('aria-selected', 'true');
+    await shared.press('Enter');
+    await expect(shared).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(url => url.pathname === reports + '/shared' && !url.searchParams.has('q'));
+    await expect(search).toHaveCount(0);
+    await checkMetrics(1);
+    await automation.click();
+    await expect(page.getByRole('tab', { name: 'Schedules', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(url => url.pathname === reports && url.searchParams.get('tab') === 'automation');
+    await inbox.click();
+    await expect(page).toHaveURL(url => url.searchParams.get('view') === 'inbox');
+    await checkMetrics(2);
+    await expect(inbox).toHaveAttribute('aria-selected', 'true');
+    await page.goBack();
+    await expect(page.getByRole('tab', { name: 'Schedules', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.goForward();
+    await expect(inbox).toHaveAttribute('aria-selected', 'true');
+    await mine.click();
+    await expect(search).toHaveValue('Olist');
+    await expect(page).toHaveURL(url => url.pathname === reports && url.searchParams.get('q') === 'Olist' && !url.searchParams.has('view'));
+    await search.fill('Olist Brasil');
+    await automation.click();
+    await expect(inbox).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(url => url.searchParams.get('view') === 'inbox' && !url.searchParams.has('q'));
+    await page.goBack();
+    await expect(search).toHaveValue('Olist Brasil');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(calls).toBe(3);
+    await expectAppHealthy(appErrors);
+});
+
 test('Reports shows real counts separately from missing samples and clears stale values on access errors', async ({ page, appErrors }) => {
     let calls = 0;
-    const counts = {
-        since: '2026-11-27T12:00:00.000Z',
-        until: '2026-12-27T12:00:00.000Z',
-        reports: { created: 4, reopened: 3 },
-        saves: { attempts: 9, failed: 1, conflicts: 2 },
-        filters: { attempts: 3, failed: 0, mismatches: 1 },
-        queue: { items: 10, repeated: 1 },
-        refresh: { runs: 2, meanSeconds: 12, maxSeconds: 21 },
-        delivery: { attempts: 5, failed: 1, unknown: 2 },
-    };
     await page.route('**/api/report-metrics', route => {
         calls++;
         if (calls === 1) return route.fulfill({ json: counts });

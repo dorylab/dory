@@ -69,8 +69,13 @@ export function ReportSaveAsButton({ document, disabled, chatId, onSaved }: Prop
                 <DialogHeader>
                     <DialogTitle>{t('Action')}</DialogTitle>
                     <DialogDescription>
-                        {t('Description', { version: document.version ?? document.revision })} · {layoutT('default')} ·{' '}
-                        {layoutT(document.content.layouts?.defaultLayout ?? 'document')}
+                        {t('Description', { version: document.version ?? document.revision })}
+                        {!document.content.layouts?.unified && (
+                            <>
+                                {' '}
+                                · {layoutT('default')} · {layoutT(document.content.layouts?.defaultLayout ?? 'document')}
+                            </>
+                        )}
                     </DialogDescription>
                 </DialogHeader>
                 {open && draft && (

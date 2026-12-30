@@ -4,6 +4,16 @@ import type { FileUIPart } from 'ai';
 import { z } from 'zod';
 
 const name = z.string().min(1).max(512);
+export const reportVisualSelectionSchema = z.object({
+    filters: z
+        .array(z.object({ column: name, values: z.array(z.string().max(512)).max(100), from: z.string().max(32).optional(), through: z.string().max(32).optional() }))
+        .max(20)
+        .optional(),
+    point: z.object({ column: name, value: z.union([z.string().max(512), z.number().finite(), z.boolean(), z.null()]) }).optional(),
+    pageId: name.optional(),
+    placementId: name.optional(),
+});
+export const promptDraftSchema = z.object({ id: name, baseRevision: z.number().int().positive(), revision: z.number().int().positive() });
 export const chatReferenceSchema = z.discriminatedUnion('kind', [
     z.object({
         kind: z.literal('table'),
@@ -21,6 +31,8 @@ export const chatReferenceSchema = z.discriminatedUnion('kind', [
         version: z.number().int().positive().optional(),
         visualId: name.optional(),
         visualTitle: name.optional(),
+        selection: reportVisualSelectionSchema.optional(),
+        workingDraft: promptDraftSchema.optional(),
         visualMode: z.enum(['ask', 'edit']).optional(),
         layout: z.enum(['document', 'dashboard', 'slides']).optional(),
     }),

@@ -1,3 +1,5 @@
+import { workingReport, type DraftPointer } from './report-agent-draft';
+import { initialReportLayout } from './unified-report';
 import type { Locale } from '@dory/i18n/routing';
 import type { DBService } from '@dory/database';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
@@ -46,6 +48,7 @@ export function createWorkDocumentTools(options: {
     reportLayout?: 'dashboard' | 'document';
     targetVisualId?: string;
     targetRevision?: number;
+    readDraft?: DraftPointer;
     requireReport?: boolean;
     requireUpdate?: boolean;
     requireChart?: boolean;
@@ -59,10 +62,12 @@ export function createWorkDocumentTools(options: {
     // The SDK also validates previous turns against this schema. Check equality at execution
     // so earlier calls targeting the original document remain valid in a copy's chat.
     const documentInput = boundId ? z.string().describe('Required documentId for this turn: ' + JSON.stringify(boundId)) : z.string();
-    const readDocument = (id: string) =>
-        options.reportReadOnly && id === options.documentId && options.targetRevision
-            ? options.db.workDocuments.getVersion({ ...owner, documentId: id, revision: options.targetRevision })
-            : options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: id });
+    const readDocument = async (id: string) =>
+        options.reportReadOnly && id === options.documentId && options.readDraft
+            ? (await workingReport(options.db, owner, await options.db.workDocuments.get({ ...owner, documentId: id }), options.readDraft)).document
+            : options.reportReadOnly && id === options.documentId && options.targetRevision
+              ? options.db.workDocuments.getVersion({ ...owner, documentId: id, revision: options.targetRevision })
+              : options.db.workDocuments.agentView({ ...owner, requestId: options.requestId, documentId: id });
     let producedId: string | null = null;
     let producedRevision: number | undefined;
     let producedVersion: number | undefined;
@@ -245,7 +250,7 @@ export function createWorkDocumentTools(options: {
                         chatId: options.chatId,
                         creationKey: options.creationKey,
                         scope: options.scope,
-                        content: emptyWorkContent(options.reportLayout),
+                        content: emptyWorkContent(options.reportLayout, owner.organizationId),
                     });
                     currentId = document.id;
                     producedId = document.id;
@@ -256,7 +261,7 @@ export function createWorkDocumentTools(options: {
                                 ...owner,
                                 documentId: document.id,
                                 expectedRevision: document.revision,
-                                draft: options.reportLayout ? { ...draft, layouts: { version: 1, defaultLayout: options.reportLayout } } : draft,
+                                draft: { ...draft, layouts: initialReportLayout(options.reportLayout, owner.organizationId) },
                                 source: 'agent',
                                 runId,
                                 requestId: options.requestId,

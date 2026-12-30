@@ -1,3 +1,4 @@
+import { mergeReportDraftContent } from './report-agent-draft';
 import { requireReportContentWrite, requireWorkReportStage } from '@/lib/server/work-report-rollout';
 import type { NextRequest } from 'next/server';
 import { getDBService, type DBService } from '@dory/database';
@@ -86,14 +87,15 @@ function preview({ title, content }: { title: string; content: WorkDocumentConte
     };
 }
 
-function summarize({ current, draft, token, submittedAt, reasons }: Review) {
+function summarize({ current, draft, token, submittedAt, reasons, stale, workingProposal }: Review) {
     return {
         requestId: draft.requestId,
         token,
         submittedAt,
         reasons,
         version: current.version,
-        stale: current.revision !== draft.baseRevision,
+        stale: stale || current.revision !== draft.baseRevision,
+        workingProposal,
         before: preview(current),
         after: preview(draft),
     };
@@ -147,7 +149,16 @@ export async function decideReportEdit(db: DBService, access: OrganizationAccess
     const [pending] = await db.workDocuments.pendingAgentEdits(turn);
     if (pending) {
         await validateSourceAccess(db, target, pending);
-        requireReportContentWrite(pending.current.content, pending.draft.content);
+        requireReportContentWrite(pending.current.content, pending.draft.content, target.organizationId);
+        if (pending.workingProposal) {
+            const accepted = await db.workDocuments.acceptWorkingProposal({
+                ...turn,
+                token: input.token,
+                reviewedEvidenceGroupIds: input.reviewedEvidenceGroupIds,
+                merge: mergeReportDraftContent,
+            });
+            return { revision: null, draftRevision: accepted.draftRevision };
+        }
     }
     const saved = await db.workDocuments.metrics.observeSave(target, () =>
         db.workDocuments.finishAgent({ ...turn, approvalToken: input.token, reviewedEvidenceGroupIds: input.reviewedEvidenceGroupIds }),

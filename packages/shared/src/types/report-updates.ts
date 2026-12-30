@@ -34,12 +34,53 @@ export type ReportUpdateItem = {
     id: string;
     tabId: string;
     sourceTabId: string;
+    /** The originating snapshot, even when several reports/results came from the same SQL tab. */
+    sourceArtifactId?: string;
     title: string;
     originalSql: string | null;
     sql: string;
     executedSql?: string;
     results: ReportResultPointer[];
     needsReview?: boolean;
+};
+
+export type ReportSqlTarget = {
+    id: string;
+    title: string;
+    occurrences: number;
+    missing: string[];
+    dependencies: string[];
+    blocked?: string;
+};
+export type ReportSqlPreview = {
+    resultSetId: string;
+    sourceArtifactId?: string;
+    title: string;
+    rowCount: number;
+    columns: string[];
+    added: string[];
+    removed: string[];
+    targets: ReportSqlTarget[];
+    review: string[];
+    ambiguous: boolean;
+};
+export type ReportSqlSelection = {
+    resultSetId: string;
+    sourceArtifactId?: string;
+    visualIds: string[];
+    fieldMappings?: Record<string, Record<string, string>>;
+    insert?: boolean;
+};
+export type ReportSqlSuggestion = { blockId: string; before: string; text: string; artifactIds: string[] };
+export type ReportSqlUpdateReceipt = { requestId: string; fingerprint: string; draftRevision: number };
+export type ReportSqlUpdateResponse = {
+    revision: number;
+    draftRevision: number;
+    previews?: ReportSqlPreview[];
+    suggestions?: ReportSqlSuggestion[];
+    unavailable?: string[];
+    unchanged?: boolean;
+    reason?: string;
 };
 
 export type StoredReportUpdate = ReportUpdateItem | LegacyReportUpdateItem;
@@ -53,6 +94,7 @@ export type ReportUpdateContext = {
     latestRevision: number;
     baseRevision: number;
     draftRevision: number;
+    draftId?: string;
     userId: string;
     bindings: Record<string, ReportResultPointer>;
     items: ReportUpdateItem[];

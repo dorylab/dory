@@ -342,7 +342,8 @@ test('an empty report opens a workspace without an Artifact and can insert its f
     });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
-    await page.goto(`/${organization}/reports/empty-report/workspace?revision=1`);
+    const reportPath = `/${organization}/reports/empty-report`;
+    await page.goto(reportPath + '/workspace?revision=1&q=Olist&archiveState=all');
     await page.getByRole('button', { name: 'New query', exact: true }).click();
     await expect.poll(() => page.evaluate(() => Boolean(window.__DORY_E2E_MONACO__))).toBe(true);
     await page.evaluate(() => window.__DORY_E2E_MONACO__!.setValue('SELECT 42 AS value'));
@@ -361,5 +362,9 @@ test('an empty report opens a workspace without an Artifact and can insert its f
     expect(draft.state.content.visuals[0].evidenceId).toBe(evidence.artifactId);
     await page.reload();
     await expect(page.getByRole('button', { name: '1 changes', exact: true })).toBeVisible();
+    await page.getByTestId('report-workspace').getByRole('button', { name: 'Back to report', exact: true }).click();
+    await expect(page).toHaveURL(
+        url => url.pathname === reportPath && url.searchParams.get('q') === 'Olist' && url.searchParams.get('archiveState') === 'all' && url.searchParams.get('revision') === '1',
+    );
     await expectAppHealthy(appErrors);
 });

@@ -1,8 +1,5 @@
 'use client';
 import { useWorkReportStage } from '@/components/work-documents/work-report-rollout';
-import { ReportAutomationButton } from './report-automation';
-import { SentReportShares } from './report-share-links';
-import { ReportMetricsButton } from './report-metrics';
 
 import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
 import { useConnections } from '@/app/(app)/[organization]/connections/hooks/use-connections';
@@ -28,7 +25,7 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 type Reports = { documents: WorkDocumentSummary[] };
 const ALL_SOURCES = '__all_sources__';
 
-export function WorkLibrary() {
+export function PersonalReportList({ userId }: { userId: string }) {
     const organizationId = useOrganizationId();
     const permissions = useOrganizationPermissions();
     const reportEditing = useWorkReportStage('P1');
@@ -37,7 +34,6 @@ export function WorkLibrary() {
     const canCreateInWork = Boolean(permissions?.work?.read && permissions.work.write);
     const t = useTranslations('WorkDocuments');
     const share = useTranslations('ReportShare');
-    const grantT = useTranslations('ReportGrant');
     const locale = useLocale();
     const router = useRouter();
     const { organization } = useParams<{ organization: string }>();
@@ -48,14 +44,14 @@ export function WorkLibrary() {
     const client = useQueryClient();
     const renameInput = useRef<HTMLInputElement>(null);
     const query = useQuery({
-        queryKey: ['work-documents', organization, filters],
+        queryKey: ['work-documents', organization, userId, filters],
         queryFn: ({ signal }) => workRequest<Reports>(serializeReportList('/api/work-documents', filters), undefined, signal),
     });
     const hasSearch = Boolean(state.q || state.connectionId);
     // Only check the full library when an empty active view could be mistaken for a first visit.
     const checkEmptyLibrary = query.isSuccess && !query.data.documents.length && !hasSearch && archiveState === 'active';
     const library = useQuery({
-        queryKey: ['work-documents', organization, { q: '', connectionId: '', archiveState: 'all' }],
+        queryKey: ['work-documents', organization, userId, { q: '', connectionId: '', archiveState: 'all' }],
         queryFn: ({ signal }) => workRequest<Reports>('/api/work-documents?archiveState=all', undefined, signal),
         enabled: checkEmptyLibrary,
     });
@@ -94,19 +90,7 @@ export function WorkLibrary() {
         void setState({ archiveState: value, archived: null });
     };
     return (
-        <div className="mx-auto w-full max-w-6xl space-y-6 p-4 text-foreground sm:p-6">
-            <header>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h1 className="mr-auto text-2xl font-semibold">{t('Reports')}</h1>
-                    <Button size="sm" variant="outline" nativeButton={false} render={<Link href={`/${organization}/reports/shared`} />}>
-                        {grantT('shared')}
-                    </Button>
-                    <SentReportShares />
-                    <ReportMetricsButton />
-                    <ReportAutomationButton />
-                </div>
-                <p className="mt-1 text-sm text-muted-foreground">{t('LibraryDescription')}</p>
-            </header>
+        <div className="space-y-5">
             <div className="flex flex-wrap items-center gap-3">
                 <Input
                     className="min-w-0 sm:max-w-sm"

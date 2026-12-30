@@ -192,16 +192,42 @@ async function exerciseReport(page: Page, mode: 'update' | 'handoff') {
             case 'report.updates.save':
                 items = input.items;
                 return reply({ draftRevision: ++draftRevision });
-            case 'report.updates.commit':
+            case 'report.updates.commit': {
                 expect(items).toHaveLength(2);
                 expect(items[0].originalSql).toBe(originalSql);
                 expect(items[0].results[0].rowCount).toBe(9);
                 expect(items[1].originalSql).toBeNull();
                 expect(items[1].results.map(result => result.setIndex)).toEqual([0, 1]);
-                if (commits++ === 0) return route.fulfill({ status: 503, json: { ok: false, message: 'AI temporarily unavailable' } });
-                items = [];
-
-                return reply({ revision: ++version });
+                if (input.mode === 'preview') {
+                    return reply({
+                        revision: version,
+                        draftRevision,
+                        previews: [
+                            {
+                                resultSetId: items[0].results[0].resultSetId,
+                                sourceArtifactId: 'old',
+                                title: '核心财务指标',
+                                rowCount: 9,
+                                columns: ['year', 'amount'],
+                                added: [],
+                                removed: [],
+                                ambiguous: false,
+                                review: ['现金流分析正文。'],
+                                targets: [
+                                    { id: 'metrics', title: '总计', occurrences: 1, missing: [], dependencies: [] },
+                                    { id: 'trend', title: '趋势', occurrences: 2, missing: [], dependencies: [] },
+                                ],
+                            },
+                        ],
+                    });
+                }
+                expect(input.mode).toBe('apply');
+                expect(input.selections[0].visualIds).toEqual(['metrics']);
+                expect(input.accepted).toEqual([]);
+                commits++;
+                items = [items[1]];
+                return reply({ revision: version, draftRevision: ++draftRevision });
+            }
             case 'connection.list':
                 return reply({ connections: [unrelated, connection] });
             case 'connection.get':
@@ -328,7 +354,7 @@ async function exerciseReport(page: Page, mode: 'update' | 'handoff') {
     await page.goto('/');
     const org = new URL(page.url()).pathname.split('/')[1];
     const href = '/' + org + '/reports/' + documentId + '/workspace?revision=1&run=' + workId + '&connection=' + unrelated.connection.id;
-    await page.goto(href, { waitUntil: 'domcontentloaded' });
+    await page.goto(mode === 'update' ? href + '&q=Olist&archiveState=all' : href, { waitUntil: 'domcontentloaded' });
     const panel = page.getByTestId('report-updates');
     await expect(panel.getByRole('heading', { name: 'Report updates' })).toBeVisible();
     await expect(page.getByText('China data', { exact: true })).toBeVisible();
@@ -338,7 +364,7 @@ async function exerciseReport(page: Page, mode: 'update' | 'handoff') {
         await page.evaluate(value => window.__DORY_E2E_MONACO__!.setValue(value), sql);
     }
     await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe(originalSql);
-    const update = panel.getByRole('button', { name: 'AI update report' });
+    const update = panel.getByRole('button', { name: 'Preview changes' });
     await expect(update).toBeDisabled();
     if (mode === 'handoff') {
         const handoff = panel.getByRole('button', { name: 'Hand off to Agent' });
@@ -432,24 +458,36 @@ async function exerciseReport(page: Page, mode: 'update' | 'handoff') {
     const batchSql = 'SELECT year FROM financials; SELECT year, amount FROM cash_flow';
     await edit(batchSql);
     await expect(panel.getByText('New · Run required')).toBeVisible();
-    await expect(update).toBeDisabled();
+    await expect(update).toBeEnabled();
     await page.getByTestId('run-query').click();
     await expect(panel.getByText('New · Ran · 18 rows')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add to report' })).toHaveCount(0);
     await panel.locator('section button').first().click();
     await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getValue())).toBe(originalSql + ' ORDER BY year DESC');
     await page.getByRole('button', { name: 'Back to report' }).click();
-    await expect(page).toHaveURL(new RegExp('/reports/' + documentId + '$'), { timeout: 45000 });
+    await expect(page).toHaveURL('/' + org + '/reports/' + documentId + '?q=Olist&archiveState=all', { timeout: 45000 });
     await expect(panel).toHaveCount(0);
     await page.goto(href);
     await expect(panel.locator('section')).toHaveCount(2);
     await expect(panel.locator('[data-slot="code-block-line"][data-variant="added"]').last()).toHaveText(batchSql);
     await update.click();
-    await expect(panel.getByRole('alert')).toContainText('AI temporarily unavailable');
-    await expect(panel.locator('section')).toHaveCount(2);
-    await update.click();
-    await expect.poll(() => commits).toBe(2);
-    await expect(panel.getByRole('link', { name: 'View report' })).toHaveAttribute('href', `/${org}/reports/${documentId}?revision=2`);
+    const previewPanel = panel.getByTestId('report-sql-preview');
+    const summary = previewPanel.getByRole('checkbox', { name: '总计' });
+    const trend = previewPanel.getByRole('checkbox', { name: /趋势/ });
+    await expect(summary).toBeChecked();
+    await expect(trend).toBeChecked();
+    await trend.click();
+    await expect(previewPanel.getByRole('button', { name: 'Suggest revisions' })).toBeEnabled();
+    const apply = panel.getByRole('button', { name: 'Apply to draft' });
+    await summary.click();
+    await expect(apply).toBeDisabled();
+    await summary.click();
+    await apply.click();
+    await expect.poll(() => commits).toBe(1);
+    await expect(page).toHaveURL(new RegExp('/reports/' + documentId + '$'), { timeout: 45000 });
+    expect(version).toBe(1);
+    expect(items).toHaveLength(1);
+    version = 2;
     await page.goto(href + '&history=1');
     await expect(panel.getByText('You are viewing a previous version.')).toBeVisible();
     await expect(update).toBeDisabled();

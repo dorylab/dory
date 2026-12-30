@@ -3,7 +3,14 @@ import test from 'node:test';
 import type { WorkDocumentContent, WorkEvidence } from '@dory/shared/types/work-document';
 
 import { resolvedReport } from '@/lib/work-documents/report-core';
-import { changeReportDraft, initialWorkingState, materializeWorkingContent, validateWorkingVisual, versionContent } from '@/lib/work-documents/working-draft';
+import {
+    changeReportDraft,
+    initialWorkingState,
+    materializeWorkingContent,
+    reconcileReportSources,
+    validateWorkingVisual,
+    versionContent,
+} from '@/lib/work-documents/working-draft';
 
 import { reportRetentionFixture } from '../../../../packages/database/scripts/tests/report-retention-fixture';
 
@@ -30,6 +37,32 @@ const content: WorkDocumentContent = {
         { id: 'table', type: 'table', title: 'Rows', evidenceId: evidence.artifactId },
     ],
 };
+
+test('removing the last draft-only chart detaches its snapshot without discarding SQL edits or candidates', () => {
+    const state = initialWorkingState('Report', content);
+    const blank = { markdown: 'Only prose', body: 'Only prose', evidence: [], visuals: [], knowledge: [] };
+    const detachedBaseline = reconcileReportSources(state, blank);
+    assert.equal(detachedBaseline.tabs.length, 1);
+    assert.equal(detachedBaseline.tabs[0].snapshotArtifactId, undefined);
+    assert.equal(detachedBaseline.tabs[0].sql, evidence.sql);
+    state.baseline = { title: 'Report', revision: 1, content: blank };
+    state.applyTarget = { artifactId: evidence.artifactId, componentId: 'metric' };
+    const tab = state.tabs[0];
+    tab.sql = 'select 5';
+    tab.selectedResultId = 'snapshot';
+    tab.candidateId = 'latest';
+    tab.resultIds = ['latest'];
+    const detached = reconcileReportSources(state, blank);
+    assert.deepEqual(detached.tabs, [{ ...tab, componentIds: [], snapshotArtifactId: undefined, selectedResultId: undefined }]);
+    assert.equal(detached.activeTabId, tab.id);
+    assert.equal(detached.applyTarget, undefined);
+    const restored = reconcileReportSources({ ...state, ...detached, content: blank }, content);
+    assert.equal(restored.tabs.length, 1);
+    assert.equal(restored.tabs[0].snapshotArtifactId, evidence.artifactId);
+    assert.deepEqual(restored.tabs[0].componentIds, ['metric', 'table']);
+    assert.equal(restored.tabs[0].candidateId, 'latest');
+    assert.equal(restored.tabs[0].sql, 'select 5');
+});
 
 test('legacy shared queries, independent bindings, candidate/apply separation and version filtering', () => {
     const state = { ...initialWorkingState('Report', content), bindingVersion: undefined };

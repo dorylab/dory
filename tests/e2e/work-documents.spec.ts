@@ -1,10 +1,11 @@
+import { mockReportWorkingCopy } from './helpers/report-working-copy';
 import { chooseReportMode, pendingReport, replaceReportSource } from './helpers/report';
-import type { AnalysisScope, WorkDocumentContent } from '@dory/shared/types/work-document';
+import type { AnalysisScope, WorkDocumentView } from '@dory/shared/types/work-document';
 import { expect, type Page } from '@playwright/test';
 import type { UIMessage } from 'ai';
 
 import type { ChatContext } from '../../apps/web/lib/chat-context/types';
-import { editableReport, parseReport, reportEmbeds } from '../../apps/web/lib/work-documents/report-core';
+import { editableReport } from '../../apps/web/lib/work-documents/report-core';
 import { expectAppHealthy, test } from './fixtures';
 import { createWorkbenchConnection, mockWorkbenchApis } from './helpers/workbench';
 
@@ -12,6 +13,7 @@ const connection = createWorkbenchConnection();
 const now = '2026-10-22T10:00:00Z';
 
 test.beforeEach(async ({ page }) => {
+    await page.route('**/api/work-documents/*/reviews*', route => route.fulfill({ json: { edits: [] } }));
     await page.route('**/api/works/*/snapshot', route => route.fulfill({ json: { data: { snapshot: { sessions: [] } } } }));
     await page.route('**/api/actions/execute', async route => {
         const body = route.request().postDataJSON();
@@ -44,7 +46,7 @@ const makeDocument = () => ({
     chatId: 'report-chat',
     scope: { connectionIds: [connection.connection.id] },
     revision: 1,
-    status: 'ready',
+    status: 'ready' as const,
     archivedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -52,7 +54,7 @@ const makeDocument = () => ({
         markdown:
             '## Key finding\n\n**Revenue** fell by 20%. [Source](dory://evidence/art-1)\n\n- First finding\n- *Second finding*\n\n> A quoted definition\n\n```text\nread only\n```\n\n| Definition | Meaning |\n| --- | --- |\n| Revenue | Paid orders |\n\n![Monthly revenue](dory://visual/chart)',
         knowledge: [],
-        visuals: [{ id: 'chart', type: 'chart', title: 'Monthly revenue', evidenceId: 'art-1', chart: { type: 'bar', xKey: 'month', yKey: 'revenue' } }],
+        visuals: [{ id: 'chart', type: 'chart' as const, title: 'Monthly revenue', evidenceId: 'art-1', chart: { type: 'bar' as 'bar' | 'pie', xKey: 'month', yKey: 'revenue' } }],
         evidence: [
             {
                 artifactId: 'art-1',
@@ -74,14 +76,28 @@ const makeDocument = () => ({
     },
 });
 
-function savedDraft(content: ReturnType<typeof makeDocument>['content'], draft: { body?: string; markdown: string; visuals: WorkDocumentContent['visuals']; title: string }) {
-    const converted = editableReport(content as WorkDocumentContent);
-    const parsed = parseReport(draft.body ?? draft.markdown, draft.visuals);
-    return { ...converted, ...draft, markdown: parsed.presentation, embeds: reportEmbeds(draft.visuals, converted.evidence), diagnostics: parsed.diagnostics };
+async function reportAction(page: Page, name: string) {
+    const toolbar = page.getByTestId('report-toolbar');
+    const direct = toolbar.getByRole('button', { name, exact: true });
+    await toolbar.waitFor();
+    if (await direct.isVisible()) return direct;
+    const more = toolbar.locator('[data-report-more]');
+    if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+    return page.locator('[data-slot="popover-content"]').getByRole('button', { name, exact: true });
+}
+
+async function interruptReportSync(page: Page, unavailable: () => boolean) {
+    await page.route('**/api/actions/execute', route => {
+        const { actionId, input } = route.request().postDataJSON();
+        if (actionId === 'report.workspace.saveDraft' && input.editor === 'sync' && unavailable())
+            return route.fulfill({ status: 503, json: { ok: false, message: 'Draft storage temporarily unavailable.' } });
+        return route.fallback();
+    });
 }
 
 test('Reports edit, save, restore and export the same snapshot', async ({ page, appErrors }, testInfo) => {
-    let document = makeDocument();
+    const document = makeDocument();
+    document.content.markdown += '\n\n- [x] Reviewed';
     const original = structuredClone(document);
     const versions = [{ revision: 1, source: 'agent', createdAt: now }];
     let savedKnowledgeDocument: Record<string, unknown> | null = null;
@@ -110,17 +126,19 @@ test('Reports edit, save, restore and export the same snapshot', async ({ page, 
         if (route.request().method() === 'PATCH') {
             const body = route.request().postDataJSON();
             expect(body.expectedRevision).toBe(document.revision);
-            if (body.action === 'restore') document = { ...original, revision: document.revision + 1 };
-            else document = { ...document, title: body.draft.title, content: savedDraft(document.content, body.draft), revision: document.revision + 1 };
+            expect(body.action).toBe('restore');
+            Object.assign(document, structuredClone(original), { revision: document.revision + 1, version: document.revision + 1 });
             versions.unshift({ revision: document.revision, source: 'user', createdAt: now });
         }
         await route.fulfill({ json: { document, versions, editorOwnerId: 'fixture' } });
     });
+    await mockReportWorkingCopy(page, document, { userId: 'fixture', saved: saved => versions.unshift({ revision: saved.revision, source: 'workspace', createdAt: now }) });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/reports/doc-report?revision=${document.revision}`);
     await expect(page.getByRole('heading', { name: 'Revenue analysis' })).toBeVisible();
-    await expect(page.getByRole('img', { name: 'Monthly revenue' })).toBeVisible();
+    await expect(page.getByRole('figure', { name: 'Monthly revenue' })).toBeVisible();
+    await expect(page.locator('[data-visual="chart"] .recharts-bar-rectangle')).toHaveCount(2);
     await chooseReportMode(page, 'Source');
     await expect(page.getByTestId('markdown-source')).toBeVisible();
     await page.getByTestId('work-markdown').getByRole('link', { name: 'Source', exact: true }).click();
@@ -139,7 +157,7 @@ test('Reports edit, save, restore and export the same snapshot', async ({ page, 
     await expect(page.getByRole('heading', { name: 'Human-reviewed analysis' })).toBeVisible();
     await expect(page).not.toHaveURL(/revision=/);
     const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await (await reportAction(page, 'Export')).click();
     await page.getByRole('menuitem', { name: 'HTML', exact: true }).click();
     const file = await download;
     expect(file.suggestedFilename()).toBe('Human-reviewed analysis.html');
@@ -224,8 +242,8 @@ test('Work has explicit multi-source scope without creating an unsolicited repor
 });
 
 test('opening a generated draft preserves the active chat stream', async ({ page, appErrors }, testInfo) => {
-    const document = { ...makeDocument(), status: 'draft', chatId: '', revision: 2 };
-    const historical = { ...structuredClone(document), revision: 1, content: { ...structuredClone(document.content), markdown: 'Historical snapshot content' } };
+    const document = { ...makeDocument(), status: 'draft', chatId: '', revision: 2, version: 2 };
+    const historical = { ...structuredClone(document), revision: 1, version: 1, content: { ...structuredClone(document.content), markdown: 'Historical snapshot content' } };
     let latestRead = 0;
     await page.route('**/api/chat/run-activity?*', route => route.fulfill({ json: { work: { workId: 'run-live', status: 'active' }, events: [] } }));
     await page.route('**/api/works/run-live/snapshot', route =>
@@ -351,16 +369,17 @@ test('opening a generated draft preserves the active chat stream', async ({ page
     await expect(page.getByTestId('work-report')).toBeVisible();
     await expect(page.getByText('Preparing both sources.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
-    await page.getByTestId('report-toolbar').getByRole('button', { name: 'More actions', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toBeDisabled();
+    await expect(await reportAction(page, 'Export')).toBeDisabled();
     await page.keyboard.press('Escape');
     document.revision = 3;
+    document.version = 3;
     document.content.markdown = 'Saved while chatting';
     await expect(page.getByTestId('work-markdown')).toHaveText('Saved while chatting');
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
     await selectReportVersion(page, 1);
     await expect(page.getByTestId('work-markdown')).toHaveText('Historical snapshot content');
     document.revision = 4;
+    document.version = 4;
     document.content.markdown = 'Latest generated content';
     await expect.poll(() => latestRead).toBe(4);
     await expect(page.getByTestId('work-markdown')).toHaveText('Historical snapshot content');
@@ -374,58 +393,52 @@ test('opening a generated draft preserves the active chat stream', async ({ page
     await expectAppHealthy(appErrors);
 });
 
-test('unsupported Markdown stays intact in source mode and never executes HTML', async ({ page, appErrors }) => {
-    let document = makeDocument();
+test('unsupported Markdown stays intact during block editing and never executes HTML', async ({ page, appErrors }) => {
+    const document = makeDocument();
     document.content.markdown = '## Source preserved\n\n<div onclick="window.unexpectedExecution=true">Raw HTML stays literal</div>\n\n- [x] Unsupported task list';
     document.content.visuals = [];
-    let writes = 0;
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    await page.route('**/api/work-documents/doc-report', route => {
-        if (route.request().method() !== 'GET') {
-            writes++;
-            const { draft } = route.request().postDataJSON();
-            document = { ...document, content: savedDraft(document.content, draft), revision: document.revision + 1 };
-        }
-        return route.fulfill({ json: { document, versions: [] } });
-    });
+    await page.route('**/api/work-documents/doc-report', route => route.fulfill({ json: { document, versions: [], editorOwnerId: 'fixture' } }));
+    const workspace = await mockReportWorkingCopy(page, document, { userId: 'fixture' });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/reports/doc-report`);
     await expect(page.getByTestId('work-markdown')).toContainText('<div onclick=');
     await expect(page.getByTestId('work-markdown').locator('[onclick]')).toHaveCount(0);
-    await chooseReportMode(page, 'Source');
-    await expect(page.getByTestId('markdown-source')).toBeVisible();
-    expect(writes).toBe(0);
+    await chooseReportMode(page, 'Edit');
+    const editor = page.getByTestId('report-block-editor');
+    await expect(editor).toContainText('<div onclick=');
+    await expect(editor.locator('[onclick]')).toHaveCount(0);
+    await expect(editor).toContainText('Unsupported task list');
+    expect(workspace.saved.size).toBe(0);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toHaveCount(0);
     await expect(page.getByTestId('work-markdown')).toContainText('Raw HTML stays literal');
-    expect(writes).toBe(0);
+    expect(workspace.saved.size).toBe(0);
     await expectAppHealthy(appErrors);
 });
 
-test('data components retain snapshots while moving and deleting MDX references', async ({ page, appErrors }) => {
-    let document = makeDocument();
-    document.content.markdown = '## Move target\n\nParagraph before the chart.\n\n![Monthly revenue](dory://visual/chart)\n\nClosing note.';
+test('data components retain snapshots when moved and release unreferenced evidence when removed', async ({ page, appErrors }) => {
+    const document = makeDocument();
+    document.content.markdown = '## Move target\n\nParagraph before the chart.\n\n![Monthly revenue](dory://visual/chart)\n\n- [x] Reviewed';
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    await page.route('**/api/work-documents/doc-report', route => {
-        if (route.request().method() === 'PATCH') {
-            const { draft } = route.request().postDataJSON();
-            document = { ...document, content: savedDraft(document.content, draft), revision: document.revision + 1 };
-        }
-        return route.fulfill({ json: { document, versions: [] } });
-    });
+    await page.route('**/api/work-documents/doc-report', route => route.fulfill({ json: { document, versions: [], editorOwnerId: 'fixture' } }));
+    await mockReportWorkingCopy(page, document, { userId: 'fixture' });
     await page.setViewportSize({ width: 1600, height: 1100 });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/reports/doc-report`);
     await chooseReportMode(page, 'Source');
-    await replaceReportSource(page, '<Chart source="chart" />\n\n## Move target\n\nParagraph before the chart.\n\nClosing note.');
+    await replaceReportSource(page, '<Chart source="chart" />\n\n## Move target\n\nParagraph before the chart.\n\n- [x] Reviewed');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(() => document.content.markdown.indexOf('![Monthly revenue]') < document.content.markdown.indexOf('## Move target')).toBe(true);
+    expect(document.content.evidence[0].rows).toHaveLength(2);
     await chooseReportMode(page, 'Source');
-    await replaceReportSource(page, '## Move target\n\nParagraph before the chart.\n\nClosing note.');
+    await replaceReportSource(page, '## Move target\n\nParagraph before the chart.\n\n- [x] Reviewed');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(() => document.content.markdown).not.toContain('dory://visual/chart');
-    expect(document.content.evidence[0].rows).toHaveLength(2);
+    expect(document.content.visuals).toHaveLength(0);
+    expect(document.content.evidence).toHaveLength(0);
     await expectAppHealthy(appErrors);
 });
 
@@ -589,7 +602,7 @@ test('automatic databases allow send during loading failures and explicit select
 
 test('reports split beside chat, restore layout, guard edits, and use tabs on narrow screens', async ({ page, appErrors }, testInfo) => {
     await page.setViewportSize({ width: 1600, height: 1000 });
-    let document = makeDocument();
+    const document = makeDocument();
     let saveFails = true;
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     await page.route('**/api/data-agent', route =>
@@ -619,15 +632,9 @@ test('reports split beside chat, restore layout, guard edits, and use tabs on na
     await page.route('**/api/chat/run-activity?*', route =>
         route.fulfill({ json: { work: { workId: 'run-1', title: 'Payment analysis', status: 'completed' }, events: [], runHref: '/demo/agent-runs/run-1', workspaceHref: null } }),
     );
-    await page.route('**/api/work-documents/doc-report', async route => {
-        if (route.request().method() === 'PATCH') {
-            if (saveFails) return route.fulfill({ status: 409, json: { error: 'Report changed. Read the latest version.' } });
-            const body = route.request().postDataJSON();
-            expect(body.expectedRevision).toBe(document.revision);
-            document = { ...document, title: body.draft.title, content: savedDraft(document.content, body.draft), revision: document.revision + 1 };
-        }
-        return route.fulfill({ json: { document, versions: [] } });
-    });
+    await page.route('**/api/work-documents/doc-report', route => route.fulfill({ json: { document, versions: [], editorOwnerId: 'fixture' } }));
+    const workspace = await mockReportWorkingCopy(page, document, { userId: 'fixture' });
+    await interruptReportSync(page, () => saveFails);
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/work?chat=report-chat`);
@@ -691,15 +698,15 @@ test('reports split beside chat, restore layout, guard edits, and use tabs on na
     await page.getByRole('textbox', { name: 'Title', exact: true }).first().fill('Unsaved analysis');
     await page.getByRole('button', { name: 'Close resources', exact: true }).click();
     const dialog = page.getByRole('alertdialog');
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Save and continue' }).click();
-    await expect(dialog).toContainText('Saving failed');
-    await expect(page.getByTestId('work-report')).toBeVisible();
+    await expect(page.getByTestId('work-report').getByRole('alert')).toContainText('Save failed');
+    await expect(page.getByRole('textbox', { name: 'Title', exact: true }).first()).toHaveValue('Unsaved analysis');
     saveFails = false;
-    await dialog.getByRole('button', { name: 'Save and continue' }).click();
+    await page.getByRole('button', { name: 'Close resources', exact: true }).click();
     await expect(page.getByTestId('work-report')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Work resources', exact: true })).toBeFocused();
-    expect(document.title).toBe('Unsaved analysis');
+    expect(document.title).toBe('Revenue analysis');
+    expect(workspace.draft?.state.title).toBe('Unsaved analysis');
+    expect(workspace.saved.size).toBe(0);
     await expect(sidebar).toHaveAttribute('data-state', sidebarState!);
     await expect(page.getByRole('complementary', { name: 'Works', exact: true })).toBeVisible();
     await expect(input).toHaveText('Keep this conversation draft');
@@ -708,17 +715,22 @@ test('reports split beside chat, restore layout, guard edits, and use tabs on na
     await page.getByRole('button', { name: 'Work resources', exact: true }).click();
     await page
         .getByTestId('agent-resources')
-        .getByRole('button', { name: /Unsaved analysis Report/ })
+        .getByRole('button', { name: /Revenue analysis Report/ })
         .click();
+    await expect(page.getByRole('textbox', { name: 'Title', exact: true }).first()).toHaveValue('Unsaved analysis');
+    await page.getByTestId('report-toolbar').getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Unsaved analysis' })).toBeVisible();
+    expect(workspace.saved.size).toBe(1);
     await expect.poll(async () => (await chatPane.boundingBox())!.width / (await split.boundingBox())!.width).toBeCloseTo(resizedRatio, 1);
     await chooseReportMode(page, 'Edit');
     await page.getByRole('textbox', { name: 'Title', exact: true }).first().fill('Discard this');
-    await page.getByRole('button', { name: 'Back to resources', exact: true }).click();
+    await chooseReportMode(page, 'View');
     await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Title', exact: true }).first()).toHaveValue('Discard this');
-    await page.getByRole('button', { name: 'Back to resources', exact: true }).click();
+    await chooseReportMode(page, 'View');
     await dialog.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(page.getByRole('heading', { name: 'Unsaved analysis' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to resources', exact: true }).click();
     await expect(page.getByTestId('work-report')).toHaveCount(0);
     expect(document.title).toBe('Unsaved analysis');
     await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('agent-resources-light.png') });
@@ -755,8 +767,7 @@ test('reports split beside chat, restore layout, guard edits, and use tabs on na
     await input.fill('Still here after switching tabs');
     await page.getByRole('tab', { name: 'Report', exact: true }).click();
     await expect(page.getByTestId('work-report')).toBeVisible();
-    await page.getByTestId('report-toolbar').getByRole('button', { name: 'More actions', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'Open SQL Workspace', exact: true })).toBeDisabled();
+    await expect(await reportAction(page, 'Open SQL Workspace')).toBeEnabled();
     await page.keyboard.press('Escape');
     const mobileBounds = (await reportPane.boundingBox())!;
     expect(mobileBounds.x).toBeGreaterThanOrEqual(0);
@@ -956,10 +967,11 @@ test('global SQL tools show saved rows and Queries restore the exact source and 
 });
 
 async function selectReportVersion(page: Page, revision: number | 'latest') {
-    const history = page.getByRole('button', { name: 'Version history', exact: true });
-    await history.click();
+    await (await reportAction(page, 'Version history')).click();
     await page.getByRole('menuitemradio', { name: revision === 'latest' ? / · Current$/ : new RegExp(`· v${revision}(?: · Current)?$`) }).click();
-    await expect(history).toHaveAttribute('aria-expanded', 'false');
+    await page.getByRole('menuitemradio').first().waitFor({ state: 'hidden' });
+    const more = page.getByTestId('report-toolbar').locator('[data-report-more]');
+    if ((await more.getAttribute('aria-expanded')) === 'true') await more.click();
 }
 
 test('report versions keep exact snapshots for viewing, export, restore and reload', async ({ page, appErrors }, testInfo) => {
@@ -1001,7 +1013,7 @@ test('report versions keep exact snapshots for viewing, export, restore and relo
     await expect(page.getByRole('dialog')).toContainText('September');
     await page.keyboard.press('Escape');
     const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await (await reportAction(page, 'Export')).click();
     await page.getByRole('menuitem', { name: 'HTML', exact: true }).click();
     const stream = await (await download).createReadStream();
     let html = '';
@@ -1018,7 +1030,8 @@ test('report versions keep exact snapshots for viewing, export, restore and relo
     await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('version-dark-mobile.png'), fullPage: true });
     await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Restore this version', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Version history', exact: true })).toHaveText('Version history');
+    await expect(await reportAction(page, 'Version history')).toHaveText('Version history');
+    await page.keyboard.press('Escape');
     expect(writes).toBe(1);
     await selectReportVersion(page, 1);
     await expect(page).toHaveURL(/revision=1/);
@@ -1029,48 +1042,50 @@ test('report versions keep exact snapshots for viewing, export, restore and relo
 test('version switching protects dirty edits and remains on the draft after a failed save', async ({ page }) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     const old = makeDocument();
-    let latest = { ...structuredClone(old), title: 'Latest report', revision: 2 };
+    const latest = { ...structuredClone(old), title: 'Latest report', revision: 2 };
     let failSave = true;
-    let writes = 0;
     const versions = [
         { revision: 2, source: 'user', createdAt: now },
         { revision: 1, source: 'agent', createdAt: now },
     ];
-    await page.route('**/api/work-documents/doc-report*', async route => {
-        if (route.request().method() === 'PATCH') {
-            writes++;
-            if (failSave) return route.fulfill({ status: 409, json: { error: 'Save conflict' } });
-            const body = route.request().postDataJSON();
-            latest = { ...latest, title: body.draft.title, revision: latest.revision + 1 };
-            versions.unshift({ revision: latest.revision, source: 'user', createdAt: now });
-        }
-        return route.fulfill({ json: { document: new URL(route.request().url()).searchParams.has('revision') ? old : latest, versions } });
+    await page.route('**/api/work-documents/doc-report*', route =>
+        route.fulfill({
+            json: { document: new URL(route.request().url()).searchParams.has('revision') ? old : latest, versions, editorOwnerId: 'fixture' },
+        }),
+    );
+    const workspace = await mockReportWorkingCopy(page, latest, {
+        userId: 'fixture',
+        saved: saved => versions.unshift({ revision: saved.revision, source: 'workspace', createdAt: now }),
     });
+    await interruptReportSync(page, () => failSave);
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/reports/doc-report`);
     await chooseReportMode(page, 'Edit');
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Unsaved draft');
-    expect(writes).toBe(0);
     await selectReportVersion(page, 1);
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect(page.getByTestId('work-report').getByRole('alert')).toContainText('Save failed');
     await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Unsaved draft');
-    await selectReportVersion(page, 1);
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Save and continue', exact: true }).click();
-    await expect(page.getByRole('alertdialog').getByRole('alert')).toBeVisible();
     await expect(page).not.toHaveURL(/revision=/);
     failSave = false;
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Save and continue', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Revenue analysis' })).toBeVisible();
-    expect(latest.title).toBe('Unsaved draft');
-    await page.getByRole('button', { name: 'Back to current report', exact: true }).click();
-    await chooseReportMode(page, 'Edit');
-    failSave = true;
-    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Discard me');
     await selectReportVersion(page, 1);
+    await expect(page.getByRole('heading', { name: 'Revenue analysis' })).toBeVisible();
+    expect(latest.title).toBe('Latest report');
+    expect(workspace.draft?.state.title).toBe('Unsaved draft');
+    expect(workspace.saved.size).toBe(0);
+    await page.getByRole('button', { name: 'Back to current report', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Unsaved draft');
+    await page.getByTestId('report-toolbar').getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Unsaved draft' })).toBeVisible();
+    expect(workspace.saved.size).toBe(1);
+    await chooseReportMode(page, 'Edit');
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Discard me');
+    await chooseReportMode(page, 'View');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes', exact: true }).click();
+    await selectReportVersion(page, 1);
     await expect(page.getByRole('heading', { name: 'Revenue analysis' })).toBeVisible();
     expect(latest.title).toBe('Unsaved draft');
+    expect(workspace.saved.size).toBe(1);
 });
 
 test('history loading protects selection and restore conflicts preserve the old snapshot', async ({ page }) => {
@@ -1110,8 +1125,9 @@ test('history loading protects selection and restore conflicts preserve the old 
     await selectReportVersion(page, 1);
     await expect.poll(() => Boolean(releaseFirst)).toBe(true);
     await expect(page.getByTestId('work-markdown')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Version history', exact: true })).toBeDisabled();
+    await expect(await reportAction(page, 'Export')).toBeDisabled();
+    await expect(await reportAction(page, 'Version history')).toBeDisabled();
+    await page.keyboard.press('Escape');
     releaseFirst!();
     await expect(page.getByRole('heading', { name: 'Revenue analysis' })).toBeVisible();
     await selectReportVersion(page, 2);
@@ -1123,7 +1139,8 @@ test('history loading protects selection and restore conflicts preserve the old 
     await expect(page.getByRole('heading', { name: 'Second version', includeHidden: true })).toBeVisible();
     conflict = false;
     await page.getByRole('alertdialog').getByRole('button', { name: 'Restore this version', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Version history', exact: true })).toHaveText('Version history');
+    await expect(await reportAction(page, 'Version history')).toHaveText('Version history');
+    await page.keyboard.press('Escape');
     failHistory = true;
     await page.goto(url + '?revision=1');
     await expect(page.getByTestId('work-report').getByRole('alert')).toContainText('Version not found.');
@@ -1275,8 +1292,7 @@ test('current report links follow saves and reload while historical versions sta
             body: chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n',
         });
     });
-    await page.getByTestId('report-toolbar').getByRole('button', { name: 'More actions', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Continue analysis', exact: true }).click();
+    await (await reportAction(page, 'Continue analysis')).click();
     const composer = page.getByTestId('agent-composer');
     await expect(composer).toContainText('@Revenue analysis · v4');
     expect(continuation).toBeNull();
@@ -1314,7 +1330,8 @@ test('selecting a different report clears the previous historical revision', asy
         .getByRole('button', { name: /^Another report Report/ })
         .click();
     await expect(page.getByRole('heading', { name: 'Another report' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Version history', exact: true })).toHaveText('Version history');
+    await expect(await reportAction(page, 'Version history')).toHaveText('Version history');
+    await page.keyboard.press('Escape');
     await expect(page).not.toHaveURL(/revision=/);
 });
 
@@ -1799,6 +1816,7 @@ test('one report generation displays v1 across cards, completion and history des
     await page.route('**/api/chat/session/version-chat', route => route.fulfill({ json: { code: 0, data: { session, messages } } }));
     await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [document] } }));
     await page.route('**/api/work-documents/doc-report*', route => route.fulfill({ json: { document, versions, editorOwnerId: 'fixture' } }));
+    await mockReportWorkingCopy(page, document, { userId: 'fixture' });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/work?chat=${session.id}&panel=closed`);
@@ -1815,7 +1833,7 @@ test('one report generation displays v1 across cards, completion and history des
         if (i === 0) await page.reload();
     }
     await page.goto(`/${organization}/reports/${document.id}`);
-    const selector = page.getByRole('button', { name: 'Version history', exact: true });
+    const selector = await reportAction(page, 'Version history');
     await expect(selector).toHaveText('Version history');
     await selector.click();
     await expect(page.getByRole('menuitemradio')).toHaveCount(1);
@@ -1932,13 +1950,18 @@ test('report pie charts retain source values on screen, after reload and in HTML
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/reports/doc-report`);
+    const pie = page.getByRole('figure', { name: 'Monthly revenue' });
+    const sectors = pie.locator('.recharts-pie-sector');
     for (let i = 0; i < 2; i++) {
-        await expect(page.locator('[data-chart-type="pie"]')).toBeVisible();
-        await expect(page.locator('[data-chart-type="pie"]')).toContainText('25.6%');
+        await expect(sectors).toHaveCount(2);
+        await pie.getByRole('button', { name: 'Data', exact: true }).click();
+        await expect(pie).toContainText(/6,?400/);
+        await expect(pie).toContainText(/18,?600/);
+        await pie.getByRole('button', { name: 'Chart', exact: true }).click();
         if (i === 0) await page.reload();
     }
     const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await (await reportAction(page, 'Export')).click();
     await page.getByRole('menuitem', { name: 'HTML', exact: true }).click();
     const stream = await (await download).createReadStream();
     let html = '';
@@ -1947,7 +1970,7 @@ test('report pie charts retain source values on screen, after reload and in HTML
     expect(html).toContain('Active: 6,400.00 (25.6%)');
     expect(html).toContain('25.6%');
     await page.emulateMedia({ media: 'print' });
-    await expect(page.locator('[data-chart-type="pie"]')).toBeVisible();
+    await expect(sectors.first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('report-pie-print.png'), fullPage: true });
     await expectAppHealthy(appErrors);
 });
@@ -2594,19 +2617,14 @@ test('Reports distinguish first visit, archived-only, filtered and failed states
 
 test('report navigation protects unsaved changes and exports a complete Markdown package and print snapshot', async ({ page }, testInfo) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    let document = makeDocument();
+    const document = makeDocument();
     document.content.markdown += '\n\n| Label | Amount |\n| :--- | ---: |\n| ' + 'LongColumn'.repeat(35) + ' | 42 |';
     let failSave = true;
-    let writes = 0;
-    await page.route(/\/api\/work-documents\/doc-report(?:\?.*)?$/, async route => {
-        if (route.request().method() === 'PATCH') {
-            writes++;
-            if (failSave) return route.fulfill({ status: 409, json: { error: 'Save conflict' } });
-            const body = route.request().postDataJSON();
-            document = { ...document, title: body.draft.title, revision: document.revision + 1 };
-        }
-        return route.fulfill({ json: { document, versions: [{ revision: document.revision, source: 'user', createdAt: now }] } });
-    });
+    await page.route(/\/api\/work-documents\/doc-report(?:\?.*)?$/, route =>
+        route.fulfill({ json: { document, versions: [{ revision: document.revision, source: 'user', createdAt: now }], editorOwnerId: 'fixture' } }),
+    );
+    const workspace = await mockReportWorkingCopy(page, document, { userId: 'fixture' });
+    await interruptReportSync(page, () => failSave);
     await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [document] } }));
     await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [], works: [] } }));
     await page.goto('/');
@@ -2614,21 +2632,24 @@ test('report navigation protects unsaved changes and exports a complete Markdown
     await page.goto(`/${organization}/reports/doc-report?q=Revenue&archiveState=all`);
     await chooseReportMode(page, 'Edit');
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Human changes');
-    expect(writes).toBe(0);
-    await page.getByRole('button', { name: 'Continue analysis', exact: true }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await (await reportAction(page, 'Continue analysis')).click();
+    await expect(page.getByTestId('work-report').getByRole('alert')).toContainText('Save failed');
     await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Human changes');
+    const failed = page.waitForResponse(response => response.url().endsWith('/api/actions/execute') && response.status() === 503);
     await page.getByRole('button', { name: 'Back to Reports', exact: true }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Save and continue', exact: true }).click();
-    await expect(page.getByRole('alertdialog').getByRole('alert')).toBeVisible();
+    await failed;
     await expect(page).toHaveURL(/reports\/doc-report/);
+    expect(workspace.saved.size).toBe(0);
     failSave = false;
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Save and continue', exact: true }).click();
+    await page.getByTestId('report-toolbar').getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Human changes', exact: true })).toBeVisible();
+    expect(workspace.saved.size).toBe(1);
+    await page.getByRole('button', { name: 'Back to Reports', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Search reports…' })).toHaveValue('Revenue');
     await expect(page.getByRole('combobox', { name: 'Report status' })).toContainText('All reports');
     await page.getByRole('link', { name: 'Human changes', exact: true }).click();
     const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await (await reportAction(page, 'Export')).click();
     await page.getByRole('menuitem', { name: 'Markdown package', exact: true }).click();
     const file = await download;
     expect(file.suggestedFilename()).toBe('Human changes.zip');
@@ -2639,7 +2660,7 @@ test('report navigation protects unsaved changes and exports a complete Markdown
     const files = unzipSync(Buffer.concat(chunks));
     expect(strFromU8(files['report.md'])).toContain('Human changes');
     expect(Object.keys(files)).toContain('assets/chart.svg');
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await (await reportAction(page, 'Export')).click();
     await page.getByRole('menuitem', { name: 'Print / Save as PDF', exact: true }).click();
     const printFrame = page.frameLocator('iframe[title="Human changes"]');
     await expect(printFrame.getByRole('heading', { name: 'Human changes', exact: true })).toHaveText('Human changes');
@@ -2649,55 +2670,59 @@ test('report navigation protects unsaved changes and exports a complete Markdown
     await page.evaluate(() => window.document.documentElement.classList.add('dark'));
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('report-detail-dark-mobile.png'), animations: 'disabled', fullPage: true });
-    failSave = true;
     await chooseReportMode(page, 'Edit');
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Discard this');
-    await page.getByRole('button', { name: 'Back to Reports', exact: true }).click();
+    await chooseReportMode(page, 'View');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Human changes', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Reports', exact: true }).click();
+    expect(workspace.saved.size).toBe(1);
     await expect(page.getByRole('link', { name: 'Human changes' })).toBeVisible();
 });
 
-test('Report dashboard keeps a hidden visual across reload without deleting its document or slide', async ({ page, appErrors }) => {
+test('Report preserves a hidden chart in source while hiding it from the reader and presentation after reload', async ({ page, appErrors }) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     const base = makeDocument();
-    let document = { ...base, content: { ...editableReport(base.content as WorkDocumentContent), layouts: { version: 1 as const, defaultLayout: 'dashboard' as const } } };
-    let saves = 0;
-    await page.route('**/api/work-documents/doc-report/reviews*', route => route.fulfill({ json: { edits: [] } }));
-    await page.route('**/api/work-documents/doc-report', async route => {
-        if (route.request().method() === 'PATCH') {
-            saves++;
-            const { draft, expectedRevision } = route.request().postDataJSON();
-            expect(expectedRevision).toBe(document.revision);
-            expect(draft.body).toBe(document.content.body);
-            document = { ...document, content: { ...document.content, layouts: draft.layouts }, revision: document.revision + 1 };
-        }
-        return route.fulfill({ json: { document, versions: [{ revision: document.revision, createdAt: now, source: 'user' }], editorOwnerId: 'fixture' } });
-    });
+    const document: WorkDocumentView = { ...base, content: { ...editableReport(base.content), layouts: { version: 1, defaultLayout: 'dashboard' } } };
+    const body = document.content.body;
+    const workspace = await mockReportWorkingCopy(page, document, { userId: 'fixture' });
+    await page.route('**/api/work-documents/doc-report', route =>
+        route.fulfill({ json: { document, versions: [{ revision: document.revision, createdAt: now, source: 'user' }], editorOwnerId: 'fixture' } }),
+    );
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/reports/doc-report`);
     const chart = page.locator('[data-visual="chart"]');
-    const dashboard = page.getByTestId('report-layout-dashboard');
-    await expect(dashboard).toHaveAttribute('aria-pressed', 'true');
     await expect(chart).toBeVisible();
     await page.getByTestId('report-visual-actions').click();
     await expect(page.getByRole('menuitem', { name: 'Ask about this component' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await chooseReportMode(page, 'Edit');
     await page.getByTestId('report-arrange').click();
     await page.locator('section[data-layout-block]').filter({ has: chart }).getByRole('button', { name: 'Hide in this layout' }).click();
     await page.getByTestId('report-toolbar').getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByTestId('report-arrange')).toBeVisible();
+    await expect(page.getByTestId('report-toolbar').getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+    expect(document.content.body).toBe(body);
+    expect(document.content.visuals[0].id).toBe('chart');
+    expect(document.content.layouts?.unified).toBe(true);
     await page.reload();
-    await expect(dashboard).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('work-markdown')).toBeVisible();
     await expect(chart).toHaveCount(0);
-    await page.getByTestId('report-layout-document').click();
-    await expect(chart).toBeVisible();
     await page.getByTestId('report-layout-slides').click();
-    const next = page.getByRole('button', { name: 'Next slide' });
-    while (await next.isEnabled()) await next.click();
-    await expect(chart).toBeVisible();
-    await dashboard.click();
+    const slides = page.getByTestId('report-slides');
+    await expect(slides).toBeVisible();
     await expect(chart).toHaveCount(0);
-    expect(saves).toBe(1);
+    const next = slides.getByRole('button', { name: 'Next slide' });
+    while (await next.isEnabled()) {
+        await next.click();
+        await expect(chart).toHaveCount(0);
+    }
+    await slides.focus();
+    await page.keyboard.press('Escape');
+    await chooseReportMode(page, 'Edit');
+    await page.getByTestId('report-arrange').click();
+    await page.getByRole('button', { name: 'Show in this layout' }).click();
+    await expect(chart).toBeVisible();
+    expect(workspace.saved.size).toBe(1);
     await expectAppHealthy(appErrors);
 });

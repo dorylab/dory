@@ -26,7 +26,7 @@ export function ReportCanvasDnd({
 }: {
     children: ReactNode;
     onStart: (item: ReportDragItem) => void;
-    onEnd: (item: ReportDragItem, target?: ReportDropTarget) => void;
+    onEnd: (item: ReportDragItem, target?: ReportDropTarget, edge?: 'left' | 'right') => void;
     onCancel: () => void;
 }) {
     const t = useTranslations('WorkDocuments.ConnectedWorkspace');
@@ -53,7 +53,10 @@ export function ReportCanvasDnd({
                 const item = frozen.current;
                 frozen.current = undefined;
                 setActive(undefined);
-                if (item) onEnd(item, event.over?.data.current?.target as ReportDropTarget | undefined);
+                if (!item) return;
+                const { activatorEvent, over, delta } = event;
+                const fraction = over && activatorEvent instanceof PointerEvent ? (activatorEvent.clientX + delta.x - over.rect.left) / over.rect.width : 0.5;
+                onEnd(item, over?.data.current?.target as ReportDropTarget | undefined, fraction < 0.25 ? 'left' : fraction > 0.75 ? 'right' : undefined);
             }}
         >
             {children}

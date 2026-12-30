@@ -14,7 +14,7 @@ import { chatSessions } from '../../schemas/chat';
 import { organizationMembers } from '../../schemas/organizations/organization-members';
 import { reportShareEvents, reportShares, shareReaderStates } from '../../schemas/report-shares';
 import { reportAgentDrafts, reportSnapshots, reportWorkingDrafts, workDocuments, workDocumentVersions } from '../../schemas/work-documents';
-import { agentContent, approvedContent, assertTargetVisual, needsAgentReview, reportEditReasons, reviewMarker } from './agent-review';
+import { agentContent, approvedContent, assertTargetVisual, needsAgentReview, reportEditReasons, reviewMarker, workingProposal } from './agent-review';
 import { reportArtifactReference, retainReportEvidence, validateReportVersionEvidence } from './evidence-retention';
 import { ReportMetricsRepository } from './metrics';
 
@@ -315,10 +315,31 @@ export class PostgresWorkDocumentsRepository {
         const [row] = await this.db.select().from(reportWorkingDrafts).where(this.draftOwned(input));
         return row ?? null;
     }
-    async initializeWorkingDraft(input: Target & { baseRevision: number; state: ReportWorkingState; recoverUpdates?: boolean }) {
+    /** Reading a report must not create a draft. A saved draft keeps its original baseRevision. */
+    async currentWorkingDraft(input: Target & { revision: number }) {
+        const document = await this.getRow(input);
+        if (document.archivedAt || document.revision !== input.revision) return null;
+        const [row] = await this.db
+            .select()
+            .from(reportWorkingDrafts)
+            .where(
+                and(
+                    eq(reportWorkingDrafts.organizationId, input.organizationId),
+                    eq(reportWorkingDrafts.userId, input.userId),
+                    eq(reportWorkingDrafts.documentId, input.documentId),
+                    eq(reportWorkingDrafts.expectedReportRevision, input.revision),
+                ),
+            )
+            .orderBy(desc(reportWorkingDrafts.updatedAt))
+            .limit(1);
+        return row ?? null;
+    }
+    async initializeWorkingDraft(input: Target & { baseRevision: number; state: ReportWorkingState; recoverUpdates?: boolean; requireCurrent?: boolean }) {
         return this.db.transaction(async tx => {
             const [current] = await tx.select().from(workDocuments).where(this.owned(input)).for('update');
             if (!current || current.archivedAt) throw new DatabaseError('Report unavailable.', 404);
+            if (input.requireCurrent && current.revision !== input.baseRevision)
+                throw new DatabaseError('Historical snapshots are read-only. Open the latest version to edit.', 409);
             const [existing] = await tx
                 .select()
                 .from(reportWorkingDrafts)
@@ -351,15 +372,24 @@ export class PostgresWorkDocumentsRepository {
                     .orderBy(desc(reportWorkingDrafts.updatedAt))
                     .for('update');
                 if (stale.length) {
-                    const updates = new Map((existing?.state.updates ?? []).map(item => [item.id, item]));
+                    // Different revisions can stage the same tab under different item IDs.
+                    // Keep the active draft first, then the most recently edited older draft.
+                    const updates = [...(existing?.state.updates ?? [])];
+                    const ids = new Set(updates.map(item => item.id));
+                    const tabs = new Set(updates.map(item => item.tabId));
                     for (const previous of stale) {
-                        for (const item of previous.state.updates ?? []) if (!updates.has(item.id)) updates.set(item.id, { ...item, selected: false, needsReview: true });
+                        for (const item of previous.state.updates ?? []) {
+                            if (ids.has(item.id) || tabs.has(item.tabId)) continue;
+                            ids.add(item.id);
+                            tabs.add(item.tabId);
+                            updates.push({ ...item, needsReview: true, ...('selected' in item ? { selected: false } : {}) });
+                        }
                         await tx
                             .update(reportWorkingDrafts)
                             .set({ state: { ...previous.state, updates: [] }, revision: previous.revision + 1 })
                             .where(eq(reportWorkingDrafts.id, previous.id));
                     }
-                    state = { ...(existing?.state ?? input.state), updates: [...updates.values()] };
+                    state = { ...(existing?.state ?? input.state), updates };
                     if (existing) {
                         const [recovered] = await tx
                             .update(reportWorkingDrafts)
@@ -408,7 +438,9 @@ export class PostgresWorkDocumentsRepository {
             const [row] = await tx
                 .update(reportWorkingDrafts)
                 .set({ state: input.state, revision: sql`${reportWorkingDrafts.revision} + 1`, updatedAt: new Date() })
-                .where(and(this.draftOwned(input), eq(reportWorkingDrafts.revision, input.expectedDraftRevision)))
+                .where(
+                    and(this.draftOwned(input), eq(reportWorkingDrafts.revision, input.expectedDraftRevision), eq(reportWorkingDrafts.expectedReportRevision, document.revision)),
+                )
                 .returning();
             if (!row) throw new DatabaseError('This working draft changed in another window. Your local edits have been retained.', 409);
             return row;
@@ -475,20 +507,25 @@ export class PostgresWorkDocumentsRepository {
                 current,
                 {
                     content: { ...input.content, workspaceOrigin: { baseRevision: input.baseRevision, draftRevision: input.expectedDraftRevision } },
-                    scope: input.selection
-                        ? current.scope
-                        : {
-                              ...base.scope,
-                              connectionIds: [...new Set(input.content.evidence.flatMap(e => (e.connectionId ? [e.connectionId] : [])))],
-                              databasesByConnection: Object.fromEntries(
-                                  [...new Set(input.content.evidence.flatMap(e => (e.connectionId ? [e.connectionId] : [])))].flatMap(connectionId => {
-                                      const databases = [
-                                          ...new Set(input.content.evidence.flatMap(e => (e.connectionId === connectionId && e.sourceDatabaseName ? [e.sourceDatabaseName] : []))),
-                                      ];
-                                      return databases.length ? [[connectionId, databases]] : [];
-                                  }),
-                              ),
-                          },
+                    // A title or prose edit must not remove explicitly selected sources
+                    // just because none of their results are currently embedded.
+                    scope:
+                        input.selection || current.scope.connectionMode === 'manual'
+                            ? current.scope
+                            : {
+                                  ...base.scope,
+                                  connectionIds: [...new Set(input.content.evidence.flatMap(e => (e.connectionId ? [e.connectionId] : [])))],
+                                  databasesByConnection: Object.fromEntries(
+                                      [...new Set(input.content.evidence.flatMap(e => (e.connectionId ? [e.connectionId] : [])))].flatMap(connectionId => {
+                                          const databases = [
+                                              ...new Set(
+                                                  input.content.evidence.flatMap(e => (e.connectionId === connectionId && e.sourceDatabaseName ? [e.sourceDatabaseName] : [])),
+                                              ),
+                                          ];
+                                          return databases.length ? [[connectionId, databases]] : [];
+                                      }),
+                                  ),
+                              },
                     title,
                     status: 'ready',
                 },
@@ -624,7 +661,8 @@ export class PostgresWorkDocumentsRepository {
                 .for('share');
             if (!member || (grant.kind === 'member' && grant.memberId !== member.id)) throw new DatabaseError('Edit unavailable.', 403);
             if (current.revision !== input.expectedRevision) throw new DatabaseError('Report changed. Review the latest layout.', 409);
-            const layouts = { version: 1 as const, defaultLayout: 'document' as const, ...current.content.layouts, [grant.layout]: input.placements };
+            const layout = current.content.layouts?.unified ? 'dashboard' : grant.layout;
+            const layouts = { version: 1 as const, defaultLayout: 'document' as const, ...current.content.layouts, [layout]: input.placements };
             const content = structuredClone(current.content);
             for (const { visualId, title, precision, chartType } of input.titles) {
                 const visual = content.visuals.find(item => item.id === visualId);
@@ -698,12 +736,82 @@ export class PostgresWorkDocumentsRepository {
                 ),
             );
     }
+    /** Seed only an interactive Work edit. External MCP and scheduled reports retain their own version contract. */
+    async beginWorkingProposal(input: Target & { requestId: string; draft: ReportWorkingDraft; content: WorkDocumentContent }) {
+        return this.db.transaction(async tx => {
+            const [current] = await tx.select().from(workDocuments).where(this.owned(input)).for('update');
+            if (!current || current.archivedAt) throw new DatabaseError('Report unavailable.', 404);
+            const [draft] = await tx
+                .select()
+                .from(reportWorkingDrafts)
+                .where(this.draftOwned({ ...input, baseRevision: input.draft.baseRevision }));
+            if (!draft || draft.id !== input.draft.id || draft.revision !== input.draft.revision || draft.expectedReportRevision !== current.revision)
+                throw new DatabaseError('Report draft changed. Review the latest draft.', 409);
+            const content = {
+                ...agentContent(input.content),
+                workingProposal: { draftId: draft.id, userId: draft.userId, baseRevision: draft.baseRevision, revision: draft.revision },
+            };
+            await tx.insert(reportAgentDrafts).values({
+                documentId: current.id,
+                requestId: input.requestId,
+                revision: current.revision,
+                baseRevision: current.revision,
+                status: current.status,
+                scope: current.scope,
+                title: draft.state.title,
+                content,
+            });
+        });
+    }
+
+    /** The proposal is consumed and its draft updated under the same lock. No immutable version is created. */
+    async acceptWorkingProposal(
+        input: Target & {
+            requestId: string;
+            token: string;
+            reviewedEvidenceGroupIds?: string[];
+            merge: (state: ReportWorkingState, content: WorkDocumentContent, title: string) => ReportWorkingState;
+        },
+    ) {
+        return this.db.transaction(async tx => {
+            const [current] = await tx.select().from(workDocuments).where(this.owned(input)).for('update');
+            if (!current || current.archivedAt) throw new DatabaseError('Report unavailable.', 404);
+            const predicate = and(eq(reportAgentDrafts.documentId, current.id), eq(reportAgentDrafts.requestId, input.requestId));
+            const [proposal] = await tx.select().from(reportAgentDrafts).where(predicate).for('update');
+            const origin = proposal && workingProposal(proposal.content);
+            if (!origin || origin.userId !== input.userId || reviewMarker(proposal.content)?.token !== input.token || proposal.status !== 'ready')
+                throw new DatabaseError('This edit is no longer pending.', 409);
+            const [draft] = await tx
+                .select()
+                .from(reportWorkingDrafts)
+                .where(this.draftOwned({ ...input, baseRevision: origin.baseRevision }))
+                .for('update');
+            if (
+                !draft ||
+                draft.id !== origin.draftId ||
+                draft.revision !== origin.revision ||
+                current.revision !== proposal.baseRevision ||
+                draft.expectedReportRevision !== current.revision
+            )
+                throw new DatabaseError('Report draft changed. Review the latest draft.', 409);
+            const state = input.merge(draft.state, approvedContent(proposal.content, input.reviewedEvidenceGroupIds), proposal.title);
+            await retainReportEvidence(tx, input.organizationId, [...state.content.evidence, ...(state.canvas?.undo?.content.evidence ?? [])], input.documentId);
+            await tx
+                .update(reportWorkingDrafts)
+                .set({ state, revision: draft.revision + 1, updatedAt: new Date() })
+                .where(eq(reportWorkingDrafts.id, draft.id));
+            await tx.delete(reportAgentDrafts).where(predicate);
+            return { draftRevision: draft.revision + 1 };
+        });
+    }
+
     async agentView(input: Target & { requestId: string }) {
         const row = await this.get(input);
         const [draft] = await this.db
             .select()
             .from(reportAgentDrafts)
             .where(and(eq(reportAgentDrafts.documentId, row.id), eq(reportAgentDrafts.requestId, input.requestId)));
+        if (draft && workingProposal(draft.content) && workingProposal(draft.content)?.userId !== input.userId) throw new DatabaseError('Report draft unavailable.', 403);
         return draft ? { ...row, title: draft.title, scope: draft.scope, content: agentContent(draft.content), revision: draft.revision, status: draft.status } : row;
     }
     async stageAgent(input: Target & Write & { requestId: string; expectedRevision: number; sourceChatId?: string }) {
@@ -723,7 +831,10 @@ export class PostgresWorkDocumentsRepository {
             if ((previous?.revision ?? current.revision) !== input.expectedRevision || (previous && previous.baseRevision !== current.revision))
                 throw new DatabaseError('Report changed. Read the latest report before editing.', 409);
             await retainReportEvidence(tx, input.organizationId, input.content.evidence, input.documentId);
-            const state = { title: input.title, scope: input.scope, content: input.content, status: input.status, revision: input.expectedRevision + 1 };
+            const origin = previous && workingProposal(previous.content);
+            if (origin && origin.userId !== input.userId) throw new DatabaseError('Report draft unavailable.', 403);
+            const content = { ...agentContent(input.content), ...(origin ? { workingProposal: origin } : {}) };
+            const state = { title: input.title, scope: input.scope, content, status: input.status, revision: input.expectedRevision + 1 };
             const [staged] = await tx
                 .insert(reportAgentDrafts)
                 .values({ ...state, documentId: current.id, requestId: input.requestId, sourceChatId: input.sourceChatId, baseRevision: current.revision })
@@ -746,10 +857,17 @@ export class PostgresWorkDocumentsRepository {
                     sql`${reportAgentDrafts.content} -> 'pendingEdit' is not null`,
                 ),
             );
-        return drafts.flatMap(draft => {
+        const reviews = [];
+        for (const draft of drafts) {
             const marker = reviewMarker(draft.content);
-            return marker ? [{ current, draft, ...marker, reasons: reportEditReasons(current, draft) }] : [];
-        });
+            const origin = workingProposal(draft.content);
+            if (!marker || (origin && origin.userId !== input.userId)) continue;
+            const working = origin ? await this.workingDraft({ ...input, baseRevision: origin.baseRevision }) : null;
+            const before = working ? { ...current, title: working.state.title, content: working.state.content } : current;
+            const stale = Boolean(origin && (!working || working.id !== origin.draftId || working.revision !== origin.revision));
+            reviews.push({ current: before, draft, ...marker, reasons: reportEditReasons(before, draft), workingProposal: Boolean(origin), stale });
+        }
+        return reviews;
     }
 
     async cancelAgentEdit(input: Target & { requestId: string; token: string }) {
@@ -766,6 +884,7 @@ export class PostgresWorkDocumentsRepository {
                 if (saved) throw new DatabaseError('This edit was already saved.', 409);
                 return;
             }
+            if (workingProposal(draft.content) && workingProposal(draft.content)?.userId !== input.userId) throw new DatabaseError('Report draft unavailable.', 403);
             if (reviewMarker(draft.content)?.token !== input.token) throw new DatabaseError('This edit is no longer pending.', 409);
             await tx.delete(reportAgentDrafts).where(predicate);
         });
@@ -793,11 +912,21 @@ export class PostgresWorkDocumentsRepository {
             }
             if (draft.status !== 'ready' || draft.baseRevision !== current.revision) throw new DatabaseError('Report changed or the update is incomplete.', 409);
             const marker = reviewMarker(draft.content);
-            if (input.targetVisualId) assertTargetVisual(current, draft, input.targetVisualId);
+            const origin = workingProposal(draft.content);
+            if (origin && (origin.userId !== input.userId || input.approvalToken !== undefined)) throw new DatabaseError('Review this proposal in the working draft.', 409);
+            if (origin) {
+                const [working] = await tx
+                    .select()
+                    .from(reportWorkingDrafts)
+                    .where(this.draftOwned({ ...input, baseRevision: origin.baseRevision }));
+                if (!working || working.id !== origin.draftId || working.revision !== origin.revision || draft.revision === draft.baseRevision)
+                    throw new DatabaseError('Report draft changed or the update is incomplete.', 409);
+                if (input.targetVisualId) assertTargetVisual(working.state, draft, input.targetVisualId);
+            } else if (input.targetVisualId) assertTargetVisual(current, draft, input.targetVisualId);
             if (input.approvalToken !== undefined) {
                 if (!marker || marker.token !== input.approvalToken) throw new DatabaseError('This edit is no longer pending.', 409);
                 draft.content = approvedContent(draft.content, input.reviewedEvidenceGroupIds);
-            } else if (marker || needsAgentReview(current, draft)) {
+            } else if (origin || marker || needsAgentReview(current, draft)) {
                 if (!marker) {
                     const content = { ...draft.content, pendingEdit: { token: randomUUID(), submittedAt: new Date().toISOString() } };
                     await tx.update(reportAgentDrafts).set({ content }).where(predicate);

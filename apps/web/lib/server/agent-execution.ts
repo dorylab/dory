@@ -1,3 +1,5 @@
+import { workingReport, type DraftPointer } from './report-agent-draft';
+import { initialReportLayout } from './unified-report';
 import type { ActionContext, ActionDefinition, ActionId } from '@dory/actions';
 import { pluginReadInput } from '@dory/app-host/work-agent';
 import { checkWorkMetadata, isPluginDataRead, runPluginRead, runLanceRead } from './plugin-results';
@@ -1944,6 +1946,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                   reportCreationKey?: string;
                   reportLayout?: 'document' | 'dashboard';
                   reportTarget?: { documentId: string; chartType?: string; requireChart?: boolean; targetVisualId?: string };
+                  reportReadDraft?: DraftPointer & { documentId: string };
               }
             | undefined;
         targetVisualId = chatTurn?.reportTarget?.targetVisualId;
@@ -1957,19 +1960,31 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
             if (requested?.id !== input.report.documentId)
                 throw new McpFacadeError('REPORT_REQUIRES_NEW', 'Create a new report for this turn; do not overwrite an existing report.');
         }
-        const existing = input.report.documentId
-            ? await ctx.services.db.workDocuments.agentView({ ...owner, requestId: turn.requestId, documentId: input.report.documentId })
-            : await ctx.services.db.workDocuments.create({
-                  ...owner,
-                  title: input.report.draft!.title,
-                  creationKey:
-                      typeof (run.metadata.chatTurn as { reportCreationKey?: unknown })?.reportCreationKey === 'string'
-                          ? (run.metadata.chatTurn as { reportCreationKey: string }).reportCreationKey
-                          : `local:${run.workId}:${turn.requestId}`,
-                  chatId: typeof run.metadata.chatId === 'string' ? run.metadata.chatId : null,
-                  scope,
-                  content: emptyWorkContent(chatTurn?.reportLayout),
-              });
+        if (input.report.read && input.report.documentId === chatTurn?.reportReadDraft?.documentId && !ctx.access.permissions.report.write)
+            throw new McpFacadeError('FORBIDDEN', 'Report edit access required.', { status: 403 });
+        const existing =
+            input.report.read && input.report.documentId && input.report.documentId === chatTurn?.reportReadDraft?.documentId
+                ? (
+                      await workingReport(
+                          ctx.services.db,
+                          owner,
+                          await ctx.services.db.workDocuments.get({ ...owner, documentId: input.report.documentId }),
+                          chatTurn.reportReadDraft,
+                      )
+                  ).document
+                : input.report.documentId
+                  ? await ctx.services.db.workDocuments.agentView({ ...owner, requestId: turn.requestId, documentId: input.report.documentId })
+                  : await ctx.services.db.workDocuments.create({
+                        ...owner,
+                        title: input.report.draft!.title,
+                        creationKey:
+                            typeof (run.metadata.chatTurn as { reportCreationKey?: unknown })?.reportCreationKey === 'string'
+                                ? (run.metadata.chatTurn as { reportCreationKey: string }).reportCreationKey
+                                : `local:${run.workId}:${turn.requestId}`,
+                        chatId: typeof run.metadata.chatId === 'string' ? run.metadata.chatId : null,
+                        scope,
+                        content: emptyWorkContent(chatTurn?.reportLayout, owner.organizationId),
+                    });
         if (scope.projectId) {
             if (input.report.documentId && !scope.projectReportIds?.includes(existing.id)) {
                 const created = chatTurn?.reportCreationKey && (await ctx.services.db.workDocuments.findByCreationKey({ ...owner, creationKey: chatTurn.reportCreationKey }));
@@ -2021,7 +2036,7 @@ async function finishWorkFacade(ctx: ActionContext<WebActionServices>, rawInput:
                         ...owner,
                         documentId: existing.id,
                         expectedRevision: input.report.expectedRevision ?? existing.revision,
-                        draft: chatTurn?.reportLayout ? { ...input.report.draft!, layouts: { version: 1, defaultLayout: chatTurn.reportLayout } } : input.report.draft!,
+                        draft: { ...input.report.draft!, layouts: initialReportLayout(chatTurn?.reportLayout, owner.organizationId) },
                         source: 'agent',
                         runId: run.workId,
                         requestId: turn.requestId,

@@ -1,5 +1,6 @@
 'use client';
 
+import { flushReportDraft, notifyReportDraftChanged } from './report-draft-bridge';
 import { useWorkReportStage } from '@/components/work-documents/work-report-rollout';
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
 import { useState } from 'react';
@@ -131,6 +132,7 @@ function ChangePreview({
 
 export function ReportEditReview({ documentId, busy, requestId, onApplied }: Props) {
     const t = useTranslations('ReportEditReview');
+    const draftT = useTranslations('AddReportAnswer');
     const format = useFormatter();
     const { organization } = useParams<{ organization: string }>();
     const permissions = useOrganizationPermissions();
@@ -148,9 +150,12 @@ export function ReportEditReview({ documentId, busy, requestId, onApplied }: Pro
         retry: false,
     });
     const mutation = useMutation({
-        mutationFn: (body: { action: 'approve' | 'discard'; requestId: string; token: string; reviewedEvidenceGroupIds?: string[] }) =>
-            workRequest<{ revision: number | null }>(path, body),
-        onSuccess: async ({ revision }) => {
+        mutationFn: async (body: { action: 'approve' | 'discard'; requestId: string; token: string; reviewedEvidenceGroupIds?: string[] }) => {
+            if (body.action === 'approve') await flushReportDraft(documentId);
+            return workRequest<{ revision: number | null; draftRevision?: number }>(path, body);
+        },
+        onSuccess: async ({ revision, draftRevision }) => {
+            if (draftRevision) notifyReportDraftChanged(documentId);
             setOpen(null);
             if (revision !== null) {
                 onApplied?.(revision);
@@ -212,7 +217,9 @@ export function ReportEditReview({ documentId, busy, requestId, onApplied }: Pro
                             <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-4xl">
                                 <DialogHeader>
                                     <DialogTitle>{unavailable ? t('discard') : t('open')}</DialogTitle>
-                                    <DialogDescription>{unavailable ? t('discardUnavailable') : edit.stale ? t('conflict') : t('description')}</DialogDescription>
+                                    <DialogDescription>
+                                        {unavailable ? t('discardUnavailable') : edit.stale ? t('conflict') : edit.workingProposal ? draftT('Hint') : t('description')}
+                                    </DialogDescription>
                                 </DialogHeader>
                                 {!unavailable && (
                                     <>
@@ -252,7 +259,7 @@ export function ReportEditReview({ documentId, busy, requestId, onApplied }: Pro
                                             disabled={!reportEditing || mutation.isPending || edit.stale || missingReview}
                                             onClick={() => decide('approve')}
                                         >
-                                            {t('approve')}
+                                            {edit.workingProposal ? t('applyDraft') : t('approve')}
                                         </Button>
                                     )}
                                 </DialogFooter>

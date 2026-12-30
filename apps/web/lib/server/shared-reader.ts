@@ -17,7 +17,7 @@ import { canonicalValue } from '@/lib/work-documents/workspace-presentation';
 import { resolveOrganizationAccess, type OrganizationAccess } from './authz';
 import { delegationAction, grantView, readerActions, requireGrant, shareDenied, type Grant } from './share-delivery';
 import { embedOrigin } from './report-shares';
-import { requireWorkReportStage } from '@/lib/server/work-report-rollout';
+import { requireWorkReportStage, unifiedReportWritesEnabled } from '@/lib/server/work-report-rollout';
 import { sharedWork } from './work-shares';
 
 const draftSchema = z
@@ -237,6 +237,7 @@ async function editableLayout(db: DBService, grant: Grant) {
     if (grant.sourceKind !== 'document') throw shareDenied();
     const ids = grant.grantConfig.itemIds ?? [];
     const [saved, current] = await Promise.all([db.workDocuments.getVersion(grant), db.workDocuments.get(grant)]);
+    if (current.content.layouts?.unified && !unifiedReportWritesEnabled(grant.organizationId)) throw shareDenied();
     const approved = publishableItems(saved.content, grant.layout);
     const fromThisGrant = current.revision !== grant.revision && (await db.reportShares.isSharedRevision(grant.id, current.revision));
     const visible = publishableItems(current.content, grant.layout);
@@ -324,7 +325,8 @@ export async function editShared(ctx: Context, draft: SharedEditingState | null,
     const selected = draft.placements.map(slot => {
         const approved = items.find(item => item.id === ids[Number(slot.id.slice(1))]);
         if (!approved) throw shareDenied();
-        return { ...approved, span: slot.span };
+        // The shared reader exposes four widths. Preserve a finer author width on unrelated edits.
+        return current.content.layouts?.unified && slot.span !== (approved.span ?? 4) ? { ...approved, span: slot.span, columns: slot.span * 3 } : { ...approved, span: slot.span };
     });
     let index = 0;
     const placements = items.map(item => (ids.includes(item.id) ? selected[index++] : item));

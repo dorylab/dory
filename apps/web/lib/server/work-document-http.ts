@@ -20,6 +20,7 @@ import { deployedWorkProvider, listWorkModels } from './work-model-selection';
 import { listAgentWorks } from './agent-works';
 import { assertDocumentWrite, saveWorkDraft } from './work-documents';
 import { listWorkSources } from './work-sources';
+import { unifiedReportWritesEnabled } from './work-report-rollout';
 
 export async function documentHttp(req: NextRequest, documentId?: string) {
     try {
@@ -64,7 +65,13 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
                 if (!revision && !search.has('export') && req.headers.get('x-dory-report-view') === 'standalone') {
                     await db.workDocuments.metrics.record('opened', target);
                 }
-                return Response.json({ document, versions, workspace, editorOwnerId: userId });
+                return Response.json({
+                    document,
+                    versions,
+                    workspace,
+                    editorOwnerId: userId,
+                    unifiedWrites: unifiedReportWritesEnabled(organizationId, !document.content.layouts?.unified),
+                });
             }
             return Response.json({
                 documents: await db.workDocuments.list({

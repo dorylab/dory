@@ -10,7 +10,7 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { SelectItem } from '@/registry/new-york-v4/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
 import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, ChartColumn, Hash, Table2 } from 'lucide-react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
@@ -50,6 +50,7 @@ export default function ReportComponentDialog({
     const chartText = useTranslations('DoryUI.ChartResult');
     const permissions = useOrganizationPermissions();
     const canRefresh = permissions?.report?.write && permissions.work?.read && permissions.artifact?.read && permissions.connection.read && permissions.data.read;
+    const chartTypes = useTranslations('DoryUI.ChartResult.Types');
     const common = useTranslations('WorkDocuments.Resources');
     const artifactText = useTranslations('Artifacts');
     const previewText = useTranslations('AgentRuns.Report');
@@ -133,6 +134,7 @@ export default function ReportComponentDialog({
     ];
     const parsed = workVisualSchema.safeParse(visual);
     const chart = visual.chart;
+    const PreviewIcon = chart ? ChartColumn : visual.metric ? Hash : Table2;
     const series = chart?.yKeys ?? (chart?.yKey ? [{ key: chart.yKey }] : []);
     const keys = chart
         ? [chart.xKey, ...series.map(item => item.key)]
@@ -191,12 +193,12 @@ export default function ReportComponentDialog({
                 }}
             >
                 <DialogContent
-                    className="report-component-dialog flex h-[min(90dvh,880px)] w-[calc(100vw-2rem)] max-w-[1200px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1200px]"
+                    className="report-component-dialog flex h-[min(90dvh,696px)] w-[calc(100vw-2rem)] max-w-[1000px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1000px]"
                     showCloseButton
                     data-testid="report-component-dialog"
                 >
-                    <DialogHeader className="shrink-0 border-b p-5 pr-12">
-                        <DialogTitle>{t('EditComponent')}</DialogTitle>
+                    <DialogHeader className="shrink-0 gap-1.5 border-b py-4 pl-5 pr-12 text-left">
+                        <DialogTitle>{t(initial.evidenceId ? 'EditComponent' : 'InsertComponent')}</DialogTitle>
                         <DialogDescription>{t('ComponentDescription')}</DialogDescription>
                     </DialogHeader>
                     <Tabs value={tab} onValueChange={setTab} className="report-dialog-tabs px-5 pt-3">
@@ -206,9 +208,9 @@ export default function ReportComponentDialog({
                         </TabsList>
                     </Tabs>
                     <div className="report-dialog-columns min-h-0 flex-1" data-tab={tab}>
-                        <div className="report-dialog-config space-y-4 overflow-y-auto p-5">
+                        <div className="report-dialog-config min-w-0 space-y-2.5 overflow-y-auto px-5 py-4">
                             <div>
-                                <label htmlFor={sourceInputId} className="block text-sm">
+                                <label htmlFor={sourceInputId} className="mb-1.5 block text-sm">
                                     {t('Source')}
                                 </label>
                                 <SearchableSelect
@@ -243,14 +245,14 @@ export default function ReportComponentDialog({
                                     </p>
                                 )}
                             </div>
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <label className="text-sm">
+                            <label className="flex w-fit cursor-pointer items-center gap-2 text-sm leading-5">
+                                <Checkbox checked={visual.allowSubset ?? false} onCheckedChange={checked => patch({ ...visual, allowSubset: checked === true })} />
+                                {t('AllowSubset')}
+                            </label>
+                            <div className="report-dialog-fields grid items-end gap-x-4 gap-y-2.5 border-t pt-3">
+                                <label className="col-span-full text-sm">
                                     {t('ComponentTitle')}
                                     <Input value={visual.title} onChange={event => patch({ ...visual, title: event.target.value })} />
-                                </label>
-                                <label className="flex items-center gap-2 text-sm">
-                                    <Checkbox checked={visual.allowSubset ?? false} onCheckedChange={checked => patch({ ...visual, allowSubset: checked === true })} />
-                                    {t('AllowSubset')}
                                 </label>
                                 {visual.metric && (
                                     <>
@@ -277,9 +279,9 @@ export default function ReportComponentDialog({
                                                 value={visual.metric.format ?? 'number'}
                                                 onValueChange={value => patch({ ...visual, metric: { ...visual.metric!, format: value as 'number' | 'percent' | 'currency' } })}
                                             >
-                                                {['number', 'percent', 'currency'].map(value => (
+                                                {(['number', 'percent', 'currency'] as const).map(value => (
                                                     <SelectItem key={value} value={value}>
-                                                        {value}
+                                                        {t(`NumberFormats.${value}`)}
                                                     </SelectItem>
                                                 ))}
                                             </ReportSelect>
@@ -393,9 +395,9 @@ export default function ReportComponentDialog({
                                                 value={chart.type}
                                                 onValueChange={value => patch({ ...visual, chart: { ...chart, type: value as typeof chart.type } })}
                                             >
-                                                {['line', 'bar', 'area', 'pie'].map(type => (
+                                                {(['line', 'bar', 'area', 'pie'] as const).map(type => (
                                                     <SelectItem key={type} value={type}>
-                                                        {type}
+                                                        {chartTypes(type)}
                                                     </SelectItem>
                                                 ))}
                                             </ReportSelect>
@@ -443,26 +445,32 @@ export default function ReportComponentDialog({
                                 </p>
                             )}
                         </div>
-                        <div className="report-dialog-preview work-prose min-w-0 overflow-auto bg-muted/20 p-5" data-testid="report-component-preview">
+                        <div className="report-dialog-preview flex min-w-0 flex-col overflow-auto bg-muted/30 p-5" data-testid="report-component-preview">
+                            <div className="report-preview-label mb-4 text-sm font-medium text-muted-foreground">{t('PreviewTab')}</div>
                             {valid && previewEvidence ? (
-                                <>
+                                <div className="work-prose mx-auto my-auto w-full shrink-0 rounded-xl border bg-card p-4 text-card-foreground shadow-xs">
                                     {previewEvidence.truncated && <div className="mb-2 text-xs font-medium text-muted-foreground">{t('Subset')}</div>}
                                     <ReportVisual key={source} visual={visual} evidence={previewEvidence} />
-                                </>
-                            ) : loadingPreview ? (
-                                <DelayedLoader label={previewText('LoadingPreview')} />
-                            ) : sourceUnavailable || previewError ? (
-                                <p role="alert" className="text-sm text-destructive">
-                                    {sourceUnavailable ? t('ComponentSourceUnavailable') : previewText(previewFailed ? 'PreviewFailed' : 'PreviewUnavailable')}
-                                </p>
+                                </div>
                             ) : (
-                                <p role="status" className="text-sm text-muted-foreground">
-                                    {t('CheckComponent')}
-                                </p>
+                                <div className="m-auto flex max-w-xs flex-col items-center gap-3 text-center text-sm text-muted-foreground">
+                                    {loadingPreview ? (
+                                        <DelayedLoader label={previewText('LoadingPreview')} />
+                                    ) : sourceUnavailable || previewError ? (
+                                        <p role="alert" className="text-destructive">
+                                            {sourceUnavailable ? t('ComponentSourceUnavailable') : previewText(previewFailed ? 'PreviewFailed' : 'PreviewUnavailable')}
+                                        </p>
+                                    ) : (
+                                        <>
+                                            <PreviewIcon className="size-9" strokeWidth={1.5} aria-hidden />
+                                            <p role="status">{t(source ? 'CheckComponent' : 'PreviewSelectSource')}</p>
+                                        </>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </div>
-                    <DialogFooter className="shrink-0 flex-row justify-end border-t p-4">
+                    <DialogFooter className="shrink-0 flex-row justify-end border-t px-5 py-4">
                         <Button variant="outline" onClick={() => void close()}>
                             {common('Cancel')}
                         </Button>

@@ -101,6 +101,10 @@
         "live": "正在演示 {date} 的数据。导出使用已保存的版本。"
     },
     "ReportData": {
+        "mine": "我的报告",
+        "plans": "计划",
+        "mailbox": "收件箱",
+        "noAlerts": "没有需要处理的计划",
         "original": "原始 SQL",
         "format": "格式化 SQL",
         "summary": "{count} 条只读查询 · {visuals} 个组件。全部查询成功后，数据才会一起更新。",
@@ -137,6 +141,22 @@
         "pause": "暂停常驻",
         "resume": "恢复常驻",
         "Disable": "关闭常驻并移除自动启动"
+    },
+    "ReportInbox": {
+        "recent": "近期投递",
+        "unreadOnly": "只看未读",
+        "read": "已读",
+        "unread": "未读",
+        "empty": "暂无站内投递",
+        "caughtUp": "已全部读完",
+        "showAll": "查看全部",
+        "scheduled": "计划时间 {time}",
+        "unavailable": "该投递已失效或你已无权查看。",
+        "changed": "计划已变化，请刷新后重试。",
+        "failed": "暂时无法打开投递，请重试。",
+        "loading": "正在打开投递…",
+        "close": "关闭预览",
+        "retry": "重试"
     },
     "ReportAutomation": {
         "card": "使用消息卡片",
@@ -321,7 +341,8 @@
         "later": "稍后查看",
         "discard": "放弃修改",
         "approve": "确认并保存",
-        "retry": "重新加载 AI 修改"
+        "retry": "重新加载 AI 修改",
+        "applyDraft": "应用到草稿"
     },
     "WorkWrites": {
         "why": "为什么？",
@@ -1013,7 +1034,24 @@
         "Commit": "AI 更新报告",
         "Updating": "正在更新报告…",
         "Updated": "报告已更新",
-        "Unchanged": "这些查询结果与当前报告无关。"
+        "Unchanged": "这些查询结果与当前报告无关。",
+        "Preview": "预览更新",
+        "Apply": "应用到草稿",
+        "BackToChanges": "返回",
+        "Scope": "勾选要更新的组件。未选组件保留原查询。回到报告后再保存版本。",
+        "Unavailable": "「{title}」的结果已失效，请重新运行。",
+        "Added": "新增字段 · {fields}",
+        "Removed": "移除字段 · {fields}",
+        "Ambiguous": "查询对应多个来源，请选择其中一个。",
+        "Occurrences": "共 {n} 处",
+        "Incompatible": "请修复字段或取消勾选。{reason}",
+        "Follows": "同步影响 · {titles}",
+        "Map": "替换字段「{field}」",
+        "Append": "在报告末尾添加为表格",
+        "Review": "以下结论需要复核",
+        "Suggest": "建议改写结论",
+        "NoSuggestions": "暂无改写建议。",
+        "Accept": "采用此建议"
     },
     "Common": {
         "loading": "加载中...",
@@ -6931,7 +6969,16 @@
         "FullScan": "全表扫描",
         "Yes": "是",
         "No": "否",
-        "Kinds": { "query": "查询块", "table": "表访问", "join": "嵌套循环", "sort": "排序", "group": "分组", "distinct": "去重", "union": "合并", "subquery": "子查询" },
+        "Kinds": {
+            "query": "查询块",
+            "table": "表访问",
+            "join": "嵌套循环",
+            "sort": "排序",
+            "group": "分组",
+            "distinct": "去重",
+            "union": "合并",
+            "subquery": "子查询"
+        },
         "Errors": {
             "InvalidSql": "无法解析 SQL，请选中一条有效的查询后重试。",
             "SelectOne": "请选择一条只读查询，或把光标放在该语句内。",
@@ -7323,6 +7370,10 @@
         "Save": "保存"
     },
     "ReportGrant": {
+        "sharedType": "共享内容类型",
+        "allTypes": "全部类型",
+        "noSharedMatches": "没有此类型的共享内容。",
+        "sharedLoadFailed": "无法加载共享内容。",
         "workShare": "分享对话快照",
         "workDescription": "逐条选择允许阅读的问答和结果。快照有效 7 天，不包含工具调用、附件或原对话入口。",
         "ask": "允许基于已分享内容追问",
@@ -7679,10 +7730,12 @@
         "auto": "自动排版",
         "default": "默认布局",
         "makeDefault": "设为默认",
-        "arrange": "调整布局",
+        "arrange": "排版与分页",
         "previousPage": "上一页",
         "nextPage": "下一页",
-        "fullscreen": "切换全屏"
+        "fullscreen": "切换全屏",
+        "editBody": "返回正文编辑",
+        "unifiedHint": "拖动卡片排序，拖动右侧边缘调宽。分页只影响演示。"
     },
     "WorkDocuments": {
         "ExportLabels": {
@@ -8089,7 +8142,7 @@
             "OpenResult": "查看查询与结果",
             "OriginalUnavailable": "原始来源不可用，已保存的快照仍可阅读。",
             "FindSource": "搜索数据来源",
-            "Source": "Artifact 来源",
+            "Source": "数据来源",
             "SelectSource": "选择结果集",
             "Configure": "配置组件",
             "Metric": "指标",
@@ -8097,8 +8150,14 @@
             "Table": "数据表格",
             "ComponentTitle": "组件标题",
             "UseSource": "使用所选来源",
-            "AllowSubset": "允许明确标注的数据子集",
-            "Column": "列",
+            "PreviewSelectSource": "选择结果集后，在这里预览组件。",
+            "NumberFormats": {
+                "number": "数值",
+                "percent": "百分比",
+                "currency": "货币"
+            },
+            "AllowSubset": "允许使用已标明范围的部分数据",
+            "Column": "指标字段",
             "Row": "行号（从 0 开始）",
             "Format": "数值格式",
             "Precision": "小数位数",
@@ -8123,13 +8182,13 @@
             "InsertComponent": "插入组件",
             "EditComponent": "编辑组件",
             "EditNamedComponent": "编辑 {title}",
-            "ComponentDescription": "点击「应用」将更改加入本次编辑，保存报告后生效。",
+            "ComponentDescription": "应用后更新草稿，保存报告后生效。",
             "PreviewTab": "预览",
             "FindColumns": "搜索字段",
             "SelectColumn": "选择字段",
             "SelectColumns": "选择多个字段",
             "ComponentSourceUnavailable": "此来源不可用于当前报告，请选择其他结果集。",
-            "CheckComponent": "请选择数据来源及有效字段，以预览和应用。",
+            "CheckComponent": "请检查字段和组件设置。",
             "PendingBinding": "应用后将此来源保存为报告快照；快照保存后即可预览。",
             "ApplyComponent": "应用",
             "DiscardComponentTitle": "放弃组件修改？",
@@ -8438,5 +8497,24 @@
         },
         "ReportGenerated": "报告已生成",
         "UpdatingReport": "正在更新报告…"
+    },
+    "UnifiedReport": {
+        "edit": "编辑",
+        "undo": "撤销上次应用",
+        "review": "已复核此结论",
+        "discard": "放弃这份个人草稿中的正文、排版和已采纳的变更？其他 SQL 标签页中的试跑会保留。",
+        "convertTitle": "预览统一排版",
+        "convertDescription": "将以原看板或默认布局为准，保留隐藏项，演示将按报告顺序分页。保存后才会生成新版本。"
+    },
+    "AddReportAnswer": {
+        "Add": "加入报告",
+        "Hint": "选择要加入的内容。更改将进入报告草稿，保存后才会生成新版本。",
+        "Choose": "选择报告",
+        "Empty": "当前范围内没有可编辑的报告。",
+        "Text": "回答正文",
+        "Chart": "图表 {index}",
+        "Apply": "加入草稿",
+        "Cancel": "取消",
+        "Added": "已加入报告草稿"
     }
 }

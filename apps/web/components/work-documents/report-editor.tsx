@@ -1,17 +1,19 @@
 'use client';
 
-import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/registry/new-york-v4/ui/button';
-import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
+import type { ReportLayouts, WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
+import { Columns2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { editableReport, parseReport, reportEmbeds, reportTagSource } from '@/lib/work-documents/report-core';
+import { reconcileLayouts, toUnifiedReport } from '@/lib/work-documents/report-layout';
 
 import { DelayedLoader } from '@/components/ui/delayed-loader';
-import { reconcileLayouts } from '@/lib/work-documents/report-layout';
-import { ReportLayoutView } from './report-layout-view';
 import { ReportBody } from './report-body';
+import { ReportLayoutView, VisualActions, type ReportPrompt } from './report-layout-view';
+import { rememberVisualContext } from '@/lib/chat-context/report-target';
 import type { ReportBlockEditorHandle } from './report-block-editor';
 import type { ComponentDialogHandle } from './report-component-dialog';
 
@@ -26,34 +28,39 @@ export type ReportEditorHandle = { requestLeave: () => Promise<boolean>; hasPend
 export default function ReportEditor({
     ref,
     mode,
-    dashboard,
-    renderActions,
     onSource,
     content,
     documentId,
     restrictSources,
     onChange,
+    onArrange,
+    onSimulation,
+    onSql,
+    onPrompt,
     onEvidenceGroup,
     onReadyChange,
 }: {
     ref?: Ref<ReportEditorHandle>;
     onReadyChange: (ready: boolean) => void;
     mode: 'blocks' | 'source';
-    dashboard?: boolean;
-    renderActions?: (visual: WorkVisual) => ReactNode;
     onSource: () => void;
     content: WorkDocumentContent;
     documentId: string;
     restrictSources?: boolean;
     onChange: (content: WorkDocumentContent) => void;
+    onArrange?: (layouts: ReportLayouts) => void;
+    onSql?: (origin: { artifactId: string; componentId: string }) => void;
+    onPrompt?: ReportPrompt;
+    onSimulation?: (id: string, simulation?: WorkVisual['simulation']) => void;
     onEvidenceGroup?: (id: string) => void;
 }) {
     const t = useTranslations('WorkDocuments.Report');
+    const layoutT = useTranslations('ReportLayouts');
+    const [arranging, setArranging] = useState(false);
     useEffect(() => {
         onReadyChange(true);
         return () => onReadyChange(false);
     }, [onReadyChange]);
-    const showDashboard = dashboard ?? content.layouts?.defaultLayout === 'dashboard';
     const incoming = editableReport(content);
     // Keep bindings for deleted blocks available until the user saves, so undo and mode switches can recover them.
     const retained = useRef(incoming);
@@ -114,7 +121,7 @@ export default function ReportEditor({
     }));
     const updateBody = (next: WorkDocumentContent, pageId?: string) => {
         if (
-            current.layouts &&
+            current.layouts?.unified &&
             (current.layouts.dashboard || current.layouts.dashboardPages?.length) &&
             current.body !== next.body &&
             !parseReport(next.body!, next.visuals).diagnostics.length &&
@@ -131,23 +138,81 @@ export default function ReportEditor({
         group.references.some(reference => !current.evidence.some(evidence => evidence.artifactId === reference.artifactId)),
     );
     const diagnostics = parseReport(current.body!, current.visuals).diagnostics;
+    const arrange = mode === 'blocks' && onArrange && !diagnostics.length && !pending.length && !pendingEvidence;
     return (
         <>
             <div ref={host} data-testid="report-editor" className={mode === 'source' ? 'flex min-h-0 flex-1 flex-col' : undefined}>
                 {mode === 'blocks' ? (
-                    <BlockEditor
-                        ref={blockEditor}
-                        content={current}
-                        dashboard={showDashboard}
-                        renderActions={renderActions}
-                        displayEvidence={displayEvidence}
-                        documentId={documentId}
-                        onChange={(body, visuals, pageId) => update(visuals, body, pageId)}
-                        onEvidenceChange={updateBody}
-                        onInsert={insert}
-                        onEdit={visual => open(visual, false)}
-                        onSource={onSource}
-                    />
+                    <>
+                        <div hidden={!!arrange && arranging}>
+                            <BlockEditor
+                                ref={blockEditor}
+                                content={current}
+                                displayEvidence={displayEvidence}
+                                suspended={!!arrange && arranging}
+                                renderActions={
+                                    onPrompt || onSql
+                                        ? (visual, placementId, selection) => (
+                                              <VisualActions
+                                                  visual={visual}
+                                                  canEdit
+                                                  onSql={onSql}
+                                                  onPrompt={
+                                                      onPrompt &&
+                                                      ((id, mode, newWork) => {
+                                                          rememberVisualContext(documentId, id, { ...selection, placementId });
+                                                          onPrompt(id, mode, newWork);
+                                                      })
+                                                  }
+                                              />
+                                          )
+                                        : undefined
+                                }
+                                documentId={documentId}
+                                onChange={(body, visuals, pageId) => update(visuals, body, pageId)}
+                                onEvidenceChange={updateBody}
+                                onInsert={insert}
+                                onEdit={visual => open(visual, false)}
+                                onSource={onSource}
+                                layoutControl={
+                                    arrange &&
+                                    !arranging && (
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            className="gap-1"
+                                            data-testid="report-arrange"
+                                            onClick={() => {
+                                                if (blockEditor.current?.requestLeave() !== false) setArranging(true);
+                                            }}
+                                        >
+                                            <Columns2 className="size-4" />
+                                            {layoutT('arrange')}
+                                        </Button>
+                                    )
+                                }
+                            />
+                        </div>
+                        {arrange && arranging && (
+                            <>
+                                <Button size="sm" variant="secondary" className="mb-3 gap-1" data-testid="report-arrange-done" onClick={() => setArranging(false)}>
+                                    {layoutT('editBody')}
+                                </Button>
+                                <ReportLayoutView
+                                    layout="dashboard"
+                                    content={toUnifiedReport(displayContent)}
+                                    actionDocumentId={documentId}
+                                    onSql={onSql}
+                                    onPrompt={onPrompt}
+                                    canEdit
+                                    onArrange={onArrange}
+                                    onSimulation={onSimulation}
+                                    onEditComponent={visual => open(visual, false)}
+                                    onGroup={id => onEvidenceGroup?.(id)}
+                                />
+                            </>
+                        )}
+                    </>
                 ) : (
                     <div className="report-editor-columns min-h-0 min-w-0 flex-1 gap-6">
                         <SourceEditor fill value={current.body!} onChange={body => update(current.visuals, body)} />
@@ -171,7 +236,7 @@ export default function ReportEditor({
                                         </Button>
                                     ))}
                                 </div>
-                            ) : showDashboard ? (
+                            ) : current.layouts?.unified || current.layouts?.defaultLayout === 'dashboard' ? (
                                 <ReportLayoutView
                                     layout="dashboard"
                                     content={displayContent}

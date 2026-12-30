@@ -17,6 +17,13 @@ export function disabledWorkReportStages(): WorkReportStage[] {
 export function workReportStageEnabled(stage: WorkReportStage) {
     return !disabledWorkReportStages().includes(stage);
 }
+/** The optional pilot list uses organization IDs already resolved by the server. */
+export function unifiedReportWritesEnabled(organizationId?: string, conversion = false) {
+    if (!workReportStageEnabled('P1') || process.env.DORY_UNIFIED_REPORTS === '0') return false;
+    if (conversion && process.env.DORY_UNIFIED_REPORT_CONVERSION === '0') return false;
+    const pilot = process.env.DORY_UNIFIED_REPORT_ORGANIZATIONS?.trim();
+    return !pilot || Boolean(organizationId && pilot.split(/[\s,]+/).includes(organizationId));
+}
 export function requireWorkReportStage(stage: WorkReportStage) {
     if (!workReportStageEnabled(stage)) throw new DatabaseError('Work / Report ' + stage + ' is disabled by the server administrator.', 409);
 }
@@ -38,6 +45,11 @@ function interactionConfig({ layouts, visuals }: WorkDocumentContent) {
         pages: layouts?.dashboardPages,
         filters: layouts?.dashboardFilters,
         slides: layouts?.slides,
+        breaks:
+            layouts?.dashboard
+                ?.filter(item => item.breakBefore)
+                .map(item => item.id)
+                .sort() ?? [],
         document:
             layouts?.document?.flatMap(({ id, binding, scenario }) => (binding || scenario ? [{ id, binding, scenario }] : [])).sort((a, b) => a.id.localeCompare(b.id)) ?? [],
         present: layouts?.defaultLayout === 'slides',
@@ -51,8 +63,10 @@ function interactionConfig({ layouts, visuals }: WorkDocumentContent) {
 
 /** Keep ordinary document / dashboard editing available while freezing interactive configuration,
  * including proposals prepared before the rollback. Existing static snapshots are not rewritten. */
-export function requireReportContentWrite(previous: WorkDocumentContent, next: WorkDocumentContent) {
+export function requireReportContentWrite(previous: WorkDocumentContent, next: WorkDocumentContent, organizationId?: string) {
     requireWorkReportStage('P1');
+    if ((previous.layouts?.unified || next.layouts?.unified) && !unifiedReportWritesEnabled(organizationId, !previous.layouts?.unified))
+        throw new DatabaseError('Unified report editing is paused.', 409);
     if (!workReportStageEnabled('P3') && !isDeepStrictEqual(interactionConfig(previous), interactionConfig(next))) requireWorkReportStage('P3');
 }
 

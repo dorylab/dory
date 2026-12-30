@@ -1,3 +1,4 @@
+import { addAnswerAction } from './add-answer';
 import { requireWorkReportStage } from '@/lib/server/work-report-rollout';
 import { allowedSources } from '../../source-access';
 import { reportExploreAction } from './explore';
@@ -87,7 +88,7 @@ const reportCreate = defineWebAction({
             title: input.title,
             chatId: typeof run?.metadata?.chatId === 'string' ? run.metadata.chatId : null,
             scope,
-            content: { ...emptyWorkContent(), sourceWorkId: input.sourceWorkId },
+            content: { ...emptyWorkContent(undefined, target.organizationId), sourceWorkId: input.sourceWorkId },
         });
         assertScope(ctx, document.scope);
         if (document.revision > 1) return { document: bounded(document) };
@@ -185,6 +186,7 @@ export const reportActions = [
     reportCreate,
     reportGet,
     reportUpdate,
+    addAnswerAction,
     reportExploreAction,
     reportRefreshAction,
     reportComponentRefreshAction,

@@ -2,18 +2,24 @@
 import { useGuestAi } from '@/components/guest-ai';
 import { aiErrorMessage } from '@/lib/ai/errors';
 import { useAiAvailability } from '@/lib/client/ai-availability';
+import { useMutation } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReportUpdateContext, ReportUpdateItem } from '@dory/shared/types/report-updates';
-import { recoverTabUpdates } from '@/lib/work-documents/report-updates';
+import type { ReportUpdateContext, ReportUpdateItem, ReportSqlUpdateResponse, ReportSqlSelection, ReportSqlSuggestion } from '@dory/shared/types/report-updates';
+import { recoverLocalTabUpdates, type ReportUpdateCache } from '@/lib/work-documents/report-updates';
 import { executeActionClient } from '@/lib/actions/client';
+import { workspaceErrorMessage } from '@/lib/work-documents/workspace-presentation';
+
+type Stage = { mode: 'preview' } | { mode: 'suggest'; selections: ReportSqlSelection[] } | { mode: 'apply'; selections: ReportSqlSelection[]; accepted: ReportSqlSuggestion[] };
 
 export function useReportUpdateQueue(initial: ReportUpdateContext, workId: string, organizationId: string, readOnly: boolean) {
     const guestAi = useGuestAi();
     const { confirm, needsSetup, handleError, canManage, consentRequired } = useAiAvailability();
     const t = useTranslations('WorkDocuments');
-    const key = `report-updates:${organizationId}:${initial.userId}:${initial.document.id}`;
+    const key = JSON.stringify(['report-updates', organizationId, initial.userId, initial.document.id, workId]);
     const [items, setItems] = useState(initial.items);
+    const [conflicts, setConflicts] = useState<ReportUpdateItem[]>([]);
+    const lastCache = useRef<string | null>(null);
     const state = useRef(initial.items),
         saved = useRef(initial.items),
         revision = useRef(initial.draftRevision);
@@ -21,44 +27,55 @@ export function useReportUpdateQueue(initial: ReportUpdateContext, workId: strin
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const lock = useRef(false);
-    const request = useRef<{ revision: number; id: string } | null>(null);
-    const input = { documentId: initial.document.id, workId, baseRevision: initial.baseRevision, revision: initial.document.revision };
+    const request = useRef<{ signature: string; id: string } | null>(null);
+    const [showAiSetup, setShowAiSetup] = useState(false);
+    const input = { documentId: initial.document.id, workId, draftId: initial.draftId, baseRevision: initial.baseRevision, revision: initial.document.revision };
+    const cache = useCallback(
+        (next: ReportUpdateItem[] | null) => {
+            try {
+                if (!next) {
+                    if (lastCache.current && sessionStorage.getItem(key) === lastCache.current) sessionStorage.removeItem(key);
+                    lastCache.current = null;
+                    return;
+                }
+                const raw = JSON.stringify({
+                    draftId: initial.draftId,
+                    revision: revision.current,
+                    reportRevision: initial.document.revision,
+                    items: next,
+                } satisfies ReportUpdateCache);
+                sessionStorage.setItem(key, raw);
+                lastCache.current = raw;
+            } catch {
+                /* Server save remains available. */
+            }
+        },
+        [key, initial.draftId, initial.document.revision],
+    );
     const change = useCallback(
         (next: ReportUpdateItem[]) => {
             if (lock.current || readOnly || JSON.stringify(state.current) === JSON.stringify(next)) return;
             state.current = next;
             setItems(next);
-            try {
-                localStorage.setItem(key, JSON.stringify({ revision: revision.current, reportRevision: initial.document.revision, items: next }));
-            } catch {
-                /* Server save remains available. */
-            }
+            cache(next);
         },
-        [key, initial.document.revision, readOnly],
+        [cache, readOnly],
     );
     useEffect(() => {
         if (readOnly) return;
         try {
-            const local = JSON.parse(localStorage.getItem(key) ?? 'null');
-            if (local?.reportRevision < initial.document.revision && Array.isArray(local.items)) {
-                const recovered = new Map(initial.items.map(item => [item.tabId, item]));
-                for (const item of recoverTabUpdates(local.items, initial.bindings)) recovered.set(item.tabId, { ...item, needsReview: true });
-                change([...recovered.values()]);
-            } else if (local?.reportRevision === initial.document.revision && Array.isArray(local.items)) {
-                if (local.revision !== initial.draftRevision) {
-                    const merged = new Map(initial.items.map(item => [item.tabId, item]));
-                    for (const item of recoverTabUpdates(local.items, initial.bindings)) {
-                        if (!merged.has(item.tabId) || JSON.stringify(item) !== JSON.stringify(merged.get(item.tabId))) merged.set(item.tabId, { ...item, needsReview: true });
-                    }
-                    change([...merged.values()]);
-                    return;
-                }
-                change(recoverTabUpdates(local.items, initial.bindings));
-            }
+            const raw = sessionStorage.getItem(key);
+            const local = JSON.parse(raw ?? 'null');
+            if (!Array.isArray(local?.items)) return;
+            const recovered = recoverLocalTabUpdates(initial, local);
+            if (recovered.pending) {
+                lastCache.current = raw;
+                change(recovered.pending);
+            } else if (recovered.conflicts.length) setConflicts(recovered.conflicts);
         } catch {
             /* Malformed local recovery data can be ignored. */
         }
-    }, [key, readOnly, initial.document.revision, initial.draftRevision, initial.bindings, initial.items, change]);
+    }, [key, readOnly, initial, change]);
     const flush = () => {
         const next = tail.current
             .catch(() => {})
@@ -73,12 +90,7 @@ export function useReportUpdateQueue(initial: ReportUpdateContext, workId: strin
                 revision.current = result.draftRevision;
                 saved.current = snapshot;
                 setError('');
-                try {
-                    if (snapshot === state.current) localStorage.removeItem(key);
-                    else localStorage.setItem(key, JSON.stringify({ revision: revision.current, reportRevision: initial.document.revision, items: state.current }));
-                } catch {
-                    /* Best effort. */
-                }
+                cache(snapshot === state.current ? null : state.current);
             });
         tail.current = next;
         return next;
@@ -92,38 +104,39 @@ export function useReportUpdateQueue(initial: ReportUpdateContext, workId: strin
         }, 450);
         return () => clearTimeout(timer);
     }, [items, readOnly]);
-    const submit = async (saveTabs: () => Promise<void>) => {
+    const command = useMutation({
+        retry: false,
+        mutationFn: (payload: unknown) => executeActionClient<ReportSqlUpdateResponse>('report.updates.commit', payload, { organizationId }),
+    });
+    const submit = async (saveTabs: () => Promise<void>, stage: Stage) => {
         if (lock.current || readOnly) return;
         lock.current = true;
         setBusy(true);
         setError('');
+        setShowAiSetup(stage.mode === 'suggest');
         try {
-            if (!(await confirm())) return;
+            if (stage.mode === 'suggest' && !(await confirm())) return;
             await saveTabs();
             await flush();
-            if (request.current?.revision !== revision.current) request.current = { revision: revision.current, id: crypto.randomUUID() };
-            const value = await executeActionClient<{ revision: number; unchanged?: boolean; reason?: string; draftRevision?: number }>(
-                'report.updates.commit',
-                { ...input, expectedDraftRevision: revision.current, requestId: request.current.id },
-                { organizationId },
-            );
-            try {
-                localStorage.removeItem(key);
-            } catch {
-                /* Storage can be disabled. */
-            }
-            if (value.unchanged && value.draftRevision) {
+            const signature = JSON.stringify([revision.current, stage]);
+            if (request.current?.signature !== signature) request.current = { signature, id: crypto.randomUUID() };
+            const value = await command.mutateAsync({ ...input, ...stage, expectedDraftRevision: revision.current, requestId: request.current.id });
+            if (stage.mode === 'apply') {
+                const selected = new Set(stage.selections.map(selection => selection.resultSetId));
                 revision.current = value.draftRevision;
-                saved.current = state.current = [];
+                saved.current = state.current = state.current.filter(item => !item.results.some(result => selected.has(result.resultSetId)));
                 setItems(state.current);
+                cache(null);
             }
             return value;
         } catch (e) {
-            if (!handleError(e)) setError(guestAi.message(aiErrorMessage(e)) || t('GenerateFailed'));
+            if (stage.mode === 'suggest') {
+                if (!handleError(e)) setError(guestAi.message(aiErrorMessage(e)) || t('GenerateFailed'));
+            } else setError(workspaceErrorMessage(e, t('GenerateFailed')));
         } finally {
             lock.current = false;
             setBusy(false);
         }
     };
-    return { items, state, change, flush, submit, busy, error, setError, needsSetup, canManage, consentRequired };
+    return { items, conflicts, state, change, flush, submit, busy, error, setError, needsSetup: showAiSetup && needsSetup, canManage, consentRequired };
 }

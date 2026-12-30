@@ -5,10 +5,10 @@ import type { ReportLayout, ScenarioInput, WorkDocumentContent, WorkEvidence, Wo
 
 import { reportSimulationSchema, runSimulation, validateSimulationColumns } from './report-simulation';
 import { reportNumber } from './format';
-import { escapeHtml, layoutPrintStyles, workPrintStyles, workVisualHtml } from './render';
+import { escapeHtml, layoutPrintStyles, reportGridHtml, workPrintStyles, workVisualHtml } from './render';
 import { resolvedReport } from './report-core';
-import { aggregateDashboardMetric, evidenceSource, matchingRows, visiblePage } from './report-dashboard';
-import { reportLayoutItems, reportSlides } from './report-layout';
+import { aggregateDashboardMetric, evidenceSource, matchingRows } from './report-dashboard';
+import { reportColumns, reportLayoutItems, reportSlides, unifiedSlides, visibleReportItem } from './report-layout';
 
 export type ReportShareKind = 'member' | 'organization' | 'link' | 'embed';
 export type ReportShareSummary = {
@@ -43,8 +43,10 @@ function canPublish(visual: WorkVisual, evidence: WorkEvidence) {
 
 export function publishableItems(content: WorkDocumentContent, layout: ReportLayout) {
     const resolved = resolvedReport(content);
-    return reportLayoutItems(resolved, layout).items.flatMap(item => {
-        if (item.placement.hidden || !item.block.visualId || (layout === 'dashboard' && !visiblePage(content, item.placement))) return [];
+    const visible = reportLayoutItems(resolved, layout).items.filter(item => visibleReportItem(content, layout, item.placement));
+    const sources = new Set(visible.map(item => item.block.visualId));
+    return visible.flatMap(item => {
+        if (!item.block.visualId || (item.placement.binding?.sourceVisualId && !sources.has(item.placement.binding.sourceVisualId))) return [];
         const visual = resolved.visuals.find(candidate => candidate.id === item.block.visualId);
         const evidence = visual && resolved.evidence.find(candidate => candidate.artifactId === visual.evidenceId);
         const source = visual && evidenceSource(resolved, visual, item.placement.binding?.sourceVisualId);
@@ -176,25 +178,34 @@ export function projectPublication(content: WorkDocumentContent, options: Presen
     const scope = allowed && selection?.narrow ? { column: allowed.column, values: [selection.narrow] } : allowed;
     const controls: ReaderControls = { choices, narrow: selection?.narrow, inputs: [] };
     const simulation = projectSimulation(items, options, scope, controls);
+    const unified = content.layouts?.unified;
     const rendered = new Map(
         items.map((item, index) => {
             const { placement } = item;
             const { visual, evidence } = projectItem(item, scope);
             const html = workVisualHtml({ ...visual, id: 'component-' + index }, evidence, false, locale);
-            return [placement.id, `<div class="span-${placement.span ?? 4}">${html}</div>`];
+            const className = unified ? 'columns-' + reportColumns(item) + (placement.rowStart ? ' row-start' : '') : 'span-' + (placement.span ?? 4);
+            return [placement.id, `<div class="${className}">${html}</div>`];
         }),
     );
     const dashboard = content.layouts?.dashboardPages;
     const pages =
         layout === 'slides'
-            ? reportSlides(items)
-            : layout === 'dashboard' && dashboard?.length
+            ? unified
+                ? unifiedSlides(items)
+                : reportSlides(items)
+            : (unified || layout === 'dashboard') && dashboard?.length
               ? dashboard
                     .filter(page => !page.hidden)
                     .map(page => items.filter(item => (item.placement.pageId ?? dashboard[0].id) === page.id))
                     .filter(page => page.length)
               : [items];
-    const body = pages.map((page, i) => `<section id="page-${i + 1}" class="layout ${layout}">${page.map(item => rendered.get(item.placement.id)).join('')}</section>`).join('');
+    const body = pages
+        .map(
+            (page, i) =>
+                `<section id="page-${i + 1}" class="layout ${layout}${unified ? ' unified' : ''}">${reportGridHtml(page, unified, item => rendered.get(item.placement.id) ?? '')}</section>`,
+        )
+        .join('');
     const navigation =
         pages.length < 2
             ? ''

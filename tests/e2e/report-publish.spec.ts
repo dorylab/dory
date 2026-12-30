@@ -1,3 +1,4 @@
+import { mockReportWorkingCopy } from './helpers/report-working-copy';
 import { expect } from '@playwright/test';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 
@@ -19,6 +20,7 @@ test('publish previews only the selected visual and sends a saved revision, then
         archivedAt: null,
         scope: { connectionIds: [] },
         content: {
+            layouts: { version: 1, defaultLayout: 'dashboard', unified: true },
             markdown: 'Private notes\n\n![Revenue](dory://visual/revenue)\n\n![Costs](dory://visual/costs)',
             knowledge: [],
             evidence: [
@@ -42,6 +44,7 @@ test('publish previews only the selected visual and sends a saved revision, then
             ],
         },
     };
+    await mockReportWorkingCopy(page, document);
     const path = '**/api/work-documents/' + document.id;
     await page.route(path, route => route.fulfill({ json: { document, versions: [{ revision: 9, version: 2, source: 'user', createdAt: now }], editorOwnerId: 'fixture' } }));
     const share = { id: 'share', kind: 'link', title: 'Public sales', layout: 'dashboard', version: 2, expiresAt: now };
@@ -63,7 +66,6 @@ test('publish previews only the selected visual and sends a saved revision, then
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/reports/${document.id}`);
-    await page.getByTestId('report-layout-dashboard').click();
     await page.locator('[data-report-more]').click();
     await page.getByTestId('report-publish').click();
     const dialog = page.getByRole('dialog');
@@ -105,6 +107,93 @@ test('publish previews only the selected visual and sends a saved revision, then
     await expect(code).toContainText('sandbox="allow-forms allow-downloads"');
     await dialog.getByRole('button', { name: 'Revoke' }).click();
     await expect(code).toHaveCount(0);
+    await expectAppHealthy(appErrors);
+});
+
+test('shared reports and conversations filter locally and keep the selected type on return', async ({ page, appErrors }) => {
+    await mockWorkbenchApis(page, { initialConnections: [createWorkbenchConnection()] });
+    const expiresAt = new Date(Date.now() + 86400000).toISOString();
+    const report = { id: 'quarterly', kind: 'report', documentId: 'sales', title: 'Quarterly results', version: 3, actions: ['subscribe'], expiresAt };
+    const thread = { id: 'analysis', kind: 'work', title: 'Order breakdown', actions: [], expiresAt };
+    let requests = 0;
+    let scheduleLoads = 0;
+    page.on('requestfinished', request => {
+        if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/report-automation') scheduleLoads++;
+    });
+    await page.route('**/api/report-automation*', route => route.fulfill({ json: { enabled: true, jobs: [], accounts: [], sources: [], admin: false } }));
+    await page.route('**/api/shared-reader', route => {
+        requests++;
+        return route.fulfill({ json: { items: [report, thread] } });
+    });
+    await page.route('**/api/shared-reader/analysis', route => route.fulfill({ json: { ...thread, entries: [{ role: 'assistant', text: 'Orders up 15%' }], questions: [] } }));
+    await page.goto('/');
+    const org = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
+    const listPath = `/${org}/reports/shared`;
+    await page.goto(listPath);
+    const filter = page.getByRole('combobox', { name: 'Shared content type' });
+    const reportLink = page.getByRole('link', { name: /Quarterly results/ });
+    const threadLink = page.getByRole('link', { name: /Order breakdown/ });
+    const subscribe = page.getByRole('button', { name: 'Subscribe', exact: true });
+    await expect(filter).toHaveText('All types');
+    await expect(reportLink).toContainText('v3');
+    await expect(threadLink).toHaveAttribute('href', listPath + '/analysis');
+    await expect(subscribe).toHaveCount(1);
+    await expect.poll(() => scheduleLoads).toBe(1);
+    await subscribe.click();
+    await expect(page.getByRole('dialog').getByLabel('Time zone')).toBeVisible();
+    expect(scheduleLoads).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const initialRequests = requests;
+    await filter.click();
+    await page.getByRole('option', { name: 'Report', exact: true }).click();
+    await expect(threadLink).toHaveCount(0);
+    await expect(reportLink).toHaveAttribute('href', listPath + '/quarterly?kind=report');
+    await filter.click();
+    await page.getByRole('option', { name: 'Work', exact: true }).click();
+    await expect(page).toHaveURL(listPath + '?kind=work');
+    await expect(reportLink).toHaveCount(0);
+    await expect(subscribe).toHaveCount(0);
+    expect(requests).toBe(initialRequests);
+    await threadLink.click();
+    await expect(page).toHaveURL(listPath + '/analysis?kind=work');
+    await expect(page.getByText('Orders up 15%')).toBeVisible();
+    await page.getByRole('link', { name: /Shared with me/ }).click();
+    await expect(page).toHaveURL(listPath + '?kind=work');
+    await expect(filter).toHaveText('Work');
+    await expect(threadLink).toBeVisible();
+    await expect(reportLink).toHaveCount(0);
+    await page.goto(listPath + '?kind=invalid&tab=automation');
+    await expect(filter).toHaveText('All types');
+    await expect(reportLink).toHaveAttribute('href', listPath + '/quarterly');
+    await expect(threadLink).toBeVisible();
+    await expectAppHealthy(appErrors);
+});
+
+test('shared list distinguishes load failure, no matches and an empty inbox', async ({ page, appErrors }) => {
+    await mockWorkbenchApis(page, { initialConnections: [createWorkbenchConnection()] });
+    const item = { id: 'sales', kind: 'report', documentId: 'sales-doc', title: 'Private totals', actions: [], expiresAt: new Date(Date.now() + 86400000).toISOString() };
+    let state: 'error' | 'ready' | 'empty' = 'error';
+    await page.route('**/api/report-automation*', route => route.fulfill({ json: { enabled: true, jobs: [] } }));
+    await page.route('**/api/shared-reader', route => {
+        if (state === 'error') return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+        return route.fulfill({ json: { items: state === 'ready' ? [item] : [] } });
+    });
+    await page.goto('/');
+    const org = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
+    const listPath = `/${org}/reports/shared`;
+    await page.goto(listPath + '?kind=work');
+    await expect(page.getByText('Could not load shared content.')).toBeVisible();
+    state = 'ready';
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('No shared items of this type.')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(listPath);
+    await expect(page.getByRole('link', { name: /Private totals/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Subscribe', exact: true })).toHaveCount(0);
+    state = 'empty';
+    await page.reload();
+    await expect(page.getByText('No active reports or conversations shared with you.')).toBeVisible();
     await expectAppHealthy(appErrors);
 });
 

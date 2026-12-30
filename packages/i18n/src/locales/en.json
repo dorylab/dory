@@ -101,6 +101,10 @@
         "live": "Showing data from {date}. Exports use the saved version."
     },
     "ReportData": {
+        "mine": "My reports",
+        "plans": "Schedules",
+        "mailbox": "Inbox",
+        "noAlerts": "No schedules need attention",
         "original": "Original SQL",
         "format": "Format SQL",
         "summary": "{count} read-only queries · {visuals} components. Results update only when every query succeeds.",
@@ -137,6 +141,22 @@
         "pause": "Pause background mode",
         "resume": "Resume background mode",
         "Disable": "Disable and remove automatic startup"
+    },
+    "ReportInbox": {
+        "recent": "Recent deliveries",
+        "unreadOnly": "Unread only",
+        "read": "Read",
+        "unread": "Unread",
+        "empty": "No inbox deliveries yet",
+        "caughtUp": "All caught up",
+        "showAll": "Show all",
+        "scheduled": "Scheduled for {time}",
+        "unavailable": "This delivery has expired or you no longer have access.",
+        "changed": "The schedule has changed. Refresh and try again.",
+        "failed": "Could not open this delivery. Try again.",
+        "loading": "Opening delivery…",
+        "close": "Close preview",
+        "retry": "Try again"
     },
     "ReportAutomation": {
         "card": "Send as a card",
@@ -321,7 +341,8 @@
         "later": "Review later",
         "discard": "Discard changes",
         "approve": "Approve and save",
-        "retry": "Retry loading AI changes"
+        "retry": "Retry loading AI changes",
+        "applyDraft": "Apply to draft"
     },
     "WorkWrites": {
         "why": "Why?",
@@ -1013,7 +1034,24 @@
         "Commit": "AI update report",
         "Updating": "Updating report…",
         "Updated": "Report updated",
-        "Unchanged": "These results are unrelated to the report."
+        "Unchanged": "These results are unrelated to the report.",
+        "Preview": "Preview changes",
+        "Apply": "Apply to draft",
+        "BackToChanges": "Back",
+        "Scope": "Choose which components to update. Unchecked components keep their original query. Save a version later in the report.",
+        "Unavailable": "Run “{title}” again to restore its results.",
+        "Added": "Added · {fields}",
+        "Removed": "Removed · {fields}",
+        "Ambiguous": "Several sources match. Choose one.",
+        "Occurrences": "{n} placements",
+        "Incompatible": "Fix the fields or uncheck this component. {reason}",
+        "Follows": "Also affects · {titles}",
+        "Map": "Replace “{field}”",
+        "Append": "Append as a table",
+        "Review": "Review these conclusions",
+        "Suggest": "Suggest revisions",
+        "NoSuggestions": "No revisions suggested.",
+        "Accept": "Include this revision"
     },
     "Common": {
         "loading": "Loading...",
@@ -6927,7 +6965,16 @@
         "FullScan": "Full table scan",
         "Yes": "Yes",
         "No": "No",
-        "Kinds": { "query": "Query block", "table": "Table access", "join": "Nested loop", "sort": "Sort", "group": "Group", "distinct": "Deduplicate", "union": "Union", "subquery": "Subquery" },
+        "Kinds": {
+            "query": "Query block",
+            "table": "Table access",
+            "join": "Nested loop",
+            "sort": "Sort",
+            "group": "Group",
+            "distinct": "Deduplicate",
+            "union": "Union",
+            "subquery": "Subquery"
+        },
         "Errors": {
             "InvalidSql": "The SQL could not be parsed. Select a valid query and try again.",
             "SelectOne": "Select one read-only query or place the cursor in it.",
@@ -7319,6 +7366,10 @@
         "Save": "Save"
     },
     "ReportGrant": {
+        "sharedType": "Shared content type",
+        "allTypes": "All types",
+        "noSharedMatches": "No shared items of this type.",
+        "sharedLoadFailed": "Could not load shared content.",
         "workShare": "Share Work snapshot",
         "workDescription": "Choose the messages and results to share for seven days. Tool calls, attachments and the original conversation stay private.",
         "ask": "Allow questions about shared content",
@@ -7655,7 +7706,7 @@
         "layout": "Report layout",
         "document": "Document",
         "dashboard": "Dashboard",
-        "slides": "Slides",
+        "slides": "Present",
         "actions": "Ask about {name} or see its source",
         "ask": "Ask about this component",
         "edit": "Edit with AI",
@@ -7675,10 +7726,12 @@
         "auto": "Auto arrange",
         "default": "Default layout",
         "makeDefault": "Set as default",
-        "arrange": "Edit layout",
+        "arrange": "Layout and page breaks",
         "previousPage": "Previous slide",
         "nextPage": "Next slide",
-        "fullscreen": "Toggle full screen"
+        "fullscreen": "Toggle full screen",
+        "editBody": "Back to writing",
+        "unifiedHint": "Drag cards to reorder. Drag the right edge to resize. Page breaks apply only to slides."
     },
     "WorkDocuments": {
         "ExportLabels": {
@@ -8093,6 +8146,12 @@
             "Table": "Data table",
             "ComponentTitle": "Component title",
             "UseSource": "Use selected source",
+            "PreviewSelectSource": "Select a result to preview your component.",
+            "NumberFormats": {
+                "number": "Number",
+                "percent": "Percent",
+                "currency": "Currency"
+            },
             "AllowSubset": "Allow a clearly labeled data subset",
             "Column": "Column",
             "Row": "Row index (from 0)",
@@ -8434,5 +8493,24 @@
         },
         "ReportGenerated": "Report generated",
         "UpdatingReport": "Updating report…"
+    },
+    "UnifiedReport": {
+        "edit": "Edit",
+        "undo": "Undo last change",
+        "review": "Mark conclusion reviewed",
+        "discard": "Discard text, layout and accepted changes in this personal draft? Other SQL tabs keep their trial runs.",
+        "convertTitle": "Preview the unified layout",
+        "convertDescription": "The dashboard or default layout determines the order. Hidden items stay hidden. Slides follow the report order. Saving creates a new version."
+    },
+    "AddReportAnswer": {
+        "Add": "Add to report",
+        "Hint": "Choose what to add. Changes stay in the report draft until you save a version.",
+        "Choose": "Choose a report",
+        "Empty": "No editable reports in this scope.",
+        "Text": "Answer text",
+        "Chart": "Chart {index}",
+        "Apply": "Add to draft",
+        "Cancel": "Cancel",
+        "Added": "Added to the report draft"
     }
 }

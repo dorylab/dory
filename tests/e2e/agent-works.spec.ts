@@ -1,10 +1,13 @@
+import { mockReportWorkingCopy } from './helpers/report-working-copy';
 import { chooseReportMode, pendingReport } from './helpers/report';
+import type { ReportUpdateContext } from '@dory/shared/types/report-updates';
+import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import { expect, type Page } from '@playwright/test';
 
-import { parseReport, reportEmbeds } from '../../apps/web/lib/work-documents/report-core';
+import { reportEmbeds } from '../../apps/web/lib/work-documents/report-core';
 import type { AgentWorkSummary } from '../../packages/shared/src/types/agent-work';
 import { expectAppHealthy, test } from './fixtures';
-import { mockWorkbenchApis } from './helpers/workbench';
+import { createWorkbenchConnection, mockWorkbenchApis } from './helpers/workbench';
 
 async function chooseOutput(page: Page, title: string) {
     await page.getByRole('combobox', { name: 'Choose an output', exact: true }).click();
@@ -747,16 +750,17 @@ test('report charts use compact independent controls, snapshot SQL and downloads
     await expectAppHealthy(appErrors);
 });
 
-test('Embedded report offers view, block editing and Source without saving on mode changes', async ({ page, appErrors }, testInfo) => {
+test('Embedded report switches between viewing and block editing without saving', async ({ page, appErrors }, testInfo) => {
     test.setTimeout(150_000);
     await setupWorks(page);
-    await page.route('**/api/actions/execute', route => {
-        if (route.request().postDataJSON().actionId !== 'report.component.sources') return route.fallback();
-        return route.fulfill({ json: { ok: true, data: { rows: [] } } });
-    });
+    const work = { workId: 'work-1', connectionId: 'private-connection', title: document.title };
+    await mockWorkbenchApis(page, { mockSqlConsole: true, initialConnections: [createWorkbenchConnection({ id: work.connectionId })] });
+    await page.route('**/api/works/work-1/events', route => route.fulfill({ json: { code: 0 } }));
+    await page.route('**/api/works/work-1/snapshot', route => route.fulfill({ json: { code: 0, data: { snapshot: { work, tabs: [], sessions: [] } } } }));
     let saves = 0;
-    let saved = {
+    const saved: WorkDocumentView = {
         ...structuredClone(document),
+        status: 'ready',
         title: 'Revenue analysis with a very long report title that must not crowd the report controls',
         content: {
             ...structuredClone(document.content),
@@ -764,31 +768,39 @@ test('Embedded report offers view, block editing and Source without saving on mo
             body: 'Revenue increased. **`revenue`** [Evidence](dory://evidence/private-artifact)\n\n<Chart source="trend" />',
             schemaVersion: 1 as const,
             evidence: document.content.evidence.map(item => ({ ...item, snapshotId: 'report-snapshot' })),
-            visuals: [{ ...document.content.visuals[0], type: 'chart' as const, chart: { ...document.content.visuals[0].chart, type: 'bar' as const } }],
+            visuals: [{ ...document.content.visuals[0], type: 'chart', chart: { ...document.content.visuals[0].chart, type: 'bar' } }],
         },
     };
-    await page.route('**/api/work-documents/report-1', route => {
-        if (route.request().method() === 'PATCH') {
+    const copy = await mockReportWorkingCopy(page, saved, {
+        userId: 'fixture',
+        saved: () => {
             saves++;
-            const { draft } = route.request().postDataJSON();
-            const parsed = parseReport(draft.body, draft.visuals);
-            saved = {
-                ...saved,
-                revision: saved.revision + 1,
-                content: {
-                    ...saved.content,
-                    body: draft.body,
-                    markdown: parsed.presentation,
-                    visuals: draft.visuals.filter((visual: { id: string }) => parsed.components.some(component => component.visualId === visual.id)),
-                },
+        },
+    });
+    await page.route('**/api/actions/execute', route => {
+        const { actionId } = route.request().postDataJSON();
+        if (actionId === 'report.updates.get') {
+            const data: ReportUpdateContext = {
+                document: saved,
+                latestRevision: saved.revision,
+                baseRevision: saved.revision,
+                draftRevision: copy.draft?.revision ?? 0,
+                userId: 'fixture',
+                items: [],
+                bindings: {},
             };
+            return route.fulfill({ json: { ok: true, data } });
         }
+        if (actionId === 'report.component.sources') return route.fulfill({ json: { ok: true, data: { rows: [] } } });
+        return route.fallback();
+    });
+    await page.route('**/api/work-documents/report-1', route => {
         return route.fulfill({
             json: {
                 document: { ...saved, content: { ...saved.content, embeds: reportEmbeds(saved.content.visuals, saved.content.evidence) } },
                 editorOwnerId: 'fixture',
                 versions: [],
-                workspace: { workId: 'work-1', connectionId: 'private-connection' },
+                workspace: work,
             },
         });
     });
@@ -796,17 +808,14 @@ test('Embedded report offers view, block editing and Source without saving on mo
     await expect(page.getByTestId('work-report')).toBeVisible();
     await expect(page.getByTestId('work-report').locator('[data-visual="trend"]')).toBeVisible();
     const toolbar = page.getByTestId('report-toolbar');
-    const versionsButton = toolbar.getByRole('button', { name: 'Version history', exact: true });
+    const versionsButton = page.getByRole('button', { name: 'Version history', exact: true });
     const more = toolbar.locator('[data-report-more]');
-    const workspace = page.getByRole('menuitem', { name: 'Open SQL Workspace', exact: true });
-    await expect(versionsButton).toHaveText('Version history');
+    const workspace = page.getByRole('button', { name: 'Open SQL Workspace', exact: true });
     for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 720 });
         await expect(more).toBeVisible();
-        const versions = await versionsButton.boundingBox();
-        const overflow = await more.boundingBox();
-        expect(versions!.x + versions!.width).toBeLessThanOrEqual(overflow!.x);
         await more.click();
+        await expect(versionsButton).toHaveText('Version history');
         await expect(workspace).toHaveCount(1);
         await expect(workspace).toBeEnabled();
         await page.keyboard.press('Escape');
@@ -820,8 +829,7 @@ test('Embedded report offers view, block editing and Source without saving on mo
     await expect(page.getByTestId('report-block-editor')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('report-block-editor').locator('[data-visual="trend"]')).toBeVisible();
     await expect(page.getByTestId('report-block-editor').locator('code').filter({ hasText: 'revenue' })).toBeVisible();
-    await chooseReportMode(page, 'Source');
-    await expect(page.getByTestId('markdown-source')).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'Source', exact: true })).toHaveCount(0);
     await chooseReportMode(page, 'View');
     await expect(page.getByTestId('report-block-editor')).toHaveCount(0);
     expect(saves).toBe(0);
@@ -833,11 +841,10 @@ test('Embedded report offers view, block editing and Source without saving on mo
     await page.keyboard.insertText(' Updated in chat.');
     await more.click();
     await workspace.click();
-    await expect(page.getByRole('alertdialog')).toBeVisible();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing', exact: true }).click();
-    await chooseReportMode(page, 'Source');
-    await expect(page.getByTestId('markdown-source')).toBeVisible();
-    await chooseReportMode(page, 'Edit');
+    const sqlWorkspace = page.getByRole('dialog', { name: 'Report workspace' });
+    await sqlWorkspace.getByRole('button', { name: 'Back to report', exact: true }).click();
+    await expect(sqlWorkspace).not.toBeVisible();
+    await expect(editor).toBeVisible();
     await expect(paragraph).toContainText('Updated in chat.');
     await expect.poll(async () => (await pendingReport(page)).content.body).toContain('Updated in chat.');
     await editor.getByRole('button', { name: 'Edit Revenue trend', exact: true }).click();

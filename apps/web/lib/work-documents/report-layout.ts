@@ -11,6 +11,40 @@ import { canonicalValue } from './workspace-presentation';
 export type LayoutItem = { block: ReportCanvasBlock; placement: ReportPlacement; tableOffset?: number };
 export const slideTableRows = 5;
 
+/** Offset is transient. Only the already projected rows are eligible for pagination. */
+export function slideTableEvidence<T extends WorkDocumentContent['evidence'][number]>(source: T, offset?: number): T {
+    return offset === undefined ? source : { ...source, rows: source.rows.slice(offset, offset + slideTableRows) };
+}
+
+/** Adapt a legacy snapshot without rewriting the version or changing the MDX. */
+export function toUnifiedReport(content: WorkDocumentContent): WorkDocumentContent {
+    const old = content.layouts;
+    if (old?.unified) return content;
+    const layouts: ReportLayouts = { version: 1, defaultLayout: 'dashboard', unified: true };
+    if (!old) return { ...content, layouts };
+    if (old.dashboardFilters) layouts.dashboardFilters = old.dashboardFilters;
+    if (old.dashboardPages) layouts.dashboardPages = old.dashboardPages;
+    if (old.textBlocks) layouts.textBlocks = old.textBlocks;
+    // Prefer the explicit grid. Fall back to the author's default order, then prose order.
+    const primary = [old.dashboard, old[old.defaultLayout], old.document, old.slides].find(list => list?.length);
+    if (primary) {
+        const overrides = new Map<string, ReportPlacement>();
+        for (const list of [primary, old.dashboard, old.document, old.slides]) {
+            for (const placement of list ?? []) {
+                const previous = overrides.get(placement.id);
+                const merged = { ...placement, ...previous };
+                // A secondary-only reference has no place on the primary canvas. Keep it recoverable
+                // in the editor but never expose it in a presentation or a newly generated export.
+                if (placement.hidden || (!previous && list !== primary)) merged.hidden = true;
+                if (placement.breakBefore) merged.breakBefore = true;
+                overrides.set(placement.id, merged);
+            }
+        }
+        layouts.dashboard = [...overrides.values()];
+    }
+    return { ...content, layouts };
+}
+
 export function visibleReportItem(content: WorkDocumentContent, layout: ReportLayout, placement: ReportPlacement) {
     return !placement.hidden && (!(content.layouts?.unified || layout === 'dashboard') || visiblePage(content, placement));
 }
@@ -24,6 +58,11 @@ export function reportPairRatio(row: LayoutItem[]) {
     if (row.length !== 2 || reportColumns(row[0]) + reportColumns(row[1]) !== 12) return;
     if (reportColumns(row[0]) === 7) return '3-2';
     if (reportColumns(row[0]) === 5) return '2-3';
+}
+
+export function reportWidth(columns: number): Pick<ReportPlacement, 'span' | 'columns'> {
+    const size = Math.max(3, Math.min(12, Math.round(columns)));
+    return { columns: size, span: size <= 4 ? 1 : size <= 7 ? 2 : size <= 10 ? 3 : 4 };
 }
 
 /** Respect logical rows at the authored desktop width even when a narrow viewport stacks cards. */
@@ -41,6 +80,24 @@ export function reportRows<T extends LayoutItem>(items: T[], includeHidden = fal
         occupied += size;
     }
     return rows;
+}
+
+/** Dropping on a card's left or right edge shares that row. Keep page membership,
+ * hidden placements and bindings intact. The middle of a card remains a reorder target. */
+export function joinReportRow(items: LayoutItem[], sourceId: string, targetId: string, edge: 'left' | 'right') {
+    const source = items.find(item => item.placement.id === sourceId);
+    const target = items.find(item => item.placement.id === targetId);
+    if (!source?.block.visualId || !target?.block.visualId || source === target || source.placement.pageId !== target.placement.pageId) return;
+    if (source.placement.hidden || target.placement.hidden) return;
+    const row = reportRows(items)
+        .find(group => group.includes(target))
+        ?.filter(item => item !== source);
+    if (!row || row.length >= 4) return;
+    const ordered = items.filter(item => item !== source);
+    ordered.splice(ordered.indexOf(target) + (edge === 'right' ? 1 : 0), 0, source);
+    const width = reportWidth(12 / (row.length + 1));
+    const first = ordered.find(item => item === source || row.includes(item));
+    return ordered.map(item => (item === source || row.includes(item) ? { ...item.placement, ...width, rowStart: item === first } : item.placement));
 }
 
 function blocksForLayout(content: WorkDocumentContent) {
@@ -181,7 +238,7 @@ export function reportLayoutItems(content: WorkDocumentContent, layout: ReportLa
         }
     }
     const used = new Set<string>();
-    for (const item of items) if (!item.placement.hidden && (layout !== 'dashboard' || visiblePage(content, item.placement))) links.get(item.block.id)?.forEach(id => used.add(id));
+    for (const item of items) if (visibleReportItem(content, layout, item.placement)) links.get(item.block.id)?.forEach(id => used.add(id));
     // Markdown uses the first definition. Do not package unused URLs or shadowed definitions.
     return {
         items,
@@ -246,7 +303,7 @@ export function reconcileLayouts(previous: WorkDocumentContent, next: WorkDocume
     }
     // An unplaced block defaults to the first tab. When editing another tab,
     // keep newly inserted paragraphs and components on the page being edited.
-    if (insertionPage && insertionPage !== result.dashboardPages?.[0]?.id && result.dashboardPages?.some(page => page.id === insertionPage && !page.hidden)) {
+    if (result.unified && insertionPage && insertionPage !== result.dashboardPages?.[0]?.id && result.dashboardPages?.some(page => page.id === insertionPage && !page.hidden)) {
         const existing = new Set([...old.map(block => block.id), ...(result.dashboard ?? []).map(placement => placement.id)]);
         if (ids.some(id => !existing.has(id))) {
             result.dashboard = reportLayoutItems({ ...next, layouts: result }, 'dashboard').items.map(({ placement }) =>
@@ -335,7 +392,7 @@ export function moveReportSlide(items: LayoutItem[], from: number, to: number) {
 export function layoutExport(document: WorkDocumentView, layout: ReportLayout): WorkDocumentView {
     const original = editableReport(resolvedReport(document.content));
     const { items, definitions } = reportLayoutItems(original, layout);
-    const blocks = items.filter(item => !item.placement.hidden && (layout !== 'dashboard' || visiblePage(original, item.placement))).map(item => item.block.source);
+    const blocks = items.filter(item => visibleReportItem(original, layout, item.placement)).map(item => item.block.source);
     const body = [...blocks, definitions].filter(Boolean).join('\n\n');
     const parsed = parseReport(body, original.visuals);
     if (parsed.diagnostics.length) throw new Error(parsed.diagnostics[0].message);

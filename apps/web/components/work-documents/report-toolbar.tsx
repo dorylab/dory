@@ -6,25 +6,30 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuGroup,
     DropdownMenuLabel,
+    DropdownMenuGroup,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
     DropdownMenuTrigger,
 } from '@/registry/new-york-v4/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import type { ReportLayout, WorkDocumentView, WorkVisual } from '@dory/shared/types/work-document';
-import { ArrowLeft, ChevronDown, Download, MoreHorizontal, Plus } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Download, MoreHorizontal, Plus, PenLine, Undo2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
-import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { ReportShareButton } from './report-share';
 import type { ReportMode } from '@/lib/work-documents/report-blocks';
 
 type Props = {
     layout?: ReportLayout;
+    presentationControl?: ReactNode;
+    refresh?: ReactNode;
     moreActions?: ReactNode;
+    pending?: boolean;
+    canUndo?: boolean;
+    onUndo?: () => void;
     mode: ReportMode;
     onMode: (mode: ReportMode) => void;
     document: WorkDocumentView;
@@ -67,11 +72,12 @@ export function ReportToolbar(p: Props) {
     const [compact, setCompact] = useState(false);
     useEffect(() => {
         if (!host.current) return;
-        const observer = new ResizeObserver(entries => setCompact(entries[0].target.getBoundingClientRect().width < 720));
+        const observer = new ResizeObserver(entries => setCompact(entries[0].target.getBoundingClientRect().width < 820));
         observer.observe(host.current);
         return () => observer.disconnect();
     }, []);
     const t = useTranslations('WorkDocuments');
+    const u = useTranslations('UnifiedReport');
     const layoutT = useTranslations('ReportLayouts');
     const r = useTranslations('WorkDocuments.Report');
     const locale = useLocale();
@@ -86,7 +92,7 @@ export function ReportToolbar(p: Props) {
         <>
             <DropdownMenuGroup>
                 <DropdownMenuLabel>
-                    {layoutT(p.layout ?? 'document')} · v{p.document.version ?? p.document.revision}
+                    {p.document.content.layouts?.unified ? '' : layoutT(p.layout ?? 'document') + ' · '}v{p.document.version ?? p.document.revision}
                 </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuItem onClick={() => p.onExport('html')}>HTML</DropdownMenuItem>
@@ -94,6 +100,26 @@ export function ReportToolbar(p: Props) {
             <DropdownMenuItem onClick={() => p.onExport('markdown')}>{t('ExportMarkdown')}</DropdownMenuItem>
             <DropdownMenuItem onClick={() => p.onExport('mdx')}>Dory MDX ZIP</DropdownMenuItem>
         </>
+    );
+    const workspace = p.onOpenWorkspace && (
+        <Button className="h-7 px-2 text-xs" size="sm" variant="ghost" disabled={p.disabled || p.unavailable || !p.workspaceAvailable} onClick={p.onOpenWorkspace}>
+            {t('ConnectedWorkspace.OpenWorkspace')}
+        </Button>
+    );
+    const followUp = (
+        <Button className="h-7 px-2 text-xs" size="sm" variant="ghost" disabled={p.disabled || !p.canWork} onClick={p.onContinue}>
+            {t('Continue')}
+        </Button>
+    );
+    const returnToBlocks = p.mode === 'source' && (
+        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={p.saving || !p.canEdit} onClick={() => p.onMode('blocks')}>
+            {r('BlockMode')}
+        </Button>
+    );
+    const cancel = (
+        <Button size="sm" className="h-7 px-2 text-xs" variant="ghost" disabled={p.saving} onClick={p.onCancel}>
+            {t('Resources.Cancel')}
+        </Button>
     );
     return (
         <header ref={host} className="report-toolbar sticky top-0 z-20 mb-4 flex h-11 shrink-0 items-center gap-1.5 border-b bg-background px-3" data-testid="report-toolbar">
@@ -121,200 +147,145 @@ export function ReportToolbar(p: Props) {
                     )}
                 </div>
             </div>
-            <DropdownMenu>
-                <DropdownMenuTrigger
-                    render={
-                        <Button
-                            className="report-status h-6 max-w-40 shrink-0 gap-1 px-1.5 text-[11px]"
-                            variant="ghost"
-                            size="sm"
-                            disabled={p.unavailable}
-                            aria-label={r('VersionMenu')}
-                        />
-                    }
-                >
-                    <span className="truncate">{r('VersionMenu')}</span>
-                    <ChevronDown className="size-3 shrink-0" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="max-h-[70dvh] max-w-[calc(100vw-2rem)] overflow-y-auto">
-                    <DropdownMenuRadioGroup value={String(p.document.revision)} onValueChange={value => p.onVersion(value === String(p.latestRevision) ? null : Number(value))}>
-                        {[...days].map(([day, entries]) => (
-                            <DropdownMenuGroup key={day}>
-                                <DropdownMenuLabel>{day}</DropdownMenuLabel>
-                                {entries.map(item => (
-                                    <div key={item.revision}>
-                                        <DropdownMenuRadioItem value={String(item.revision)}>
-                                            {new Date(item.createdAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })} ·{' '}
-                                            {t(
-                                                `VersionHistory.${item.source === 'agent' ? 'Agent' : item.source === 'workspace' ? 'Workspace' : item.source === 'restore' ? 'Restored' : item.source === 'baseline' ? 'Baseline' : 'User'}`,
-                                            )}{' '}
-                                            · v{item.version ?? item.revision}
-                                            {item.revision === p.latestRevision && ` · ${t('VersionHistory.Latest')}`}
-                                        </DropdownMenuRadioItem>
-                                        {p.canWork && item.sourceChatId && (
-                                            <DropdownMenuItem onClick={() => p.onSourceChat(item.sourceChatId!)}>{t('VersionHistory.OpenChat')}</DropdownMenuItem>
-                                        )}
-                                    </div>
-                                ))}
-                            </DropdownMenuGroup>
-                        ))}
-                    </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-            </DropdownMenu>
-            {p.onOpenWorkspace && !compact && (
-                <Button
-                    className="h-7 min-w-0 shrink px-2 text-xs"
-                    size="sm"
-                    variant="ghost"
-                    disabled={p.disabled || p.unavailable || !p.workspaceAvailable}
-                    onClick={p.onOpenWorkspace}
-                    aria-label={t('ConnectedWorkspace.OpenWorkspace')}
-                    title={t('ConnectedWorkspace.OpenWorkspace')}
-                >
-                    <span className="truncate">{t('ConnectedWorkspace.OpenWorkspace')}</span>
-                </Button>
-            )}
-            {p.editing && (
-                <span
-                    role="status"
-                    aria-live="polite"
-                    title={p.saveError ? t('Resources.SaveFailed') : p.saving ? t('Saving') : p.dirty ? t('Unsaved') : t('Saved')}
-                    className={p.saveError ? 'report-save-error text-xs text-destructive' : 'report-toolbar-secondary whitespace-nowrap text-xs text-muted-foreground'}
-                >
-                    {p.saveError ? r('SaveFailedShort') : p.saving ? t('Saving') : p.dirty ? t('Unsaved') : t('Saved')}
+
+            {p.document.archivedAt && <span className="report-toolbar-secondary text-xs text-muted-foreground">{t('Archived')}</span>}
+            {p.editing && !compact && (
+                <span role="status" aria-live="polite" className={p.saveError ? 'report-save-error text-xs text-destructive' : 'whitespace-nowrap text-xs text-muted-foreground'}>
+                    {p.saveError ? r('SaveFailedShort') : p.saving ? t('Saving') : p.pending ? t('Analysis.Saving') : p.dirty ? t('Analysis.Saved') : t('Saved')}
                 </span>
             )}
-            {p.document.archivedAt && <span className="report-toolbar-secondary text-xs text-muted-foreground">{t('Archived')}</span>}
-            <Button className="report-toolbar-secondary h-7 shrink-0 px-2.5 text-xs" size="sm" variant="outline" disabled={p.disabled || !p.canWork} onClick={p.onContinue}>
-                {t('Continue')}
-            </Button>
-            {p.editing && (
-                <DropdownMenu>
-                    <DropdownMenuTrigger
-                        render={
-                            <Button
-                                size="icon"
-                                variant="ghost"
-                                className="report-toolbar-secondary size-7 shrink-0"
-                                disabled={!p.editorReady}
-                                data-report-insert
-                                aria-label={r('InsertComponent')}
-                                title={r('InsertComponent')}
-                            />
-                        }
-                    >
-                        <Plus className="size-3.5" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                        {(['metric', 'chart', 'table'] as const).map(type => (
-                            <DropdownMenuItem key={type} onClick={() => p.onInsert(type)}>
-                                {r(type === 'metric' ? 'Metric' : type === 'chart' ? 'Chart' : 'Table')}
-                            </DropdownMenuItem>
-                        ))}
-                    </DropdownMenuContent>
-                </DropdownMenu>
+            {!p.editing && !compact && p.refresh && (
+                <div className="flex items-center gap-0.5">
+                    <time className="whitespace-nowrap text-xs text-muted-foreground" dateTime={p.document.updatedAt} title={new Date(p.document.updatedAt).toLocaleString(locale)}>
+                        {new Date(p.document.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+                    </time>
+                    {p.refresh}
+                </div>
             )}
-            {!p.historical &&
-                (compact ? (
+            {!p.historical && !p.editing && (
+                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={!p.canEdit || p.disabled || p.unavailable} onClick={() => p.onMode('blocks')}>
+                    <PenLine className="size-3.5" />
+                    {u('edit')}
+                </Button>
+            )}
+            {!compact && workspace}
+            {!compact && followUp}
+            {!compact && p.presentationControl}
+            {p.editing && (
+                <>
+                    {p.canUndo && (
+                        <Button size="icon" variant="ghost" aria-label={u('undo')} title={u('undo')} className="size-7" disabled={p.saving} onClick={p.onUndo}>
+                            <Undo2 className="size-3.5" />
+                        </Button>
+                    )}
+                    {!compact && returnToBlocks}
                     <DropdownMenu>
-                        <DropdownMenuTrigger render={<Button size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs" aria-label={r('Mode')} />}>
-                            {r(p.mode === 'view' ? 'ViewMode' : p.mode === 'blocks' ? 'BlockMode' : 'SourceMode')}
-                            <ChevronDown className="ml-1 size-3" />
+                        <DropdownMenuTrigger
+                            render={
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="size-7"
+                                    disabled={!p.editorReady}
+                                    data-report-insert
+                                    aria-label={r('InsertComponent')}
+                                    title={r('InsertComponent')}
+                                />
+                            }
+                        >
+                            <Plus className="size-3.5" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                            <DropdownMenuRadioGroup value={p.mode} onValueChange={value => p.onMode(value as ReportMode)}>
-                                {(['view', 'blocks', 'source'] as const).map(mode => (
-                                    <DropdownMenuRadioItem
-                                        key={mode}
-                                        value={mode}
-                                        disabled={p.unavailable || (mode !== 'view' && (!p.canEdit || p.disabled)) || (mode === 'view' && p.saving)}
-                                    >
-                                        {r(mode === 'view' ? 'ViewMode' : mode === 'blocks' ? 'BlockMode' : 'SourceMode')}
-                                    </DropdownMenuRadioItem>
+                            {(['metric', 'chart', 'table'] as const).map(type => (
+                                <DropdownMenuItem key={type} onClick={() => p.onInsert(type)}>
+                                    {r(type === 'metric' ? 'Metric' : type === 'chart' ? 'Chart' : 'Table')}
+                                </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                    {!compact && cancel}
+                    <Button size="sm" className="h-7 px-2 text-xs" disabled={!p.canEdit || p.saving || p.disabled} onClick={p.onEdit}>
+                        {p.saving ? t('Saving') : t('Save')}
+                    </Button>
+                </>
+            )}
+            {!p.editing && !p.unavailable && !p.dirty && !p.document.archivedAt && <ReportShareButton compact={compact} document={p.document} layout={p.layout ?? 'document'} />}
+            <Popover>
+                <PopoverTrigger render={<Button size="icon" className="size-7 shrink-0" variant="ghost" data-report-more aria-label={r('More')} title={r('More')} />}>
+                    <MoreHorizontal className="size-3.5" />
+                </PopoverTrigger>
+                <PopoverContent
+                    align="end"
+                    className="flex w-56 flex-col gap-0.5 p-1.5 [&>button]:h-8 [&>button]:w-full [&>button]:justify-start [&>button]:px-2 [&>button]:text-sm"
+                >
+                    {compact && (
+                        <>
+                            {workspace}
+                            {followUp}
+                            {p.presentationControl}
+                            {p.refresh}
+                            {p.editing && (
+                                <>
+                                    {returnToBlocks}
+                                    {cancel}
+                                </>
+                            )}
+                        </>
+                    )}
+                    <DropdownMenu>
+                        <DropdownMenuTrigger
+                            render={
+                                <Button
+                                    className="report-status h-6 max-w-40 shrink-0 gap-1 px-1.5 text-[11px]"
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={p.unavailable}
+                                    aria-label={r('VersionMenu')}
+                                />
+                            }
+                        >
+                            <span className="truncate">{r('VersionMenu')}</span>
+                            <ChevronDown className="size-3 shrink-0" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="max-h-[70dvh] max-w-[calc(100vw-2rem)] overflow-y-auto">
+                            <DropdownMenuRadioGroup
+                                value={String(p.document.revision)}
+                                onValueChange={value => p.onVersion(value === String(p.latestRevision) ? null : Number(value))}
+                            >
+                                {[...days].map(([day, entries]) => (
+                                    <DropdownMenuGroup key={day}>
+                                        <DropdownMenuLabel>{day}</DropdownMenuLabel>
+                                        {entries.map(item => (
+                                            <div key={item.revision}>
+                                                <DropdownMenuRadioItem value={String(item.revision)}>
+                                                    {new Date(item.createdAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })} ·{' '}
+                                                    {t(
+                                                        `VersionHistory.${item.source === 'agent' ? 'Agent' : item.source === 'workspace' ? 'Workspace' : item.source === 'restore' ? 'Restored' : item.source === 'baseline' ? 'Baseline' : 'User'}`,
+                                                    )}{' '}
+                                                    · v{item.version ?? item.revision}
+                                                    {item.revision === p.latestRevision && ` · ${t('VersionHistory.Latest')}`}
+                                                </DropdownMenuRadioItem>
+                                                {p.canWork && item.sourceChatId && (
+                                                    <DropdownMenuItem onClick={() => p.onSourceChat(item.sourceChatId!)}>{t('VersionHistory.OpenChat')}</DropdownMenuItem>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </DropdownMenuGroup>
                                 ))}
                             </DropdownMenuRadioGroup>
                         </DropdownMenuContent>
                     </DropdownMenu>
-                ) : (
-                    <div role="group" aria-label={r('Mode')} className="flex shrink-0 rounded-md border p-0.5">
-                        {(['view', 'blocks', 'source'] as const).map(mode => (
-                            <Button
-                                key={mode}
-                                type="button"
-                                size="sm"
-                                variant={p.mode === mode ? 'secondary' : 'ghost'}
-                                className="h-6 px-2 text-xs"
-                                aria-pressed={p.mode === mode}
-                                disabled={p.unavailable || (mode !== 'view' && (!p.canEdit || p.disabled)) || (mode === 'view' && p.saving)}
-                                onClick={() => p.onMode(mode)}
-                            >
-                                {r(mode === 'view' ? 'ViewMode' : mode === 'blocks' ? 'BlockMode' : 'SourceMode')}
-                            </Button>
-                        ))}
-                    </div>
-                ))}
-            {p.editing && (
-                <>
-                    <Button size="sm" className="h-7 px-2 text-xs" variant="ghost" disabled={p.saving} onClick={p.onCancel}>
-                        {t('Resources.Cancel')}
-                    </Button>
-                    <Button size="sm" className="h-7 px-2 text-xs" disabled={!p.canEdit || p.saving || p.disabled} onClick={p.onEdit}>
-                        {t('Save')}
-                    </Button>
-                </>
-            )}
-            <DropdownMenu>
-                <IconHint label={t('Export')}>
-                    <DropdownMenuTrigger
-                        render={<Button size="icon" className="report-toolbar-secondary size-7 shrink-0" variant="ghost" aria-label={t('Export')} disabled={!p.canExport} />}
-                    >
-                        <Download className="size-3.5" />
-                    </DropdownMenuTrigger>
-                </IconHint>
-                <DropdownMenuContent align="end">{exports}</DropdownMenuContent>
-            </DropdownMenu>
-            {!p.editing && !p.unavailable && !p.dirty && !p.document.archivedAt && <ReportShareButton compact={compact} document={p.document} layout={p.layout ?? 'document'} />}
-            {(compact || p.moreActions) && (
-                <Popover>
-                    <PopoverTrigger render={<Button size="icon" className="size-7 shrink-0" variant="ghost" data-report-more aria-label={r('More')} title={r('More')} />}>
-                        <MoreHorizontal className="size-3.5" />
-                    </PopoverTrigger>
-                    <PopoverContent
-                        align="end"
-                        className="flex w-56 flex-col gap-0.5 p-1.5 [&>button]:h-8 [&>button]:w-full [&>button]:justify-start [&>button]:px-2 [&>button]:text-sm"
-                    >
-                        {p.moreActions}
-                        {compact && p.onOpenWorkspace && (
-                            <Button variant="ghost" disabled={p.disabled || p.unavailable || !p.workspaceAvailable} onClick={p.onOpenWorkspace}>
-                                {t('ConnectedWorkspace.OpenWorkspace')}
-                            </Button>
-                        )}
-                        {compact && (
-                            <Button variant="ghost" disabled={!p.canWork || p.disabled} onClick={p.onContinue}>
-                                {t('Continue')}
-                            </Button>
-                        )}
-                        {compact && p.editing && (
-                            <DropdownMenu>
-                                <DropdownMenuTrigger render={<Button variant="ghost" disabled={!p.editorReady} />}>{r('InsertComponent')}</DropdownMenuTrigger>
-                                <DropdownMenuContent>
-                                    {(['metric', 'chart', 'table'] as const).map(type => (
-                                        <DropdownMenuItem key={type} onClick={() => p.onInsert(type)}>
-                                            {r(type === 'metric' ? 'Metric' : type === 'chart' ? 'Chart' : 'Table')}
-                                        </DropdownMenuItem>
-                                    ))}
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                        )}
-                        {compact && (
-                            <DropdownMenu>
-                                <DropdownMenuTrigger render={<Button variant="ghost" disabled={!p.canExport} />}>{t('Export')}</DropdownMenuTrigger>
-                                <DropdownMenuContent>{exports}</DropdownMenuContent>
-                            </DropdownMenu>
-                        )}
-                    </PopoverContent>
-                </Popover>
-            )}
+
+                    {p.moreActions}
+                    <DropdownMenu>
+                        <DropdownMenuTrigger render={<Button variant="ghost" disabled={!p.canExport} />}>
+                            <Download className="size-3.5" />
+                            {t('Export')}
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">{exports}</DropdownMenuContent>
+                    </DropdownMenu>
+                </PopoverContent>
+            </Popover>
         </header>
     );
 }

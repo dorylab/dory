@@ -101,6 +101,10 @@
         "live": "Datos del {date}. La exportación usa la versión guardada."
     },
     "ReportData": {
+        "mine": "Mis informes",
+        "plans": "Planes",
+        "mailbox": "Bandeja",
+        "noAlerts": "No hay planes que requieran atención",
         "original": "SQL original",
         "format": "Formatear SQL",
         "summary": "{count} consultas de solo lectura · {visuals} componentes. Los datos cambian solo si todas las consultas tienen éxito.",
@@ -137,6 +141,22 @@
         "pause": "Pausar en segundo plano",
         "resume": "Reanudar en segundo plano",
         "Disable": "Desactivar y quitar el inicio automático"
+    },
+    "ReportInbox": {
+        "recent": "Entregas recientes",
+        "unreadOnly": "Solo sin leer",
+        "read": "Leído",
+        "unread": "Sin leer",
+        "empty": "Aún no hay entregas en la bandeja",
+        "caughtUp": "Todo leído",
+        "showAll": "Mostrar todo",
+        "scheduled": "Programado para {time}",
+        "unavailable": "Esta entrega ha caducado o ya no tienes acceso.",
+        "changed": "El plan ha cambiado. Actualiza la página e inténtalo de nuevo.",
+        "failed": "No se pudo abrir la entrega. Vuelve a intentarlo.",
+        "loading": "Abriendo entrega…",
+        "close": "Cerrar vista previa",
+        "retry": "Reintentar"
     },
     "ReportAutomation": {
         "card": "Enviar como tarjeta",
@@ -321,7 +341,8 @@
         "later": "Revisar después",
         "discard": "Descartar cambios",
         "approve": "Aprobar y guardar",
-        "retry": "Volver a cargar cambios de IA"
+        "retry": "Volver a cargar cambios de IA",
+        "applyDraft": "Aplicar al borrador"
     },
     "WorkWrites": {
         "why": "¿Por qué?",
@@ -1013,7 +1034,24 @@
         "Commit": "Actualizar informe con IA",
         "Updating": "Actualizando el informe…",
         "Updated": "Informe actualizado",
-        "Unchanged": "Estos resultados no están relacionados con el informe."
+        "Unchanged": "Estos resultados no están relacionados con el informe.",
+        "Preview": "Vista previa",
+        "Apply": "Aplicar al borrador",
+        "BackToChanges": "Volver",
+        "Scope": "Elige los componentes que quieres actualizar. Los demás conservarán la consulta original. Guarda la versión al volver al informe.",
+        "Unavailable": "Vuelve a ejecutar «{title}» para recuperar los resultados.",
+        "Added": "Campos nuevos · {fields}",
+        "Removed": "Campos eliminados · {fields}",
+        "Ambiguous": "Hay varias fuentes posibles. Elige una.",
+        "Occurrences": "{n} ubicaciones",
+        "Incompatible": "Corrige los campos o desmarca este componente. {reason}",
+        "Follows": "También afecta a · {titles}",
+        "Map": "Reemplazar «{field}»",
+        "Append": "Añadir como tabla al final",
+        "Review": "Revisa estas conclusiones",
+        "Suggest": "Sugerir cambios",
+        "NoSuggestions": "No hay sugerencias.",
+        "Accept": "Incluir este cambio"
     },
     "Common": {
         "loading": "Cargando...",
@@ -6919,7 +6957,16 @@
         "FullScan": "Escaneo completo",
         "Yes": "Sí",
         "No": "No",
-        "Kinds": { "query": "Bloque de consulta", "table": "Acceso a tabla", "join": "Bucle anidado", "sort": "Ordenación", "group": "Agrupación", "distinct": "Eliminar duplicados", "union": "Unión", "subquery": "Subconsulta" },
+        "Kinds": {
+            "query": "Bloque de consulta",
+            "table": "Acceso a tabla",
+            "join": "Bucle anidado",
+            "sort": "Ordenación",
+            "group": "Agrupación",
+            "distinct": "Eliminar duplicados",
+            "union": "Unión",
+            "subquery": "Subconsulta"
+        },
         "Errors": {
             "InvalidSql": "No se pudo analizar el SQL. Selecciona una consulta válida.",
             "SelectOne": "Selecciona una consulta de solo lectura o coloca el cursor en ella.",
@@ -7311,6 +7358,10 @@
         "Save": "Guardar"
     },
     "ReportGrant": {
+        "sharedType": "Tipo de contenido compartido",
+        "allTypes": "Todos los tipos",
+        "noSharedMatches": "No hay elementos compartidos de este tipo.",
+        "sharedLoadFailed": "No se pudo cargar el contenido compartido.",
         "workShare": "Compartir conversación",
         "workDescription": "Elige los mensajes y resultados visibles durante siete días. Las herramientas, los archivos adjuntos y el chat original se mantienen privados.",
         "ask": "Permitir preguntas sobre el contenido compartido",
@@ -7647,7 +7698,7 @@
         "layout": "Diseño del informe",
         "document": "Documento",
         "dashboard": "Panel",
-        "slides": "Diapositivas",
+        "slides": "Presentar",
         "actions": "Preguntar sobre {name} o ver su origen",
         "ask": "Preguntar sobre este elemento",
         "edit": "Editar con IA",
@@ -7667,10 +7718,12 @@
         "auto": "Ordenar automáticamente",
         "default": "Diseño predeterminado",
         "makeDefault": "Usar por defecto",
-        "arrange": "Editar diseño",
+        "arrange": "Diseño y saltos de página",
         "previousPage": "Diapositiva anterior",
         "nextPage": "Diapositiva siguiente",
-        "fullscreen": "Alternar pantalla completa"
+        "fullscreen": "Alternar pantalla completa",
+        "editBody": "Volver a editar el texto",
+        "unifiedHint": "Arrastra las tarjetas para reordenarlas y el borde derecho para ajustar el ancho. Los saltos de página solo afectan a la presentación."
     },
     "WorkDocuments": {
         "ExportLabels": {
@@ -8085,6 +8138,12 @@
             "Table": "Tabla de datos",
             "ComponentTitle": "Título del componente",
             "UseSource": "Usar fuente seleccionada",
+            "PreviewSelectSource": "Selecciona un resultado para ver la vista previa.",
+            "NumberFormats": {
+                "number": "Número",
+                "percent": "Porcentaje",
+                "currency": "Moneda"
+            },
             "AllowSubset": "Permitir un subconjunto identificado",
             "Column": "Columna",
             "Row": "Índice de fila (desde 0)",
@@ -8369,5 +8428,24 @@
         },
         "ReportGenerated": "Informe generado",
         "UpdatingReport": "Actualizando informe…"
+    },
+    "UnifiedReport": {
+        "edit": "Editar",
+        "undo": "Deshacer el último cambio",
+        "review": "Marcar la conclusión como revisada",
+        "discard": "¿Descartar el texto, el diseño y los cambios aceptados en este borrador personal? Las demás pestañas SQL conservan sus pruebas.",
+        "convertTitle": "Vista previa del diseño unificado",
+        "convertDescription": "Se utiliza el panel o el diseño predeterminado. Los elementos ocultos se mantienen ocultos. Las diapositivas siguen el orden del informe. Al guardar se crea una versión."
+    },
+    "AddReportAnswer": {
+        "Add": "Añadir al informe",
+        "Hint": "Elige el contenido. Los cambios permanecerán en el borrador hasta que guardes una versión.",
+        "Choose": "Selecciona un informe",
+        "Empty": "No hay informes editables en este ámbito.",
+        "Text": "Texto de la respuesta",
+        "Chart": "Gráfico {index}",
+        "Apply": "Añadir al borrador",
+        "Cancel": "Cancelar",
+        "Added": "Contenido añadido al borrador"
     }
 }

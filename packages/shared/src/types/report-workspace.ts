@@ -74,9 +74,11 @@ export type ReportCanvasState = {
     blocks: ReportCanvasBlock[];
     baselineBlocks: ReportCanvasBlock[];
     baselineRevision: number;
-    undo?: { content: import('./work-document').WorkDocumentContent; blocks: ReportCanvasBlock[]; proseNeedsReview: boolean };
+    undo?: { content: import('./work-document').WorkDocumentContent; blocks: ReportCanvasBlock[]; proseNeedsReview: boolean; title?: string };
 };
 export type ReportWorkingState = {
+    answerImports?: Array<{ operationId: string; fingerprint: string }>;
+    sqlUpdateReceipt?: import('./report-updates').ReportSqlUpdateReceipt;
     updates?: import('./report-updates').StoredReportUpdate[];
     canvas?: ReportCanvasState;
     title: string;

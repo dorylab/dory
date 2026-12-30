@@ -64,6 +64,7 @@ export type ScheduleView = {
         id: string;
         state: ReportAttemptState;
         scheduledAt: string;
+        finishedAt?: string | null;
         readAt: string | null;
         reason: ReportAttemptReason | null;
         batchId: string | null;

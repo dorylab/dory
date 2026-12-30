@@ -769,10 +769,17 @@ body {
 .report-editor-columns { display: flex; flex-direction: column; overflow-y: auto; }
 .report-toolbar .report-save-error { max-width: 5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .report-component-dialog { container: report-dialog / inline-size; }
-.report-dialog-columns { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); }
+.report-dialog-columns { display: grid; grid-template-columns: clamp(21rem, 42%, 26rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .report-dialog-tabs { display: none; }
 .report-dialog-config { border-inline-end: 1px solid var(--border); }
-.report-component-dialog .report-wide { margin-top: 0; }
+.report-dialog-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.report-dialog-fields > :is(label, div) { display: flex; min-width: 0; flex-direction: column; gap: .375rem; }
+/* The title fills the first row. Let an unpaired final field use the full row too. */
+.report-dialog-fields > :last-child:nth-child(even) { grid-column: 1 / -1; }
+.report-component-dialog .report-wide { margin-block: 0; }
+@container report-dialog (max-width: 339px) {
+    .report-dialog-fields { grid-template-columns: minmax(0, 1fr); }
+}
 @container report (min-width: 960px) {
     .report-editor-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 }
@@ -781,7 +788,8 @@ body {
     .report-toolbar { padding-inline: .5rem; gap: .25rem; }
     .report-toolbar .report-status { max-width: 7.5rem; }
 }
-@container report-dialog (max-width: 699px) {
+@container report-dialog (max-width: 739px) {
+    .report-preview-label { display: none; }
     .report-dialog-tabs { display: block; }
     .report-dialog-columns { display: flex; flex-direction: column; }
     .report-dialog-columns > div { flex: 1; min-height: 0; }
@@ -856,4 +864,11 @@ body:has([data-knowledge-workspace]) :is(
     .report-layout-grid.report-unified > [data-report-pair][data-row-start="false"] { justify-self: end; }
     .report-unified > [data-report-pair="wide"] { width: 120%; }
     .report-unified > [data-report-pair="narrow"] { width: 80%; }
+}
+.report-slide.report-unified { max-height: calc(100dvh - 9rem); overflow: auto; align-content: safe center; }
+
+.report-unified > [data-report-ratio] { display: grid; grid-column: 1 / -1; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: inherit; overflow-wrap: anywhere; }
+@container report (min-width: 620px) {
+    .report-unified > [data-report-ratio="3-2"] { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+    .report-unified > [data-report-ratio="2-3"] { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 }

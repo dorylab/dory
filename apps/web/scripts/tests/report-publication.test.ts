@@ -126,6 +126,25 @@ test('reader projections separate pages, assumptions, aggregate permissions and 
 });
 
 const privateText = /Private|private-|secret|Hidden cost|461,?860|Internal warehouse|SELECT|dory:\/\/|<script|<table|artifactId|snapshotId|evidenceId/i;
+test('a unified presentation respects the same visible pages and grants as the reader', () => {
+    const content = cityFixture();
+    content.layouts = { ...content.layouts!, defaultLayout: 'dashboard', unified: true };
+    content.layouts.dashboard![0].columns = 7;
+    content.layouts.dashboard![1].columns = 5;
+    const view = projectPublication(content, { ...cityOptions, layout: 'slides' });
+    assert.match(view.html, /class="ratio-3-2"/);
+    assert.match(view.html, /class="columns-7"/);
+    assert.match(view.html, /class="columns-5"/);
+    content.layouts.dashboardPages![1].hidden = true;
+    for (const layout of ['dashboard', 'document', 'slides'] as const) {
+        assert.throws(() => projectPublication(content, { ...cityOptions, layout }), /Invalid publication selection/);
+        assert.deepEqual(
+            publishableItems(content, layout).map(item => item.visual.id),
+            ['sales', 'cost'],
+        );
+    }
+});
+
 test('publication includes only opted-in display values from the selected layout, even with hostile labels', () => {
     const content = fixture();
     assert.deepEqual(

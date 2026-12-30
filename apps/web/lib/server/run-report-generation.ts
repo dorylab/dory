@@ -109,7 +109,7 @@ async function generate(db: DBService, target: Target, run: Awaited<ReturnType<t
         title: run.title,
         chatId,
         scope,
-        content: { ...emptyWorkContent(), sourceWorkId: run.workId },
+        content: { ...emptyWorkContent(undefined, target.organizationId), sourceWorkId: run.workId },
     });
     if (document.archivedAt) throw new Error('Restore the archived report before updating it.');
     const sourceContext = [

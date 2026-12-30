@@ -8,7 +8,8 @@ export type UpdateNavigation = { tabId: string; title: string; sql: string; resu
 export type UpdatePanelControls = { navigate: (target: UpdateNavigation) => void; copy: () => Promise<void> };
 export const UpdateWorkspaceContext = createContext<{
     workId: string;
-    onRestoreTab: (sourceTab: string, tabId: string) => void;
+    sourceQueries: (ReportResultPointer & { artifactId: string; title: string })[];
+    onRestoreTab: (sourceTab: string, tabId: string, artifactId?: string) => void;
     saveTabs: React.RefObject<(() => Promise<void>) | null>;
     onTabs: (tabs: { tabId: string; title: string; sql: string }[]) => void;
     onRunStart: (tabId: string) => void;

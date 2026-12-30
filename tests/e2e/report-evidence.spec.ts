@@ -1,4 +1,5 @@
 import { pendingReport } from './helpers/report';
+import { mockReportWorkingCopy } from './helpers/report-working-copy';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 import { expect, type Locator } from '@playwright/test';
 
@@ -32,7 +33,7 @@ test('Report evidence stays in context, pages preserved results and lets authors
     const body = ['# Reliability report', conclusion, conclusion + ' [Evidence](dory://evidence-group/error-rate)', '- Parent item\n  - Nested claim', '> Quoted claim'].join(
         '\n\n',
     );
-    let document: WorkDocumentView = {
+    const document: WorkDocumentView = {
         id: 'report-evidence',
         title: 'Reliability report',
         chatId: 'chat',
@@ -65,8 +66,19 @@ test('Report evidence stays in context, pages preserved results and lets authors
     let queryRuns = 0;
     const rowRequests: number[] = [];
     await mockWorkbenchApis(page, { initialConnections: [connection] });
+    const workspace = await mockReportWorkingCopy(page, document, {
+        userId: 'fixture',
+        evidence: [freshEvidence],
+        saved: saved => history.set(saved.revision, saved),
+    });
     await page.route('**/api/actions/execute', async route => {
-        const { actionId, input } = route.request().postDataJSON();
+        const request = route.request().postDataJSON();
+        const { actionId, input } = request;
+        if (actionId === 'report.workspace.saveDraft' && input.editor === 'sync') {
+            // Resolve the review flags server-side before the working copy stores the submitted references.
+            input.evidenceGroups = reconcileReportEvidenceGroups(workspace.draft!.state.content, input.body, input.evidenceGroups, input.reviewedEvidenceGroupIds);
+            return route.fallback({ postData: JSON.stringify(request) });
+        }
         if (actionId === 'report.evidence.inspect') {
             const saved = history.get(input.revision)!.content.evidence.find(item => item.artifactId === input.artifactId)!;
             expect(input.snapshotId).toBe(saved.snapshotId);
@@ -86,28 +98,7 @@ test('Report evidence stays in context, pages preserved results and lets authors
         return route.fallback();
     });
     await page.route('**/api/work-documents/report-evidence*', async route => {
-        if (route.request().method() === 'PATCH') {
-            const input = route.request().postDataJSON();
-            expect(input.action).toBe('save');
-            const nextBody = input.draft.body;
-            document = {
-                ...document,
-                revision: document.revision + 1,
-                content: {
-                    ...document.content,
-                    body: nextBody,
-                    markdown: parseReport(nextBody, []).presentation,
-                    evidence: input.draft.evidenceGroups?.some((group: { references: Array<{ artifactId: string }> }) =>
-                        group.references.some(reference => reference.artifactId === freshEvidence.artifactId),
-                    )
-                        ? [...evidence, freshEvidence]
-                        : evidence,
-                    evidenceGroups: reconcileReportEvidenceGroups(document.content, nextBody, input.draft.evidenceGroups, input.draft.reviewedEvidenceGroupIds),
-                },
-            };
-            history.set(document.revision, structuredClone(document));
-            return route.fulfill({ json: { document } });
-        }
+        expect(route.request().method()).toBe('GET');
         const url = new URL(route.request().url());
         return route.fulfill({
             json: {
@@ -235,6 +226,8 @@ test('Report evidence stays in context, pages preserved results and lets authors
         await expect.poll(async () => (await pendingReport(page)).content.body).toContain(claim + ' [Evidence](dory://evidence-group/');
     }
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes', exact: true }).click();
+    await expect(blocks).toBeHidden();
     await page.goto(`${reportUrl}?revision=1`);
     await expect(page.getByRole('link', { name: 'View evidence · 3', exact: true })).toBeVisible();
     expect(history.get(1)!.content.evidenceGroups![0].references[0].explanation).toBe('Evidence explanation 1');
@@ -302,7 +295,7 @@ test('source dialog previews SQL and distinguishes complete, unknown and unavail
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     const url = `/${organization}/reports/dialog-report`;
-    await page.goto(url);
+    await page.goto(url + '?q=Olist&archiveState=all');
     const trigger = page.getByRole('link', { name: 'Log query', exact: true });
     await trigger.click();
     const dialog = page.getByTestId('report-evidence-panel');
@@ -322,7 +315,12 @@ test('source dialog previews SQL and distinguishes complete, unknown and unavail
     await dialog.getByRole('textbox', { name: 'Search loaded rows' }).fill('missing');
     await expect(dialog.getByText('No matching rows in the loaded data.')).toBeVisible();
     await dialog.getByRole('textbox', { name: 'Search loaded rows' }).fill('');
-    await expect(dialog.getByRole('link', { name: 'Edit SQL', exact: true })).toHaveAttribute('href', /workspace\/dialog-source\?/);
+    const editSql = dialog.getByRole('link', { name: 'Edit SQL', exact: true });
+    await expect(editSql).toHaveAttribute('href', /workspace\/dialog-source\?/);
+    const workspace = new URL((await editSql.getAttribute('href'))!, page.url());
+    expect(workspace.searchParams.get('revision')).toBe('1');
+    expect(workspace.searchParams.get('q')).toBe('Olist');
+    expect(workspace.searchParams.get('archiveState')).toBe('all');
     const bounds = await dialog.boundingBox();
     expect(bounds!.width).toBeLessThanOrEqual(960);
     expect(Math.abs(bounds!.x + bounds!.width / 2 - page.viewportSize()!.width / 2)).toBeLessThan(2);

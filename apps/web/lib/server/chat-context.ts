@@ -1,3 +1,4 @@
+import { workingReport } from './report-agent-draft';
 import type { DBService } from '@dory/database';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
@@ -45,10 +46,13 @@ export async function resolveChatContext(db: DBService, owner: Owner, raw: unkno
         } else if (reference.kind === 'report') {
             if (!access?.permissions.report?.read) throw new DatabaseError('Report access denied.', 403);
             const target = { ...owner, documentId: reference.id };
-            const document =
-                reference.revision && reference.visualMode !== 'edit'
+            if (reference.workingDraft && !access.permissions.report.write) throw new DatabaseError('Report edit access required.', 403);
+            const saved =
+                reference.revision && reference.visualMode !== 'edit' && !reference.workingDraft
                     ? await db.workDocuments.getVersion({ ...target, revision: reference.revision })
                     : await db.workDocuments.get(target);
+            if (reference.workingDraft && reference.revision !== saved.revision) throw new DatabaseError('The report draft changed.', 409);
+            const document = reference.workingDraft ? (await workingReport(db, owner, saved, reference.workingDraft)).document : saved;
             await assertProjectReport(db, owner, scope, document, chatId);
             if (scope.projectId && document.chatId) projectReferenceSessions.add(document.chatId);
             if (document.archivedAt) throw new DatabaseError('Referenced report is archived.', 409);

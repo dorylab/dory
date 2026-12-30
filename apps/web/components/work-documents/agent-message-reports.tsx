@@ -1,5 +1,6 @@
 'use client';
 
+import { AddAnswerToReport, type AnswerTarget } from './add-answer-to-report';
 import { ChatReportButton } from '@/components/work-documents/chat-link';
 import { useEffect } from 'react';
 import type { UIMessage } from 'ai';
@@ -84,11 +85,13 @@ export function AgentMessageReports({
     busy,
     onOpen,
     onCreateFromAnswer,
+    answerTarget,
 }: {
     message: UIMessage;
     messages: UIMessage[];
     reports: WorkDocumentSummary[];
     busy: boolean;
+    answerTarget?: AnswerTarget;
     onCreateFromAnswer?: (source: { id: string; preview: string }) => void;
     onOpen: (id: string, revision?: number) => void;
 }) {
@@ -113,27 +116,39 @@ export function AgentMessageReports({
     if (!documents.length) {
         const prompt = messages.slice(0, messages.indexOf(message)).findLast(item => item.role === 'user');
         const intent = (prompt?.metadata as ChatMetadata | undefined)?.outputIntent;
+        const anchor = (prompt?.metadata as ChatMetadata | undefined)?.references?.find(item => item.kind === 'report' && item.visualId);
         if (
-            onCreateFromAnswer &&
+            (answerTarget || onCreateFromAnswer) &&
             !busy &&
             (!meta?.completion || meta.completion.status === 'completed') &&
             !getMessageReportIds(message).length &&
             hasUsableAssistantResponse(message)
         ) {
             const reply = getChatResponseText(message.parts).trim();
-            if (reply)
-                return (
-                    <Button
-                        size="sm"
-                        type="button"
-                        variant="ghost"
-                        className="mt-1 h-7 gap-1.5 px-2 text-xs text-muted-foreground"
-                        onClick={() => onCreateFromAnswer({ id: message.id, preview: reply.slice(0, 90).replace(/\s+/g, ' ') })}
-                    >
-                        <FilePlus2 className="size-3.5" />
-                        {actions('CreateFromAnswer')}
-                    </Button>
-                );
+            return (
+                <>
+                    {answerTarget && (
+                        <AddAnswerToReport
+                            source={{ ...answerTarget, anchor: anchor?.kind === 'report' ? anchor : undefined }}
+                            message={message}
+                            hasText={Boolean(reply.replace(/!\[[^\]]*\]\(dory:\/\/chart\/[^)]*\)/g, '').trim())}
+                            onOpen={onOpen}
+                        />
+                    )}
+                    {reply && onCreateFromAnswer && (
+                        <Button
+                            size="sm"
+                            type="button"
+                            variant="ghost"
+                            className="mt-1 h-7 gap-1.5 px-2 text-xs text-muted-foreground"
+                            onClick={() => onCreateFromAnswer({ id: message.id, preview: reply.slice(0, 90).replace(/\s+/g, ' ') })}
+                        >
+                            <FilePlus2 className="size-3.5" />
+                            {actions('CreateFromAnswer')}
+                        </Button>
+                    )}
+                </>
+            );
         }
         return generating && (intent === 'report' || getMessageReportIds(message).length > 0) ? (
             <p role="status" className="my-3 flex items-center gap-2 text-sm text-muted-foreground">

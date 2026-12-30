@@ -74,7 +74,7 @@ export function ReportMetricsButton() {
     if (!allowed) return null;
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger render={<Button type="button" size="sm" variant="outline" />}>
+            <DialogTrigger render={<Button type="button" size="sm" variant="ghost" className="text-muted-foreground" />}>
                 <Activity />
                 {t('title')}
             </DialogTrigger>

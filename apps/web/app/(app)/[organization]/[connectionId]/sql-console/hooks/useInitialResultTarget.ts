@@ -41,17 +41,17 @@ export function useInitialResultTarget({
     const restoredRef = useRef<string | null>(null);
     const tabsRef = useRef(tabs);
     tabsRef.current = tabs;
-    const targetKey = target ? `${target.tabId}:${target.sessionId}:${target.setIndex}` : null;
+    const targetKey = target ? `${target.tabId}:${target.sessionId}:${target.setIndex}` : report?.sourceQueries.length ? `report:${report.workId}` : null;
 
     useEffect(() => {
-        if (!target || !targetKey || !areTabsHydrated || isLoading || restoredRef.current === targetKey || restoringRef.current === targetKey) return;
+        if (!targetKey || !areTabsHydrated || isLoading || restoredRef.current === targetKey || restoringRef.current === targetKey) return;
 
         restoringRef.current = targetKey;
-        const restore = async () => {
+        const restore = async (target: SqlWorkspaceInitialResultTarget, activate: boolean, artifactId?: string) => {
             const existingTabId = resolveInitialResultTargetTabId(tabsRef.current, sessionIdMap, target);
-            const resolvedTabId = existingTabId ?? (await addTab({ tabName: target.title, content: target.sql ?? '', activate: true }));
+            const resolvedTabId = existingTabId ?? (await addTab({ tabName: target.title, content: target.sql ?? '', activate }));
 
-            if (resolvedTabId !== target.tabId) report?.onRestoreTab(target.tabId, resolvedTabId);
+            if (resolvedTabId !== target.tabId) report?.onRestoreTab(target.tabId, resolvedTabId, artifactId);
             const key = resultChartStateKey(resolvedTabId, target.sessionId, target.setIndex);
             if (report && !target.chart) setViews(previous => ({ ...previous, [key]: 'table' }));
             if (target.chart) {
@@ -59,7 +59,7 @@ export function useInitialResultTarget({
                 setCharts(previous => ({ ...previous, [key]: target.chart! }));
                 setViews(previous => ({ ...previous, [key]: 'charts' }));
             }
-            setActiveTabId(resolvedTabId);
+            if (activate) setActiveTabId(resolvedTabId);
             setSessionIdMap(previous => ({ ...previous, [resolvedTabId]: target.sessionId }));
             setActiveSet({
                 tabId: resolvedTabId,
@@ -73,11 +73,27 @@ export function useInitialResultTarget({
             } catch {
                 // Browser storage is only a restoration optimization.
             }
+        };
+
+        const initialize = async () => {
+            if (target) await restore(target, true);
+            else if (report) {
+                // The toolbar has no explicit result. Seed an empty Console without
+                // executing SQL, or reconnect previously restored tabs without changing focus.
+                const empty = !tabsRef.current.some(tab => tab.tabType === 'sql' && tab.content?.trim());
+                for (const [index, query] of report.sourceQueries.entries()) {
+                    if (empty) await restore({ ...query, strictSql: true }, index === 0, query.artifactId);
+                    else {
+                        const id = resolveInitialResultTargetTabId(tabsRef.current, sessionIdMap, { ...query, strictSql: true });
+                        if (id && id !== query.tabId) report.onRestoreTab(query.tabId, id, query.artifactId);
+                    }
+                }
+            }
             notifySqlConsoleResultDataUpdated();
             restoredRef.current = targetKey;
         };
 
-        void restore()
+        void initialize()
             .catch(error => {
                 console.error('[useInitialResultTarget] failed to restore Artifact result', error);
             })

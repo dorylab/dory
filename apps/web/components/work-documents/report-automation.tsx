@@ -35,7 +35,7 @@ import {
     type ScheduleView,
 } from '@dory/shared/types/report-automation';
 import type { WorkDocumentContent, ReportLayout } from '@dory/shared/types/work-document';
-import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
+import { useCurrentOrganizationAccess, useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Input } from '@/registry/new-york-v4/ui/input';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
@@ -47,6 +47,8 @@ import { ReportLayoutView } from './report-layout-view';
 import { ReportSelect } from './report-select';
 
 type Props = {
+    showLabel?: boolean;
+    schedules?: AutomationView;
     external?: boolean;
     canDownload?: boolean;
     protectedLink?: boolean;
@@ -58,9 +60,9 @@ type Props = {
 };
 const api = '/api/report-automation';
 const unread = (job: ScheduleView) => (job.reason !== 'access' && job.channel === 'inbox' ? job.runs.filter(run => run.state === 'accepted' && !run.readAt).length : 0);
-const needsAttention = (job: ScheduleView) => Boolean(job.reason && !['unchanged', 'superseded', 'cancelled'].includes(job.reason));
+export const needsAttention = (job: ScheduleView) => Boolean(job.reason && !['unchanged', 'superseded', 'cancelled'].includes(job.reason));
 type Result = { preview?: DeliveryPreview; content?: WorkDocumentContent; capturedAt?: string; ok?: boolean };
-function Preview({ data }: { data: DeliveryPreview }) {
+export function DeliveryPreviewContent({ data }: { data: DeliveryPreview }) {
     const t = useTranslations('ReportAutomation');
     return (
         <section className="space-y-2 rounded-md border p-3">
@@ -86,17 +88,6 @@ export function ReportAutomationButton(props: Props) {
     const headingRef = useRef<HTMLHeadingElement>(null);
     const [open, setOpen] = useState(false);
     const org = useOrganizationId();
-    const summary = useQuery({
-        queryKey: ['report-automation', org, ''],
-        queryFn: ({ signal }) => workRequest<AutomationView>(api, undefined, signal),
-        enabled: !props.documentId,
-        retry: false,
-        refetchInterval: 60000,
-        gcTime: 0,
-        select: data => ({ unread: data.jobs.reduce((count, j) => count + unread(j), 0), alerts: data.jobs.filter(needsAttention).length }),
-    });
-    const notices = !props.documentId && !summary.isError ? summary.data : undefined;
-    const ui = useTranslations('ReportData');
     const label = t(props.shareId ? 'subscribe' : 'title');
     return (
         <Dialog open={open} onOpenChange={setOpen}>
@@ -106,21 +97,14 @@ export function ReportAutomationButton(props: Props) {
                         type="button"
                         title={label}
                         aria-label={label}
-                        size={props.documentId && !props.shareId ? 'icon-sm' : 'sm'}
+                        size={props.documentId && !props.shareId && !props.showLabel ? 'icon-sm' : 'sm'}
                         disabled={props.disabled}
                         variant="outline"
                     />
                 }
             >
                 {props.shareId ? <Bell /> : <CalendarClock />}
-                {(!props.documentId || props.shareId) && label}
-                {!!notices?.unread && <Badge title={ui('inbox')}>{notices.unread}</Badge>}
-                {!!notices?.alerts && (
-                    <Badge variant="destructive" title={ui('alerts')}>
-                        <TriangleAlert />
-                        {notices.alerts}
-                    </Badge>
-                )}
+                {(!props.documentId || props.shareId || props.showLabel) && label}
             </DialogTrigger>
             <DialogContent className="flex max-h-[90dvh] min-w-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl" initialFocus={headingRef}>
                 <DialogHeader className="shrink-0 gap-2 border-b px-4 py-4 pe-12 text-start sm:px-6 sm:pe-12">
@@ -130,13 +114,42 @@ export function ReportAutomationButton(props: Props) {
                     </DialogTitle>
                     <DialogDescription className="text-xs leading-5">{t(isDesktopRuntime() ? 'desktop' : 'server')}</DialogDescription>
                 </DialogHeader>
-                <div className="min-h-0 min-w-0 overflow-y-auto px-4 py-4 sm:px-6">{open && <Schedules {...props} key={org} />}</div>
+                <div className="min-h-0 min-w-0 overflow-y-auto px-4 py-4 sm:px-6">
+                    {open && (props.schedules ? <ScheduleList {...props} data={props.schedules} /> : <ScheduleDialogContent {...props} key={org} />)}
+                </div>
             </DialogContent>
         </Dialog>
     );
 }
 
-function Schedules({ documentId, revision, shareId, layout, external, canDownload, protectedLink }: Props) {
+export function useReportSchedules(active: boolean, documentId?: string, revision?: number) {
+    const org = useOrganizationId();
+    const access = useCurrentOrganizationAccess();
+    const params = documentId && revision ? '?documentId=' + encodeURIComponent(documentId) + '&revision=' + revision : '';
+    return useQuery({
+        queryKey: ['report-automation', org, access.data?.userId, params],
+        queryFn: ({ signal }) => workRequest<AutomationView>(api + params, undefined, signal),
+        enabled: !access.isError && !!access.data?.userId && !!access.data.permissions.report?.read,
+        refetchInterval: q => (!active ? 60000 : q.state.data?.jobs.some(j => j.busy) ? 3000 : 30000),
+        retry: false,
+        gcTime: 0,
+    });
+}
+
+function ScheduleDialogContent(props: Props) {
+    const t = useTranslations('ReportAutomation');
+    const query = useReportSchedules(true, props.documentId, props.revision);
+    if (!query.data || query.isError) return <p role="status">{query.isError ? t('error') : t('loading')}</p>;
+    return <ScheduleList {...props} data={query.data} />;
+}
+
+type ScheduleListProps = Props & {
+    data: AutomationView;
+    attention?: boolean;
+    onAttentionChange?: (value: boolean) => void;
+};
+
+export function ScheduleList({ data, attention, onAttentionChange, documentId, revision, shareId, layout, external, canDownload, protectedLink }: ScheduleListProps) {
     const refresh = useWorkReportStage('P3');
     const delivery = useWorkReportStage('P4');
     const enabled = (job: ScheduleView) => (job.channel ? delivery : refresh);
@@ -147,13 +160,6 @@ function Schedules({ documentId, revision, shareId, layout, external, canDownloa
     const locale = useLocale();
     const date = (value: string | null, zone?: string) => (value ? new Date(value).toLocaleString(locale, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }) : '—');
     const ui = useTranslations('ReportData');
-    const params = documentId && revision ? '?documentId=' + encodeURIComponent(documentId) + '&revision=' + revision : '';
-    const query = useQuery({
-        queryKey: ['report-automation', org, params],
-        queryFn: ({ signal }) => workRequest<AutomationView>(api + params, undefined, signal),
-        refetchInterval: q => (q.state.data?.jobs.some(j => j.busy) ? 3000 : 30000),
-        gcTime: 0,
-    });
     const [serviceId, setService] = useState('');
     const [bindings, setBindings] = useState<Record<string, string>>({});
     const [name, setName] = useState('');
@@ -168,7 +174,6 @@ function Schedules({ documentId, revision, shareId, layout, external, canDownloa
     const [cadence, setCadence] = useState<ReportCadence>({ zone: Intl.DateTimeFormat().resolvedOptions().timeZone, frequency: 'daily', hour: 9, minute: 0, weekday: 1 });
     const [preview, setPreview] = useState<{ key: string; data: DeliveryPreview }>();
     const [result, setResult] = useState<Result & { jobId?: unknown }>();
-    const data = query.data;
     const draft = {
         documentId: documentId ?? rebinding?.documentId,
         revision: revision ?? rebinding?.revision,
@@ -208,12 +213,11 @@ function Schedules({ documentId, revision, shareId, layout, external, canDownloa
         gcTime: 0,
     });
     const send = mutation.mutate;
-    if (!data || query.isError) return <p role="status">{query.isError ? t('error') : t('loading')}</p>;
     const scoped = data.jobs.filter(job => (!documentId || job.documentId === documentId) && (!shareId || shareId === job.shareId));
     const alerts = scoped.filter(needsAttention);
     const inbox = scoped.filter(unread);
     const counts = { alerts: alerts.length, inbox: inbox.reduce((count, j) => count + unread(j), 0), schedules: scoped.length };
-    const current = counts[filter] ? filter : 'schedules';
+    const current = onAttentionChange ? (attention ? 'alerts' : 'schedules') : counts[filter] ? filter : 'schedules';
     const jobs = current === 'alerts' ? alerts : current === 'inbox' ? inbox : scoped;
     const canDisplay = result && scoped.some(j => j.id === result.jobId && j.reason !== 'access');
     const accounts = data.accounts.filter(a => !documentId || a.documentId === documentId);
@@ -232,7 +236,7 @@ function Schedules({ documentId, revision, shareId, layout, external, canDownloa
     return (
         <div className="space-y-5 text-sm">
             {!shareId && isDesktopRuntime() && <ReportBackground schedules={data} />}
-            {!data.enabled && <p role="alert">{t('off')}</p>}
+            {!data.enabled && (shareId || !isDesktopRuntime()) && <p role="alert">{t('off')}</p>}
             {documentId && !shareId && data.unavailable && !accounts.length && <p className="text-muted-foreground rounded-md border p-4">{t('unsupported')}</p>}
             {(shareId ? delivery : refresh) && draft.documentId && (shareId || !data.unavailable || !!grants.length || !!rebinding) && (
                 <form
@@ -329,7 +333,7 @@ function Schedules({ documentId, revision, shareId, layout, external, canDownloa
                                     {t('approve')}
                                 </label>
                             )}
-                            {preview?.key === key && <Preview data={preview.data} />}
+                            {preview?.key === key && <DeliveryPreviewContent data={preview.data} />}
                         </>
                     ) : (
                         <>
@@ -421,7 +425,7 @@ function Schedules({ documentId, revision, shareId, layout, external, canDownloa
                     </Button>
                 </div>
             ))}
-            {canDisplay && result?.preview && <Preview data={result.preview} />}
+            {canDisplay && result?.preview && <DeliveryPreviewContent data={result.preview} />}
             {canDisplay && result?.content && (
                 <>
                     <p>
@@ -430,27 +434,34 @@ function Schedules({ documentId, revision, shareId, layout, external, canDownloa
                     <ReportLayoutView content={result.content} layout={layout ?? result.content.layouts?.defaultLayout ?? 'document'} onGroup={() => {}} />
                 </>
             )}
-            {!jobs.length && <p className="text-muted-foreground">{t('empty')}</p>}
-            {(!!counts.alerts || !!counts.inbox) && (
-                <nav className="flex flex-wrap gap-1 border-b pb-2">
-                    {(['schedules', 'inbox', 'alerts'] as const).map(
-                        key =>
-                            counts[key] > 0 && (
-                                <Button
-                                    key={key}
-                                    size="sm"
-                                    className="text-xs"
-                                    variant={current === key ? 'secondary' : 'ghost'}
-                                    aria-pressed={current === key}
-                                    onClick={() => setFilter(key)}
-                                >
-                                    {ui(key)}
-                                    <Badge variant={key === 'alerts' ? 'destructive' : 'outline'}>{counts[key]}</Badge>
-                                </Button>
-                            ),
-                    )}
-                </nav>
-            )}
+            {onAttentionChange
+                ? (counts.alerts > 0 || attention) && (
+                      <Button size="sm" variant={attention ? 'secondary' : 'outline'} aria-pressed={attention} onClick={() => onAttentionChange(!attention)}>
+                          <TriangleAlert className="text-destructive" />
+                          {ui('alerts')} ({counts.alerts})
+                      </Button>
+                  )
+                : (!!counts.alerts || !!counts.inbox) && (
+                      <nav className="flex flex-wrap gap-1 border-b pb-2">
+                          {(['schedules', 'inbox', 'alerts'] as const).map(
+                              key =>
+                                  counts[key] > 0 && (
+                                      <Button
+                                          key={key}
+                                          size="sm"
+                                          className="text-xs"
+                                          variant={current === key ? 'secondary' : 'ghost'}
+                                          aria-pressed={current === key}
+                                          onClick={() => setFilter(key)}
+                                      >
+                                          {ui(key)}
+                                          <Badge variant={key === 'alerts' ? 'destructive' : 'outline'}>{counts[key]}</Badge>
+                                      </Button>
+                                  ),
+                          )}
+                      </nav>
+                  )}
+            {!jobs.length && <p className="rounded-lg border border-dashed px-4 py-8 text-center text-muted-foreground">{attention ? ui('noAlerts') : t('empty')}</p>}
             <div className="divide-y">
                 {jobs.map(job => (
                     <section key={job.id} className="min-w-0 space-y-3 py-5 first:pt-0 last:pb-0" data-testid="report-schedule">
@@ -565,11 +576,11 @@ function Schedules({ documentId, revision, shareId, layout, external, canDownloa
                         </div>
                         <details
                             className="group/history border-t pt-2"
-                            open={job.runs.some(r => r.state === 'unknown' || (job.channel === 'inbox' && r.state === 'accepted' && !r.readAt))}
+                            open={job.runs.some(r => r.state === 'unknown' || (documentId && job.channel === 'inbox' && r.state === 'accepted' && !r.readAt))}
                         >
                             <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
                                 <ChevronDown className="size-3.5 -rotate-90 group-open/history:rotate-0" />
-                                {t(job.channel === 'inbox' ? 'inbox' : 'history')} ({job.runs.length})
+                                {t(documentId && job.channel === 'inbox' ? 'inbox' : 'history')} ({job.runs.length})
                             </summary>
                             {job.runs.map(r => (
                                 <div key={r.id} className="flex flex-wrap items-center gap-2 py-1 text-xs tabular-nums">
@@ -587,7 +598,7 @@ function Schedules({ documentId, revision, shareId, layout, external, canDownloa
                                             {t('ack')}
                                         </Button>
                                     )}
-                                    {job.channel === 'inbox' && r.state === 'accepted' && (
+                                    {documentId && job.channel === 'inbox' && job.reason !== 'access' && r.state === 'accepted' && (
                                         <Button disabled={disabled} size="sm" variant="link" onClick={() => update(job, 'read', r.id)}>
                                             {t(r.readAt ? 'open' : 'unread')}
                                         </Button>

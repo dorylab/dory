@@ -2,11 +2,12 @@ import type { WorkVisual, WorkDocumentView, DashboardMetric } from '@dory/shared
 import { expect } from '@playwright/test';
 
 import { editableReport } from '../../apps/web/lib/work-documents/report-core';
-import { reportLayoutItems } from '../../apps/web/lib/work-documents/report-layout';
+import { reportLayoutItems, toUnifiedReport } from '../../apps/web/lib/work-documents/report-layout';
 import { renderWorkHtml } from '../../apps/web/lib/work-documents/render';
 import { marginPreset } from '../../apps/web/lib/work-documents/report-simulation';
 import { test, expectAppHealthy } from './fixtures';
 import { createWorkbenchConnection, mockWorkbenchApis } from './helpers/workbench';
+import { mockReportWorkingCopy } from './helpers/report-working-copy';
 
 const connection = createWorkbenchConnection();
 const capturedAt = '2026-08-12T09:00:00Z';
@@ -98,6 +99,8 @@ test('reader switches dashboard pages and drills into detail, changing only loca
     test.setTimeout(180_000);
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     const document = sampleReport();
+    document.content = toUnifiedReport(document.content);
+    await mockReportWorkingCopy(page, document);
     let writes = 0;
     await page.route('**/api/work-documents/test-interactions/reviews*', route => route.fulfill({ json: { edits: [] } }));
     await page.route('**/api/work-documents/test-interactions', route => {
@@ -122,6 +125,10 @@ test('reader switches dashboard pages and drills into detail, changing only loca
     await drill.getByRole('button', { name: 'Drill path' }).click();
     await page.getByTestId('report-page').filter({ hasText: 'Details' }).click();
     await expect(region).toContainText('Hangzhou');
+    const detail = page.locator('section[data-layout-block="v_0_detail"] [data-visual="detail"]');
+    await expect(detail.getByRole('table')).toBeVisible();
+    await expect(detail.getByRole('textbox', { name: 'Filter saved rows' })).toHaveCount(0);
+    await expect(detail.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
     const scenario = page.getByTestId('report-simulation');
     const requests: string[] = [];
     page.on('request', request => {
@@ -132,6 +139,7 @@ test('reader switches dashboard pages and drills into detail, changing only loca
     const reader = await page.context().newPage();
     try {
         await mockWorkbenchApis(reader, { initialConnections: [connection] });
+        await mockReportWorkingCopy(reader, document);
         await reader.route('**/api/work-documents/test-interactions/reviews*', route => route.fulfill({ json: { edits: [] } }));
         await reader.route('**/api/work-documents/test-interactions', route => route.fulfill({ json: { document, versions: [], workspace: null, editorOwnerId: 'demo' } }));
         await reader.goto(page.url());
@@ -163,19 +171,22 @@ test('reader switches dashboard pages and drills into detail, changing only loca
     await expect(page.locator('[data-visual="detail"]')).not.toContainText('Stores');
     await page.getByTestId('report-page').filter({ hasText: 'Overview' }).click();
     await expect(kpi(0)).toContainText('704,075.40');
-    await page.getByTestId('report-global-filters').getByRole('button', { name: 'Reset' }).click();
-    await expect(kpi(0)).toContainText('724,075.40');
     await page.getByTestId('report-layout-slides').click();
     const stage = page
         .locator('[tabindex="0"]')
         .filter({ has: page.getByRole('button', { name: 'Next slide' }) })
         .last();
+    await expect(stage.getByTestId('report-presentation-filters')).toContainText('Hangzhou');
+    await expect(kpi(0)).toContainText('704,075.40');
     await stage.focus();
     await page.keyboard.press('End');
-    await expect(page.locator('[data-visual="detail"]')).toBeVisible();
+    await expect(page.locator('[data-visual="detail"]')).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('report-layout-document')).toHaveAttribute('aria-pressed', 'true');
-    await page.getByTestId('report-layout-dashboard').click();
+    await expect(page.getByTestId('report-layout-slides')).toHaveAttribute('aria-pressed', 'false');
+    await expect(region).toContainText('Hangzhou');
+    await expect(kpi(0)).toContainText('704,075.40');
+    await page.getByTestId('report-global-filters').getByRole('button', { name: 'Reset' }).click();
+    await expect(kpi(0)).toContainText('724,075.40');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => window.document.documentElement.classList.add('dark'));
     await expect.poll(() => page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -188,8 +199,7 @@ test('editing preserves the dashboard grid, typography, bound values and page vi
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     const document = sampleReport();
     const intro = '## Quarterly results\n\nSales by location.\n\n';
-    const content = document.content;
-    content.layouts!.unified = true;
+    const content = toUnifiedReport(document.content);
     content.body = intro + content.body + '\n\n<Chart source="city" />\n\nDetails note.';
     content.markdown = intro + content.markdown + '\n\n![City](dory://visual/city)\n\nDetails note.';
     const [heading, paragraph, revenue, orders, margin, average, city, detail, secondCity, note] = reportLayoutItems(content, 'dashboard').items.map(item => item.placement);
@@ -206,15 +216,8 @@ test('editing preserves the dashboard grid, typography, bound values and page vi
         { ...note, pageId: 'detail' },
     ];
     document.content = content;
-    await page.route('**/api/work-documents/test-interactions/reviews*', route => route.fulfill({ json: { edits: [] } }));
-    await page.route('**/api/work-documents/test-interactions', route => {
-        if (route.request().method() === 'PATCH') {
-            const { draft } = route.request().postDataJSON();
-            document.content = { ...document.content, body: draft.body, layouts: draft.layouts, visuals: draft.visuals };
-            document.revision++;
-        }
-        return route.fulfill({ json: { document, versions: [], workspace: null, editorOwnerId: 'demo' } });
-    });
+    await mockReportWorkingCopy(page, document);
+    await page.route('**/api/work-documents/test-interactions', route => route.fulfill({ json: { document, versions: [], workspace: null, editorOwnerId: 'demo' } }));
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     await page.goto('/' + organization + '/reports/test-interactions');
@@ -302,26 +305,30 @@ test('editing preserves the dashboard grid, typography, bound values and page vi
     await expectAppHealthy(appErrors);
 });
 
-test('author configures pages and formulas, then reorders slides without affecting dashboard positions', async ({ page, appErrors }) => {
+test('author converts the layout, adjusts column widths and page breaks in the same working copy', async ({ page, appErrors }) => {
     test.setTimeout(180_000);
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    let document = sampleReport();
-    let writes = 0;
+    const document = sampleReport();
+    await mockReportWorkingCopy(page, document);
     await page.route('**/api/work-documents/test-interactions/reviews*', route => route.fulfill({ json: { edits: [] } }));
     await page.route('**/api/work-documents/test-interactions', route => {
-        if (route.request().method() === 'PATCH') {
-            writes++;
-            const { draft, expectedRevision } = route.request().postDataJSON();
-            expect(expectedRevision).toBe(document.revision);
-            document = { ...document, revision: document.revision + 1, content: { ...document.content, layouts: draft.layouts, visuals: draft.visuals } };
-        }
-        return route.fulfill({ json: { document, versions: [], workspace: null, editorOwnerId: 'demo' } });
+        expect(route.request().method()).toBe('GET');
+        return route.fulfill({
+            json: { document, versions: [], workspace: { workId: 'test-interactions', connectionId: connection.connection.id }, editorOwnerId: 'demo', unifiedWrites: true },
+        });
     });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto('/' + organization + '/reports/test-interactions');
     const arrange = page.getByTestId('report-arrange');
     const save = page.getByTestId('report-toolbar').getByRole('button', { name: 'Save', exact: true });
+    const edit = page.getByTestId('report-toolbar').getByRole('button', { name: 'Edit', exact: true });
+    await edit.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByTestId('report-block-editor').getByTestId('report-visual-actions').last().click();
+    await expect(page.getByRole('menuitem', { name: 'Ask about this component' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Open SQL workspace' })).toBeVisible();
+    await page.keyboard.press('Escape');
     await arrange.click();
     await page.getByTestId('report-dashboard-config').click();
     await page.getByTestId('report-dashboard-add-page').click();
@@ -337,29 +344,35 @@ test('author configures pages and formulas, then reorders slides without affecti
     await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
     await formula.fill('sum([sales]) * (1 + change / 100) + 5');
     await page.getByTestId('report-simulation-apply').click();
+    const city = page.locator('section[data-layout-block="v_0_city"]');
+    await expect(city).toHaveAttribute('data-columns', '6');
+    await city.getByTestId('report-resize').press('ArrowRight');
+    await expect(city).toHaveAttribute('data-columns', '7');
+    await city.getByTestId('report-break-before').click();
+    await expect(city.getByTestId('report-break-before')).toHaveAttribute('aria-pressed', 'true');
+    expect(document.revision).toBe(1);
     await save.click();
-    await expect(arrange).toBeVisible();
+    await expect(edit).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('report-page').filter({ hasText: 'Retail' })).toBeVisible();
     expect(document.content.visuals.at(-1)?.simulation?.outputs[0].formula).toContain('+ 5');
     expect(document.content.layouts?.dashboard?.at(-1)?.binding?.grain).toEqual('City and channel');
-    const before = JSON.stringify(document.content.layouts?.dashboard);
+    expect(document.content.layouts?.unified).toBe(true);
+    expect(document.content.layouts?.slides).toBeUndefined();
+    expect(document.content.layouts?.dashboard?.find(item => item.id === 'v_0_city')).toMatchObject({ breakBefore: true, columns: 7 });
+    expect(document.revision).toBe(2);
     await page.getByTestId('report-layout-slides').click();
-    await arrange.click();
-    await page.getByTestId('report-slide-order').getByRole('button', { name: 'Move earlier' }).nth(1).click();
-    await save.click();
-    await expect(arrange).toBeVisible();
-    await page.reload();
-    await page.getByTestId('report-layout-slides').click();
-    await expect(page.locator('[data-visual="detail"]')).toBeVisible();
-    expect(JSON.stringify(document.content.layouts?.dashboard)).toBe(before);
-    expect(writes).toBe(2);
+    await expect(city).toHaveCount(0);
+    await page.getByTestId('report-slides').getByRole('button', { name: 'Next slide' }).click();
+    await expect(city).toBeVisible();
     await expectAppHealthy(appErrors);
 });
 test('full results stay local, cancellation and changing filters ignore earlier requery responses', async ({ page, appErrors }) => {
     test.setTimeout(180_000);
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     const doc = sampleReport();
+    doc.content = toUnifiedReport(doc.content);
+    await mockReportWorkingCopy(page, doc);
     const detail = doc.content.evidence.find(source => source.artifactId === 'rows')!;
     detail.truncated = true;
     detail.rows = [inputs[0]];
@@ -411,6 +424,12 @@ test('full results stay local, cancellation and changing filters ignore earlier 
     await rerun();
     await expect(kpi).toContainText('3,000.00');
     release();
+    await expect(kpi).toContainText('Temporary query result');
+    await expect(kpi).toContainText('3,000.00');
+    await page.getByTestId('report-layout-slides').click();
+    await expect(page.getByTestId('report-presentation-filters')).toContainText('Shenzhen');
+    await expect(kpi).toContainText('3,000.00');
+    await page.getByTestId('report-layout-slides').click();
     await expect(kpi).toContainText('Temporary query result');
     await expect(kpi).toContainText('3,000.00');
     await global.getByRole('button', { name: 'Reset' }).click();
@@ -481,7 +500,7 @@ test('an offline three-slide export prints exactly one page per section', async 
         '## Hangzhou scenario',
         '![Orders](dory://visual/detail)',
     ].join('\n\n');
-    document.content = editableReport({ markdown, visuals, evidence, knowledge: [] });
+    document.content = toUnifiedReport(editableReport({ markdown, visuals, evidence, knowledge: [] }));
     const html = renderWorkHtml(document, 'en', 'slides');
     await page.context().setOffline(true);
     await page.setContent(html);
@@ -496,6 +515,7 @@ test('AI review compares formatted fields and all layouts, and a conflicting pro
     test.setTimeout(150_000);
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     const document = sampleReport();
+    await mockReportWorkingCopy(page, document);
     const preview = (column: string, value: number, display: string) => ({
         title: 'Orbit Coffee',
         body: '## Overview',
@@ -559,7 +579,7 @@ test('AI review compares formatted fields and all layouts, and a conflicting pro
     const dialog = page.getByRole('dialog');
     for (const label of ['461,860.40%', '65.63%', 'gross_margin_pct', 'total_gross_profit']) await expect(dialog).toContainText(label);
     await expect(dialog.getByTestId('report-review-layouts')).toHaveCount(2);
-    for (const layout of ['Document', 'Dashboard', 'Slides']) await expect(dialog.getByTestId('report-review-layouts').last()).toContainText(layout);
+    for (const layout of ['Document', 'Dashboard', 'Present']) await expect(dialog.getByTestId('report-review-layouts').last()).toContainText(layout);
     const approve = dialog.getByTestId('report-review-confirm');
     await expect(approve).toBeDisabled();
     await dialog.getByRole('checkbox').check();

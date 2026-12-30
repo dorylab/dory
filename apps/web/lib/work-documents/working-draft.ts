@@ -12,8 +12,7 @@ import { validateReportReplacement } from './report-query-impact';
 import { validateSimulationColumns } from './report-simulation';
 import { editableReport, parseReport, reportEmbeds, reportOutline, reportTagSource } from './report-core';
 
-export function initialWorkingState(title: string, raw: WorkDocumentContent): ReportWorkingState {
-    const content = editableReport(raw);
+function reportSourceTabs(content: WorkDocumentContent) {
     const groups = new Map<string, ReportQueryTab>();
     for (const evidence of content.evidence) {
         const key = evidence.snapshotId ?? evidence.artifactId;
@@ -31,7 +30,12 @@ export function initialWorkingState(title: string, raw: WorkDocumentContent): Re
                 componentIds,
             });
     }
-    const tabs = [...groups.values()];
+    return [...groups.values()];
+}
+
+export function initialWorkingState(title: string, raw: WorkDocumentContent): ReportWorkingState {
+    const content = editableReport(raw);
+    const tabs = reportSourceTabs(content);
     return {
         title,
         content,
@@ -42,6 +46,62 @@ export function initialWorkingState(title: string, raw: WorkDocumentContent): Re
         charts: [],
         baseline: { revision: 1, title, content: structuredClone(content) },
     };
+}
+
+/** Keep SQL edits and candidates when a report edit removes the last reference to a draft-only snapshot. */
+export function reconcileReportSources(state: ReportWorkingState, content: WorkDocumentContent, results: ReportWorkingDraft['results'] = {}) {
+    const retained = new Set(content.evidence.map(item => item.artifactId));
+    const baseline = new Set(state.baseline?.content.evidence.map(item => item.artifactId));
+    const executions = Object.values(results);
+    const tabs: ReportQueryTab[] = [];
+    for (const tab of state.tabs) {
+        const componentIds = tab.componentIds.filter(id =>
+            content.visuals.some(item => item.id === id && item.evidenceId === state.content.visuals.find(previous => previous.id === id)?.evidenceId),
+        );
+        if (!tab.snapshotArtifactId || retained.has(tab.snapshotArtifactId)) {
+            tabs.push({ ...tab, componentIds });
+            continue;
+        }
+        const previous = state.content.evidence.find(item => item.artifactId === tab.snapshotArtifactId);
+        const untouched =
+            previous &&
+            !baseline.has(previous.artifactId) &&
+            tab.sourceArtifactId === previous.artifactId &&
+            !tab.copiedFromId &&
+            tab.sql === (previous.sql ?? '') &&
+            tab.title === previous.title;
+        if (untouched && !componentIds.length && !tab.resultIds?.length && !tab.candidateId && !tab.appliedId && !executions.some(item => item.tabId === tab.id)) continue;
+        tabs.push({ ...tab, componentIds, snapshotArtifactId: undefined, selectedResultId: tab.selectedResultId === 'snapshot' ? undefined : tab.selectedResultId });
+    }
+    const assigned = new Set(tabs.flatMap(tab => tab.componentIds));
+    for (const source of reportSourceTabs(content)) {
+        const result = executions.find(item => item.evidence.artifactId === source.sourceArtifactId);
+        const tab =
+            (result?.tabId && tabs.find(item => item.id === result.tabId)) ||
+            tabs.find(item => item.snapshotArtifactId === source.snapshotArtifactId || item.sourceArtifactId === source.sourceArtifactId);
+        const ids = source.componentIds.filter(id => !assigned.has(id));
+        if (tab) {
+            tab.componentIds.push(...ids);
+            if (!tab.snapshotArtifactId && tab.sourceArtifactId === source.sourceArtifactId && !result) tab.snapshotArtifactId = source.snapshotArtifactId;
+        } else if (ids.length || !state.content.evidence.some(item => item.artifactId === source.sourceArtifactId)) {
+            tabs.push({ ...source, id: 'query_' + crypto.randomUUID(), componentIds: ids });
+        }
+    }
+    const activeTabId = tabs.some(tab => tab.id === state.activeTabId) ? state.activeTabId : (tabs.find(tab => !tab.hidden)?.id ?? null);
+    const charts = state.charts?.filter(
+        chart =>
+            results[chart.resultSetId] ||
+            retained.has('artifact_' + chart.resultSetId) ||
+            !state.content.evidence.some(item => item.artifactId === 'artifact_' + chart.resultSetId),
+    );
+    const target = state.applyTarget;
+    const applyTarget =
+        target &&
+        (content.visuals.some(item => item.id === target.componentId && item.evidenceId === target.artifactId) ||
+            content.evidenceGroups?.some(group => group.id === target.groupId && group.references.some(reference => reference.artifactId === target.artifactId)))
+            ? target
+            : undefined;
+    return { tabs, activeTabId, charts, applyTarget };
 }
 
 export function validateWorkingVisual(visual: WorkVisual, evidence: WorkEvidence) {
@@ -219,6 +279,8 @@ export function changeReportDraft(draft: ReportWorkingDraft, operation: ReportDr
     if (operation.type === 'undo') {
         if (!state.canvas.undo) return state;
         const undo = state.canvas.undo;
+        Object.assign(state, reconcileReportSources(state, undo.content, draft.results));
+        state.title = undo.title ?? state.title;
         state.content = undo.content;
         state.proseNeedsReview = undo.proseNeedsReview;
         state.canvas = { ...state.canvas, blocks: undo.blocks, undo: undefined };
@@ -237,9 +299,10 @@ export function changeReportDraft(draft: ReportWorkingDraft, operation: ReportDr
         if (!content.evidence.some(item => item.artifactId === result.evidence.artifactId)) content.evidence.push(result.evidence);
         if (operation.type === 'replace') {
             if (!operation.blockIds.length || new Set(operation.blockIds).size !== operation.blockIds.length) throw new DatabaseError('Select report blocks.', 400);
+            const active = referencedEvidence(parseReport(body, content.visuals).presentation, content.visuals, content.evidenceGroups, content.layouts).visuals;
             for (const id of operation.blockIds) {
-                const visual = content.visuals.find(item => item.id === id);
-                if (!visual || !outline.some(item => item.visualId === id)) throw new DatabaseError('The target changed. Select it again.', 409);
+                const visual = active.find(item => item.id === id) ?? (outline.some(item => item.visualId === id) ? content.visuals.find(item => item.id === id) : undefined);
+                if (!visual) throw new DatabaseError('The target changed. Select it again.', 409);
                 if (operation.chartSpec && visual.type !== 'chart') throw new DatabaseError('Select a chart target.', 400);
                 if (!Object.keys(operation.fieldMappings?.[id] ?? {}).length && resultUsedBy([visual], result.evidence, operation.chartSpec).length) continue;
                 visual.evidenceId = result.evidence.artifactId;
@@ -318,6 +381,7 @@ export function changeReportDraft(draft: ReportWorkingDraft, operation: ReportDr
         content.evidenceGroups = content.evidenceGroups?.filter(item => liveGroups.has(item.id));
     }
     state.content = materializeWorkingContent(state, draft.results, true);
+    if (operation.type === 'remove' || operation.type === 'revert') Object.assign(state, reconcileReportSources(draft.state, state.content, draft.results));
     state.proseNeedsReview = true;
     const next = withReportCanvas(state);
     // Compare parsed blocks, not whitespace introduced by MDX splicing.

@@ -1,3 +1,4 @@
+import { workingReport } from './report-agent-draft';
 import { requireWorkReportStage } from '@/lib/server/work-report-rollout';
 import { isPluginConnection } from '@getdory/app-protocol';
 import { validateWorkEffort } from '@/lib/ai/model/work-reasoning';
@@ -639,8 +640,16 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
     if (targetReportId && !ambientAccess.permissions.report?.read) throw new DatabaseError('Report access denied.', 403);
     if ((workflow.requireUpdate || workflow.outputIntent === 'report') && !ambientAccess.permissions.report?.write) throw new DatabaseError('Report edit access required.', 403);
     const revisions = contextInput.references.flatMap(ref => (ref.kind === 'report' && ref.id === targetReportId && ref.revision ? [ref.revision] : []));
+    const selectedReport = contextInput.references.find(ref => ref.kind === 'report' && ref.id === targetReportId);
+    const pointer = selectedReport?.kind === 'report' ? selectedReport.workingDraft : undefined;
+    const targetForEdit = !runReport && workflow.requireUpdate && db && owner && targetReportId ? await db.workDocuments.get({ ...owner, documentId: targetReportId }) : null;
+    const interactive = Boolean(targetForEdit && (!body.resumeMessageId || targetForEdit.status === 'ready'));
+    const working =
+        db && owner && targetReportId && (interactive || pointer)
+            ? await workingReport(db, owner, targetForEdit ?? (await db.workDocuments.get({ ...owner, documentId: targetReportId })), pointer)
+            : null;
     if ((targetVisualId || revisions.length) && workflow.requireUpdate && db && owner && targetReportId) {
-        const current = await db.workDocuments.get({ ...owner, documentId: targetReportId });
+        const current = working?.document ?? (await db.workDocuments.get({ ...owner, documentId: targetReportId }));
         if (
             revisions.some(revision => current.revision !== revision) ||
             (targetVisualId && (!revisions.length || !current.content.visuals.some(item => item.id === targetVisualId)))
@@ -648,7 +657,7 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
             throw new DatabaseError('The selected report has changed. Open the latest version.', 409);
     }
     if (projectTurn && db && owner) {
-        const document = targetReportId ? await db.workDocuments.get({ ...owner, documentId: targetReportId }) : null;
+        const document = working?.document ?? (targetReportId ? await db.workDocuments.get({ ...owner, documentId: targetReportId }) : null);
         if (document) await assertProjectReport(db, owner, projectTurn.scope, document, chatId);
         projectTurn.scope.projectReportIds = [...new Set([...reportReferences, ...(targetReportId ? [targetReportId] : [])])];
         projectTurn.scope.projectArtifactIds = [
@@ -764,6 +773,7 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                   knowledgeScope,
                   reportCreationKey,
                   reportReadOnly,
+                  reportReadDraft: reportReadOnly && pointer && targetReportId ? { ...pointer, documentId: targetReportId } : undefined,
                   workReadOnly,
                   reportLayout,
                   reportRequirements: {
@@ -817,6 +827,7 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                       reportLayout,
                       targetVisualId,
                       targetRevision: revisions[0],
+                      readDraft: reportReadOnly ? pointer : undefined,
                       reportReadOnly,
                       requireReport: contextInput.outputIntent === 'report',
                       requireUpdate: requireReportUpdate,
@@ -874,9 +885,12 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
         // connection is selected. Their instructions must be present as well.
         const sqlToolEnabled = Boolean(tools.sqlRunner);
         const work = await chatRun?.resolve();
+        if (interactive && work && db && owner && working && targetReportId) {
+            await db.workDocuments.beginWorkingProposal({ ...owner, documentId: targetReportId, requestId, draft: working.draft, content: working.document.content });
+        }
         const reportEvidenceIds =
             !targetVisualId && targetReportId && db && organizationId && userId
-                ? (await db.workDocuments.get({ organizationId, userId, documentId: targetReportId })).content.evidence.map(item => item.artifactId)
+                ? (working?.document ?? (await db.workDocuments.get({ organizationId, userId, documentId: targetReportId }))).content.evidence.map(item => item.artifactId)
                 : [];
         const continuity =
             work && db && organizationId && userId && chatId
@@ -917,6 +931,12 @@ async function executeChatRequest(req: Request, workTurn: WorkTurn, runReport?: 
                 ? `${CHAT_CHECKPOINT_INSTRUCTIONS}${isLocalAiAgentProvider(execution.providerKey) ? `\nInitial MCP checkpointId: ${requestId}:0` : ''}`
                 : null,
             resolvedContext.instruction,
+            interactive
+                ? 'This is a proposal for a personal draft. Submit the patch, then tell the user to review it and save the draft. Do not claim to have changed a saved report version.'
+                : null,
+            visualRef?.kind === 'report' && visualRef.selection
+                ? 'Use the supplied selectedRows and filtered preview. A partial or unbound filter is not an aggregate. If the selected point is unavailable, say so.'
+                : null,
             handoffInstruction,
             runReport?.sourceContext,
             continuity,

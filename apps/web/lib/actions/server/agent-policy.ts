@@ -194,6 +194,7 @@ export const agentActionPolicies: Partial<Record<ActionId, AgentActionPolicy>> =
     'report.updates.commit': approve,
     'report.updates.get': approve,
     'report.updates.save': approve,
+    'report.workspace.addAnswer': review,
     'report.workspace.analysis': approve,
     'report.workspace.apply': approve,
     'report.workspace.context': read,

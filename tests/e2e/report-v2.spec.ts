@@ -1,3 +1,4 @@
+import { mockReportWorkingCopy } from './helpers/report-working-copy';
 import { chooseReportMode, pendingReport } from './helpers/report';
 import { initialWorkingState, materializeWorkingContent } from '../../apps/web/lib/work-documents/working-draft';
 import type { ReportWorkingDraft } from '@dory/shared/types/report-workspace';
@@ -66,7 +67,7 @@ function fixture(): WorkDocumentView {
 
 test('Reports save once, restore immutable history and export the selected version', async ({ page, appErrors }, testInfo) => {
     test.setTimeout(180_000);
-    let document = fixture();
+    const document = fixture();
     const history = new Map([[1, structuredClone(document)]]);
     let originalRequests = 0;
     const drafts = new Map<number, ReportWorkingDraft>();
@@ -138,23 +139,8 @@ test('Reports save once, restore immutable history and export the selected versi
         if (route.request().method() === 'PATCH') {
             const input = route.request().postDataJSON();
             if (input.expectedRevision !== document.revision) return route.fulfill({ status: 409, json: { error: 'Report changed.' } });
-            if (input.action === 'restore') document = { ...structuredClone(history.get(input.revision)!), revision: document.revision + 1 };
-            else {
-                const parsed = parseReport(input.draft.body, input.draft.visuals);
-                document = {
-                    ...document,
-                    title: input.draft.title,
-                    revision: document.revision + 1,
-                    content: {
-                        ...document.content,
-                        body: input.draft.body,
-                        markdown: parsed.presentation,
-                        visuals: input.draft.visuals,
-                        embeds: reportEmbeds(input.draft.visuals, document.content.evidence),
-                        diagnostics: parsed.diagnostics,
-                    },
-                };
-            }
+            expect(input.action).toBe('restore');
+            Object.assign(document, structuredClone(history.get(input.revision)!), { revision: document.revision + 1, version: document.revision + 1 });
             history.set(document.revision, structuredClone(document));
             return route.fulfill({ json: { document } });
         }
@@ -169,6 +155,7 @@ test('Reports save once, restore immutable history and export the selected versi
             },
         });
     });
+    await mockReportWorkingCopy(page, document, { userId: 'fixture', saved: saved => history.set(saved.revision, saved) });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     await page.goto(`/${organization}/reports/report-v2`);
@@ -228,29 +215,39 @@ test('Reports save once, restore immutable history and export the selected versi
     await expect(component.getByRole('textbox', { name: 'Component title', exact: true })).toHaveValue('Reviewed revenue');
     await component.getByRole('button', { name: 'Cancel', exact: true }).click();
     const save = page.getByTestId('report-toolbar').getByRole('button', { name: 'Save', exact: true });
+    await expect(page.getByTestId('report-toolbar').getByRole('status')).toHaveText('Draft saved');
+    expect(document.revision).toBe(1);
     await page.reload();
     await expect(page.getByRole('button', { name: 'Edit Reviewed revenue', exact: true })).toBeVisible();
     await save.click();
     await expect.poll(() => document.revision).toBe(2);
     expect(document.content.visuals[0].title).toBe('Reviewed revenue');
     const versions = page.getByRole('button', { name: 'Version history', exact: true });
+    await page.getByTestId('report-toolbar').locator('[data-report-more]').click();
     await versions.click();
     await page.getByRole('menuitemradio', { name: /v1$/ }).click();
     await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Restore this version', exact: true }).click();
     await expect.poll(() => document.revision).toBe(3);
-    await chooseReportMode(page, 'Source');
-    const source = page.getByTestId('markdown-source').locator('textarea').first();
-    await source.press('ControlOrMeta+Home');
-    await page.keyboard.insertText('Updated summary.\n\n');
+    await chooseReportMode(page, 'Edit');
+    const paragraph = page.getByTestId('report-block-editor').locator('.bn-inline-content').filter({ hasText: 'A stable report.' });
+    await paragraph.click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('Updated summary.');
+    await expect.poll(async () => (await pendingReport(page)).content.body).toContain('Updated summary.');
     expect(document.content.body).not.toContain('Updated summary.');
     await save.click();
     await expect.poll(() => document.revision).toBe(4);
+    await page.getByTestId('report-toolbar').locator('[data-report-more]').click();
     await versions.click();
     await page.getByRole('menuitemradio', { name: /v1$/ }).click();
+    await expect(page.getByRole('button', { name: 'Restore this version', exact: true })).toBeVisible();
     await expect(page.getByText('Updated summary.', { exact: true })).toHaveCount(0);
-    const download = page.waitForEvent('download');
+    const actions = page.getByTestId('report-toolbar').locator('[data-report-more]');
+    if ((await actions.getAttribute('data-state')) !== 'open') await actions.click();
     await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const download = page.waitForEvent('download');
     await page.getByRole('menuitem', { name: 'HTML', exact: true }).click();
     const stream = await (await download).createReadStream();
     let html = '';
@@ -260,6 +257,9 @@ test('Reports save once, restore immutable history and export the selected versi
     expect(html).toContain('category-59');
     expect(html).not.toContain('Updated summary.');
     expect(html).not.toContain('secret_field');
+    await expect(page.getByRole('menuitem', { name: 'HTML', exact: true })).toHaveCount(0);
+    if ((await actions.getAttribute('aria-expanded')) === 'true') await actions.click();
+    await expect(actions).toHaveAttribute('aria-expanded', 'false');
     await surface.evaluate(element => {
         (element as HTMLElement).style.width = '560px';
     });
@@ -272,16 +272,16 @@ test('Reports save once, restore immutable history and export the selected versi
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     await expect(page.getByRole('button', { name: 'Export', exact: true })).not.toBeVisible();
     await page.getByRole('button', { name: 'More actions', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'Continue analysis', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue analysis', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('menuitem', { name: 'Continue analysis', exact: true })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue analysis', exact: true })).not.toBeVisible();
     await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('report-v2-dark-mobile.png'), fullPage: true });
     expect(await page.getByTestId('work-report').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     for (const selector of ['publication=old-release', 'revision=23']) {
         await page.goto(`/${organization}/reports/report-v2?${selector}`);
         await expect(page.getByTestId('work-report').getByRole('alert')).toContainText('This historical version has been cleared.');
         await page.getByRole('button', { name: 'Open current report', exact: true }).click();
-        await expect(page.getByTestId('work-markdown')).toContainText('Updated summary.');
+        await expect(page.getByTestId('report-content')).toContainText('Updated summary.');
     }
     await expectAppHealthy(appErrors);
 });
@@ -293,18 +293,17 @@ test('Compact report toolbar handles long titles, empty sources, archives and sa
     document.content = { ...document.content, body: '## Overview\n\nNo data attached.', markdown: '## Overview\n\nNo data attached.', visuals: [], evidence: [], embeds: {} };
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     await page.route('**/api/actions/execute', route => route.fulfill({ json: { ok: true, data: { rows: [], total: 0 } } }));
-    await page.route('**/api/work-documents/report-v2*', route =>
-        route.request().method() === 'PATCH'
-            ? route.fulfill({ status: 409, json: { error: 'Report changed. Read the latest version before editing.' } })
-            : route.fulfill({ json: { document, versions: [], publications: [] } }),
-    );
+    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document, versions: [], editorOwnerId: 'fixture' } }));
+    await mockReportWorkingCopy(page, document, { userId: 'fixture', beforeSave: async () => 409 });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     await page.goto(`/${organization}/reports/report-v2`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveAttribute('title', document.title);
     expect(await page.getByTestId('report-toolbar').evaluate(element => element.getBoundingClientRect().height)).toBe(44);
     await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'More actions', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Continue analysis', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('menuitem', { name: 'Report details', exact: true })).toHaveCount(0);
     await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(0);
     document.archivedAt = null;
@@ -332,7 +331,8 @@ for (const chartType of ['bar', 'line', 'area', 'pie'] as const) {
         document.content.embeds = reportEmbeds(document.content.visuals, document.content.evidence);
         document.content.markdown = parseReport(document.content.body, document.content.visuals).presentation;
         await mockWorkbenchApis(page, { initialConnections: [connection] });
-        await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document, versions: [], publications: [] } }));
+        await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document, versions: [], publications: [], editorOwnerId: 'demo' } }));
+        await mockReportWorkingCopy(page, document);
         await page.goto('/');
         const organization = new URL(page.url()).pathname.split('/')[1];
         await page.goto(`/${organization}/reports/report-v2`);
@@ -349,7 +349,8 @@ test('Editable SQL blocks use the report theme in light and dark mode', async ({
     report.content.body = 'Query the `financial_metrics` table.\n\n```sql\nSELECT fiscal_year\nFROM financial_metrics\n```';
     await page.addInitScript(() => localStorage.setItem('theme', 'system'));
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document: report, versions: [], publications: [] } }));
+    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document: report, versions: [], publications: [], editorOwnerId: 'demo' } }));
+    await mockReportWorkingCopy(page, report);
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     await page.goto(`/${organization}/reports/report-v2`);
@@ -395,7 +396,8 @@ test('Wide report tables scroll within the editor and keep their theme colors wh
     await page.context().addCookies([{ name: 'active_theme', value: 'green', url: baseURL! }]);
     await page.addInitScript(() => localStorage.setItem('theme', 'system'));
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document: report, versions: [], publications: [] } }));
+    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document: report, versions: [], publications: [], editorOwnerId: 'demo' } }));
+    await mockReportWorkingCopy(page, report);
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     await page.goto(`/${organization}/reports/report-v2`);
@@ -437,6 +439,40 @@ test('Wide report tables scroll within the editor and keep their theme colors wh
     }
 });
 
+test('Chinese metric settings keep the subset option on one line and hide Source at both widths', async ({ page, context, baseURL }, testInfo) => {
+    const document = fixture();
+    await context.addCookies([{ name: 'locale', value: 'zh', url: baseURL! }]);
+    await mockWorkbenchApis(page, { initialConnections: [connection] });
+    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document, versions: [], editorOwnerId: 'demo' } }));
+    await page.route('**/api/actions/execute', route =>
+        route.request().postDataJSON().actionId === 'report.component.sources' ? route.fulfill({ json: { ok: true, data: { rows: [] } } }) : route.fallback(),
+    );
+    await mockReportWorkingCopy(page, document);
+    await page.goto('/');
+    const organization = new URL(page.url()).pathname.split('/')[1];
+    await page.goto(`/${organization}/reports/report-v2`);
+    const toolbar = page.getByTestId('report-toolbar');
+    await toolbar.getByRole('button', { name: '编辑', exact: true }).click();
+    const dialog = page.getByTestId('report-component-dialog');
+    for (const width of [1512, 390]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 949 });
+        await toolbar.locator('[data-report-more]').click();
+        await expect(page.getByRole('button', { name: '源码', exact: true })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await toolbar.getByRole('button', { name: '插入组件' }).click();
+        await page.getByRole('menuitem', { name: '指标', exact: true }).click();
+        const subset = dialog.getByRole('checkbox').locator('..');
+        await expect(subset).toBeVisible();
+        expect(await subset.evaluate(label => label.clientHeight <= parseFloat(getComputedStyle(label).lineHeight) + 1)).toBe(true);
+        expect(await dialog.locator('.report-dialog-config').evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1)).toBe(true);
+        await expect(dialog.getByRole('combobox', { name: '数值格式' })).toHaveText('数值');
+        await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`report-metric-zh-${width}.png`) });
+        if (width === 390) await dialog.getByRole('tab', { name: '预览', exact: true }).click();
+        await expect(dialog.getByTestId('report-component-preview')).toContainText('选择结果集');
+        await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    }
+});
+
 test('A long metric column list scrolls to the last field in the component dialog', async ({ page }) => {
     const document = fixture();
     const evidence = document.content.evidence[0];
@@ -445,16 +481,18 @@ test('A long metric column list scrolls to the last field in the component dialo
     const values = Object.fromEntries(fields.map((field, index) => [field, index + 1]));
     evidence.rows = evidence.rows.map(row => ({ ...row, ...values }));
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document, versions: [], publications: [] } }));
+    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document, versions: [], publications: [], editorOwnerId: 'demo' } }));
     await page.route('**/api/actions/execute', route =>
         route.request().postDataJSON().actionId === 'report.component.sources' ? route.fulfill({ json: { ok: true, data: { rows: [] } } }) : route.fallback(),
     );
+    await mockReportWorkingCopy(page, document);
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     await page.goto(`/${organization}/reports/report-v2`);
     await chooseReportMode(page, 'Edit');
     await page.getByRole('button', { name: 'Edit Revenue', exact: true }).click();
-    const column = page.getByTestId('report-component-dialog').getByRole('combobox', { name: 'Column', exact: true });
+    const dialog = page.getByTestId('report-component-dialog');
+    const column = dialog.getByRole('combobox', { name: 'Column', exact: true });
     await column.click();
     const lastField = page.getByRole('option', { name: 'field_25', exact: true });
     await expect(lastField).not.toBeInViewport();
@@ -467,7 +505,7 @@ test('A long metric column list scrolls to the last field in the component dialo
 
 test('Report chart fields are searchable and the series layout updates before and after applying', async ({ page, appErrors }) => {
     test.setTimeout(120_000);
-    let document = fixture();
+    const document = fixture();
     const columns = ['category', 'revenue', 'profit'].map(name => ({ name }));
     const rows = [
         { category: 'First', revenue: 125, profit: 25 },
@@ -480,30 +518,23 @@ test('Report chart fields are searchable and the series layout updates before an
         releaseSave = resolve;
     });
     await mockWorkbenchApis(page, { initialConnections: [connection] });
-    await page.route('**/api/work-documents/report-v2*', async route => {
-        if (route.request().method() === 'PATCH') {
-            const { draft } = route.request().postDataJSON();
-            expect(draft).not.toHaveProperty('evidence');
+    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document, versions: [], editorOwnerId: 'fixture' } }));
+    await mockReportWorkingCopy(page, document, {
+        userId: 'fixture',
+        beforeSave: async () => {
             saves++;
             await saveGate;
-            const evidence = [
-                ...document.content.evidence,
-                {
-                    ...document.content.evidence[0],
-                    artifactId: 'financials',
-                    snapshotId: 'financial-snapshot',
-                    columns: columns.map(column => column.name),
-                    rows,
-                    rowCount: rows.length,
-                },
-            ];
-            document = {
-                ...document,
-                revision: document.revision + 1,
-                content: { ...document.content, evidence, body: draft.body, visuals: draft.visuals, embeds: reportEmbeds(draft.visuals, evidence) },
-            };
-        }
-        return route.fulfill({ json: { document, versions: [], publications: [] } });
+        },
+        evidence: [
+            {
+                ...document.content.evidence[0],
+                artifactId: 'financials',
+                snapshotId: 'financial-snapshot',
+                columns: columns.map(column => column.name),
+                rows,
+                rowCount: rows.length,
+            },
+        ],
     });
     await page.route('**/api/actions/execute', route => {
         const { actionId, input } = route.request().postDataJSON();
@@ -556,7 +587,7 @@ test('Report chart fields are searchable and the series layout updates before an
 
     // Pie charts allow one series. The selected field must remain removable at that limit.
     await type.click();
-    await page.getByRole('option', { name: 'pie', exact: true }).click();
+    await page.getByRole('option', { name: 'Pie', exact: true }).click();
     await y.click();
     await revenue.click();
     await expect(profit).toBeDisabled();
@@ -566,7 +597,7 @@ test('Report chart fields are searchable and the series layout updates before an
     await expect(profit).toBeEnabled();
     await columnSearch.press('Escape');
     await type.click();
-    await page.getByRole('option', { name: 'bar', exact: true }).click();
+    await page.getByRole('option', { name: 'Bar', exact: true }).click();
     await y.click();
     await columnSearch.fill('rev');
     await revenue.click();
@@ -588,7 +619,7 @@ test('Report chart fields are searchable and the series layout updates before an
     await expect(preview.locator('.recharts-wrapper')).toHaveCount(1);
     await expect(preview.locator('.recharts-bar')).toHaveCount(2);
     await type.click();
-    await page.getByRole('option', { name: 'line', exact: true }).click();
+    await page.getByRole('option', { name: 'Line', exact: true }).click();
     await expect(preview.locator('.recharts-line-curve')).toHaveCount(2);
     expect(rowRequests).toBe(1);
     expect(saves).toBe(0);
@@ -614,8 +645,8 @@ test('Report chart fields are searchable and the series layout updates before an
 
 test('Report block editing preserves source through mode switches, saves prose, splits blocks and supports undo', async ({ page, appErrors }, testInfo) => {
     test.setTimeout(120_000);
-    let document = fixture();
-    const body = '## Overview\n\nOriginal paragraph.\n\n<Metric source="metric" />\n\n[Reference][ref]\n\n[ref]: https://example.com';
+    const document = fixture();
+    const body = '## Overview\n\nOriginal paragraph.\n\n<Metric source="metric" />\n\n- [x] Reviewed\n\n[Reference][ref]\n\n[ref]: https://example.com';
     document.content = { ...document.content, body, markdown: parseReport(body, document.content.visuals).presentation };
     let saves = 0;
     await mockWorkbenchApis(page, { initialConnections: [connection] });
@@ -625,30 +656,18 @@ test('Report block editing preserves source through mode switches, saves prose, 
         const rows = input.query === 'older report' ? [{ id: 'older-result', title: 'Older report result' }] : [];
         return route.fulfill({ json: { ok: true, data: { rows } } });
     });
-    await page.route('**/api/work-documents/report-v2*', async route => {
-        if (route.request().method() === 'PATCH') {
-            const { draft } = route.request().postDataJSON();
+    await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document, versions: [], editorOwnerId: 'fixture' } }));
+    await mockReportWorkingCopy(page, document, {
+        userId: 'fixture',
+        saved: () => {
             saves++;
-            document = {
-                ...document,
-                revision: document.revision + 1,
-                title: draft.title,
-                content: {
-                    ...document.content,
-                    body: draft.body,
-                    visuals: draft.visuals,
-                    embeds: reportEmbeds(draft.visuals, document.content.evidence),
-                    markdown: parseReport(draft.body, draft.visuals).presentation,
-                },
-            };
-            return route.fulfill({ json: { document } });
-        }
-        return route.fulfill({ json: { document, versions: [], editorOwnerId: 'fixture' } });
+        },
     });
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     await page.goto(`/${organization}/reports/report-v2`);
-    await expect(page.getByTestId('report-toolbar').getByRole('button', { name: 'View', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('report-toolbar').getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+    await expect(page.getByTestId('report-block-editor')).not.toBeVisible();
     await chooseReportMode(page, 'Edit');
     const editor = page.getByTestId('report-block-editor');
     await expect(editor).toBeVisible();
@@ -769,7 +788,11 @@ test('Report block editing preserves source through mode switches, saves prose, 
     await page.screenshot({ path: testInfo.outputPath('report-block-editor-light.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => window.document.documentElement.classList.add('dark'));
-    await expect(page.getByTestId('report-toolbar').getByRole('button', { name: 'Report mode', exact: true })).toHaveText('Edit');
+    await expect(page.getByTestId('report-toolbar').getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+    const toolbar = page.getByTestId('report-toolbar');
+    await toolbar.locator('[data-report-more]').click();
+    await expect(page.getByRole('button', { name: 'Source', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await page.screenshot({ path: testInfo.outputPath('report-block-editor-dark-mobile.png'), fullPage: true });
     expect(await page.getByTestId('work-report').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await chooseReportMode(page, 'Source');
@@ -781,16 +804,16 @@ test('Report block editing preserves source through mode switches, saves prose, 
     await expect(editor).toHaveCount(0);
     await expect(page.getByText('Fix the MDX errors in Source before opening block editing.')).toBeVisible();
     expect(saves).toBe(0);
-    await page.getByTestId('report-toolbar').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await chooseReportMode(page, 'View');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
     expect(document.content.body).toBe(body);
     await expectAppHealthy(appErrors);
 });
 
 for (const status of [409, 500]) {
     test(`BlockNote keeps new input during save and preserves the draft after ${status}`, async ({ page, appErrors }) => {
-        let document = fixture();
-        document.content.body = 'Original paragraph.';
-        document.content.markdown = 'Original paragraph.';
+        const document = fixture();
+        document.content = { ...document.content, body: 'Original paragraph.', markdown: 'Original paragraph.', visuals: [], evidence: [], embeds: {} };
         let saving = false;
         let fail = true;
         let releaseSave: () => void = () => {};
@@ -798,19 +821,15 @@ for (const status of [409, 500]) {
             releaseSave = resolve;
         });
         await mockWorkbenchApis(page, { initialConnections: [connection] });
-        await page.route('**/api/work-documents/report-v2*', async route => {
-            if (route.request().method() !== 'PATCH') return route.fulfill({ json: { document, versions: [], publications: [] } });
-            const { draft } = route.request().postDataJSON();
-            if (!saving) {
-                saving = true;
-                await firstSave;
-            } else if (fail) return route.fulfill({ status, json: { error: status === 409 ? 'Report changed. Read the latest version.' : 'Could not save report.' } });
-            document = {
-                ...document,
-                revision: document.revision + 1,
-                content: { ...document.content, body: draft.body, markdown: parseReport(draft.body, draft.visuals).presentation, visuals: draft.visuals },
-            };
-            return route.fulfill({ json: { document } });
+        await page.route('**/api/work-documents/report-v2*', route => route.fulfill({ json: { document, versions: [], editorOwnerId: 'fixture' } }));
+        const workspace = await mockReportWorkingCopy(page, document, {
+            userId: 'fixture',
+            beforeSave: async () => {
+                if (!saving) {
+                    saving = true;
+                    await firstSave;
+                } else if (fail) return status;
+            },
         });
         await page.goto('/');
         const organization = new URL(page.url()).pathname.split('/')[1];
@@ -824,10 +843,19 @@ for (const status of [409, 500]) {
         const save = page.getByTestId('report-toolbar').getByRole('button', { name: 'Save', exact: true });
         await save.click();
         await expect.poll(() => saving).toBe(true);
+        const inFlightRevision = workspace.draft?.revision;
         await paragraph.click();
         await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
         await page.keyboard.insertText(' New input.');
+        await expect.poll(async () => (await pendingReport(page)).content.body).toContain('First edit. New input.');
+        // Let the 800 ms autosave timer elapse while the version request is blocked.
+        await page.waitForTimeout(1000);
+        expect(workspace.draft?.revision).toBe(inFlightRevision);
+        expect(document.revision).toBe(1);
         releaseSave();
+        await expect.poll(() => document.revision).toBe(2);
+        expect(document.content.body).not.toContain('New input.');
+        await expect(page.getByTestId('report-toolbar').getByRole('status')).toHaveText('Draft saved');
         await expect(save).toBeEnabled();
         await save.click();
         await expect(page.getByTestId('report-toolbar').getByRole('status')).toHaveText('Save failed');
@@ -839,9 +867,7 @@ for (const status of [409, 500]) {
         await chooseReportMode(page, 'View');
         await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing' }).click();
         await expect(editor).toBeVisible();
-        await chooseReportMode(page, 'Source');
-        await expect(page.getByTestId('markdown-source')).toBeVisible();
-        await chooseReportMode(page, 'Edit');
+        await expect(page.getByTestId('markdown-source')).toHaveCount(0);
         await expect(paragraph).toContainText('New input. Caret retained.');
         fail = false;
         await save.click();
@@ -871,7 +897,7 @@ test('manual snapshot uses the displayed binding and can reopen the last good ba
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     await page.route('**/api/work-documents/report-v2', route => {
         if (route.request().method() !== 'GET') writes++;
-        return route.fulfill({ json: { document: report, versions: [], publications: [] } });
+        return route.fulfill({ json: { document: report, versions: [], publications: [], editorOwnerId: 'demo' } });
     });
     await page.route('**/api/report-automation*', route => {
         if (route.request().method() === 'GET') return route.fulfill({ json: options });
@@ -886,6 +912,7 @@ test('manual snapshot uses the displayed binding and can reopen the last good ba
         }
         return route.fulfill({ json: { content: latest, capturedAt: now } });
     });
+    await mockReportWorkingCopy(page, report);
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/')[1];
     await page.goto('/' + organization + '/reports/report-v2');
@@ -898,10 +925,12 @@ test('manual snapshot uses the displayed binding and can reopen the last good ba
     await modal.getByTestId('report-refresh-confirm').click();
     await expect(modal).toContainText('789.23');
     await page.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
     await page.getByTestId('report-refresh').click();
     await modal.getByRole('button', { name: /View refreshed data/ }).click();
     await expect(modal).toContainText('789.23');
     await page.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
     await page.getByTestId('report-layout-slides').click();
     const stage = page.getByTestId('report-slides');
     await expect(stage.getByText('Updated data available')).toBeVisible();

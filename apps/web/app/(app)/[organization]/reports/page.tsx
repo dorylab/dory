@@ -1,4 +1,5 @@
-import { WorkLibrary } from '@/components/work-documents/work-library';
+import { ReportsHome } from '@/components/work-documents/reports-home';
+
 export default function Page() {
-    return <WorkLibrary />;
+    return <ReportsHome />;
 }

@@ -101,6 +101,10 @@
         "live": "{date} のデータを表示中。エクスポートは保存済み版を使用します。"
     },
     "ReportData": {
+        "mine": "自分のレポート",
+        "plans": "スケジュール",
+        "mailbox": "受信箱",
+        "noAlerts": "対応が必要なスケジュールはありません",
         "original": "元の SQL",
         "format": "SQL を整形",
         "summary": "読み取り専用クエリ {count} 件 · コンポーネント {visuals} 件。すべて成功した場合にのみ更新します。",
@@ -137,6 +141,22 @@
         "pause": "常駐を一時停止",
         "resume": "常駐を再開",
         "Disable": "常駐と自動起動を解除"
+    },
+    "ReportInbox": {
+        "recent": "最近の配信",
+        "unreadOnly": "未読のみ",
+        "read": "既読",
+        "unread": "未読",
+        "empty": "受信箱への配信はまだありません",
+        "caughtUp": "すべて既読です",
+        "showAll": "すべて表示",
+        "scheduled": "予定時刻 {time}",
+        "unavailable": "この配信は期限切れか、閲覧権限がありません。",
+        "changed": "スケジュールが変更されました。更新して再試行してください。",
+        "failed": "配信を開けませんでした。もう一度お試しください。",
+        "loading": "配信を開いています…",
+        "close": "プレビューを閉じる",
+        "retry": "再試行"
     },
     "ReportAutomation": {
         "card": "カード形式で配信",
@@ -321,7 +341,8 @@
         "later": "後で確認",
         "discard": "変更を破棄",
         "approve": "承認して保存",
-        "retry": "AI の変更を再読み込み"
+        "retry": "AI の変更を再読み込み",
+        "applyDraft": "下書きに適用"
     },
     "WorkWrites": {
         "why": "理由を確認",
@@ -1013,7 +1034,24 @@
         "Commit": "AI でレポートを更新",
         "Updating": "レポートを更新中…",
         "Updated": "レポートを更新しました",
-        "Unchanged": "これらの結果はレポートに関連しません。"
+        "Unchanged": "これらの結果はレポートに関連しません。",
+        "Preview": "変更をプレビュー",
+        "Apply": "下書きに反映",
+        "BackToChanges": "戻る",
+        "Scope": "更新する項目を選択します。未選択の項目では元のクエリが維持されます。レポートに戻ってからバージョンを保存できます。",
+        "Unavailable": "「{title}」を再実行してください。",
+        "Added": "追加 · {fields}",
+        "Removed": "削除 · {fields}",
+        "Ambiguous": "複数のソースが一致します。1 つ選択してください。",
+        "Occurrences": "{n} か所",
+        "Incompatible": "フィールドを修正するか、選択を解除してください。{reason}",
+        "Follows": "連動する項目 · {titles}",
+        "Map": "「{field}」を置き換え",
+        "Append": "末尾に表として追加",
+        "Review": "要確認の結論",
+        "Suggest": "結論の修正案を作成",
+        "NoSuggestions": "修正案はありません。",
+        "Accept": "この修正案を採用"
     },
     "Common": {
         "loading": "読み込み中...",
@@ -6925,7 +6963,16 @@
         "FullScan": "全表スキャン",
         "Yes": "はい",
         "No": "いいえ",
-        "Kinds": { "query": "クエリブロック", "table": "テーブルアクセス", "join": "ネストループ", "sort": "ソート", "group": "グループ化", "distinct": "重複除去", "union": "結合", "subquery": "サブクエリ" },
+        "Kinds": {
+            "query": "クエリブロック",
+            "table": "テーブルアクセス",
+            "join": "ネストループ",
+            "sort": "ソート",
+            "group": "グループ化",
+            "distinct": "重複除去",
+            "union": "結合",
+            "subquery": "サブクエリ"
+        },
         "Errors": {
             "InvalidSql": "SQL を解析できません。有効なクエリを選択してください。",
             "SelectOne": "読み取り専用クエリを 1 つ選択するか、カーソルをその中に置いてください。",
@@ -7317,6 +7364,10 @@
         "Save": "保存"
     },
     "ReportGrant": {
+        "sharedType": "共有コンテンツの種類",
+        "allTypes": "すべての種類",
+        "noSharedMatches": "この種類の共有コンテンツはありません。",
+        "sharedLoadFailed": "共有コンテンツを読み込めませんでした。",
         "workShare": "会話のスナップショットを共有",
         "workDescription": "共有するメッセージと結果を選びます。有効期間は7日間です。ツール呼び出し、添付ファイル、元の会話は非公開です。",
         "ask": "共有内容への質問を許可",
@@ -7653,7 +7704,7 @@
         "layout": "レポートのレイアウト",
         "document": "文書",
         "dashboard": "ダッシュボード",
-        "slides": "スライド",
+        "slides": "発表",
         "actions": "「{name}」について質問・出典を確認",
         "ask": "この項目について質問",
         "edit": "AI で編集",
@@ -7673,10 +7724,12 @@
         "auto": "自動配置",
         "default": "既定のレイアウト",
         "makeDefault": "既定に設定",
-        "arrange": "レイアウトを編集",
+        "arrange": "配置と改ページ",
         "previousPage": "前のスライド",
         "nextPage": "次のスライド",
-        "fullscreen": "全画面切り替え"
+        "fullscreen": "全画面切り替え",
+        "editBody": "本文の編集に戻る",
+        "unifiedHint": "カードをドラッグして並べ替え、右端で幅を調整できます。改ページは発表時のみ反映されます。"
     },
     "WorkDocuments": {
         "ExportLabels": {
@@ -8091,6 +8144,12 @@
             "Table": "データテーブル",
             "ComponentTitle": "コンポーネント名",
             "UseSource": "選択した出典を使用",
+            "PreviewSelectSource": "結果を選択すると、ここにプレビューが表示されます。",
+            "NumberFormats": {
+                "number": "数値",
+                "percent": "パーセント",
+                "currency": "通貨"
+            },
             "AllowSubset": "明示されたデータの一部を許可",
             "Column": "列",
             "Row": "行番号（0 から）",
@@ -8432,5 +8491,24 @@
         },
         "ReportGenerated": "レポートを作成しました",
         "UpdatingReport": "レポートを更新中…"
+    },
+    "UnifiedReport": {
+        "edit": "編集",
+        "undo": "直前の変更を元に戻す",
+        "review": "結論を確認済みにする",
+        "discard": "個人の下書きの本文、配置、適用済みの変更を破棄しますか？ほかの SQL タブの試行結果は残ります。",
+        "convertTitle": "統合レイアウトのプレビュー",
+        "convertDescription": "ダッシュボードまたは既定の配置を使います。非表示の項目は維持され、スライドはレポートの順序に従います。保存すると新しいバージョンが作成されます。"
+    },
+    "AddReportAnswer": {
+        "Add": "レポートに追加",
+        "Hint": "追加する内容を選択してください。保存するまで変更は下書きに残ります。",
+        "Choose": "レポートを選択",
+        "Empty": "この範囲には編集可能なレポートがありません。",
+        "Text": "回答本文",
+        "Chart": "グラフ {index}",
+        "Apply": "下書きに追加",
+        "Cancel": "キャンセル",
+        "Added": "レポートの下書きに追加しました"
     }
 }
