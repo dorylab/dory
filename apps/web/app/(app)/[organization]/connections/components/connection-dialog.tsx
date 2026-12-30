@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useEffect, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type FieldErrors, type FieldValues, type Resolver, useForm, useWatch } from 'react-hook-form';
-import { ArrowLeft, Import, FlaskConical, KeyRound, Lock, Server, Shield, Tags, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, FlaskConical, KeyRound, Lock, Server, Shield, Tags, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import { cn } from '@dory/web-utils';
@@ -52,7 +52,6 @@ type ConnectionDialogProps = {
     connectionItem?: ConnectionListItem | null;
     onSuccess?: () => void;
     onFileSaved: (connectionId?: string, preview?: OpenedFile) => void;
-    onImport?: () => void;
 };
 
 type ConnectionIdentityFormValues = {
@@ -178,7 +177,7 @@ function ConnectionSectionNav({
     );
 }
 
-export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess, appRequest, onFileSaved, onImport, fromUrl }: ConnectionDialogProps) {
+export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess, appRequest, onFileSaved, fromUrl }: ConnectionDialogProps) {
     const [step, setStep] = useState<'choose' | 'change' | 'configure' | 'url'>(fromUrl ? 'url' : mode === 'Create' && !appRequest ? 'choose' : 'configure');
     const [fileFormat, setFileFormat] = useState<FileFormat | null>(null);
     const [{ busy: fileBusy, count: fileCount }, setFileState] = useState({ busy: false, count: 0 });
@@ -675,14 +674,8 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                                 onPick={pickDatabase}
                             />
                         </div>
-                        <DialogFooter className="shrink-0 flex-row items-center justify-between border-t px-5 py-4">
-                            {onImport && (
-                                <Button type="button" variant="outline" onClick={onImport} data-testid="import-connections">
-                                    <Import className="size-4" />
-                                    {t('Import.sources')}
-                                </Button>
-                            )}
-                            <Button className="ml-auto" type="button" variant="outline" onClick={handleClose}>
+                        <DialogFooter className="shrink-0 flex-row justify-end border-t px-5 py-4">
+                            <Button type="button" variant="outline" onClick={handleClose}>
                                 {t('Cancel')}
                             </Button>
                         </DialogFooter>

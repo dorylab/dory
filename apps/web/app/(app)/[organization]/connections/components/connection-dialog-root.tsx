@@ -74,14 +74,6 @@ export function ConnectionDialogRoot() {
                     connectionItem={open === true ? (currentConnection ?? null) : null}
                     onSuccess={() => connectionsQuery.refetch?.()}
                     onFileSaved={onFileSaved}
-                    onImport={
-                        canImport && !connectionsQuery.isLoading && !connectionsQuery.isError
-                            ? () => {
-                                  setOpen(false);
-                                  setImportOpen('apps');
-                              }
-                            : undefined
-                    }
                 />
             )}
             {files && (

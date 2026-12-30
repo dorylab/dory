@@ -695,8 +695,8 @@ test('offline Work lets users choose permissions in the conversation', async ({ 
 });
 
 async function openConnectionImport(page: Page) {
-    await page.getByTestId('add-connection').click();
-    await page.getByRole('dialog').getByTestId('import-connections').click();
+    await page.getByTestId('connection-import-menu').click();
+    await page.getByRole('menuitem', { name: en.Connections.Import.sources, exact: true }).click();
 }
 
 test('imports a URL into an editable draft and only selected connections from a Dory export', async ({ page, cloud }) => {
@@ -806,9 +806,15 @@ test('desktop import reviews multiple sources before saving to the local workspa
     expect(await access.json()).toMatchObject({ create: true, loginId: expect.any(String) });
     await page.getByTestId('add-connection').click();
     const dialog = page.getByRole('dialog');
+    const importButton = dialog.getByRole('button', { name: en.Connections.Import.sources, exact: true });
+    await expect(dialog.getByTestId('database-picker')).toBeVisible();
+    await expect(importButton).toHaveCount(0);
     await dialog.getByTestId('database-postgres').click();
     await dialog.getByRole('button', { name: en.AppCenter.back, exact: true }).click();
-    await dialog.getByTestId('import-connections').click();
+    await expect(dialog.getByTestId('database-picker')).toBeVisible();
+    await expect(importButton).toHaveCount(0);
+    await dialog.getByRole('button', { name: en.Connections.Cancel, exact: true }).click();
+    await openConnectionImport(page);
     await dialog.getByText('TablePlus', { exact: true }).click();
     await dialog.getByText('DBeaver', { exact: true }).click();
     await expect(dialog.getByRole('checkbox', { name: /Include passwords/ })).toBeChecked();
@@ -891,8 +897,7 @@ test('native Electron import scans an isolated profile and saves through the des
             await expect(dialog.getByText('Project orders', { exact: true })).toBeVisible();
             await dialog.getByRole('button', { name: 'Cancel' }).click();
 
-            await native.getByTestId('connection-import-menu').click();
-            await native.getByRole('menuitem', { name: en.Connections.Import.sources }).click();
+            await openConnectionImport(native);
             await expect(dialog.getByText('TablePlus', { exact: true })).toBeVisible({ timeout: 10000 });
             await native.evaluate(() => window.history.replaceState(window.history.state, '', '#import'));
             await dialog.getByText('TablePlus', { exact: true }).click();
