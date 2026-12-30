@@ -3,6 +3,9 @@ import { verifyDataChange } from '@dory/app-host/data-verification';
 import { readStatement } from '@dory/app-host/runtime/remote-sql';
 import { legacyChange, verifyStudio } from '@dory/app-host/legacy-work-verification';
 import {
+    batchPageRequest,
+    batchPage,
+    PREPARE_BATCH,
     dataMethods,
     isDataMethod,
     isDataMutation,
@@ -48,7 +51,7 @@ export const pluginWriteInput = z.strictObject({
 export const pluginRequest = z.discriminatedUnion('operation', [
     z.strictObject({ operation: z.literal('list') }),
     z.strictObject({
-        operation: z.enum(['describe', 'read', 'write', 'verify']),
+        operation: z.enum(['describe', 'read', 'write', 'verify', 'plan']),
         connectionId,
         revision: z
             .string()
@@ -96,6 +99,7 @@ export function pluginInfo(connection: Connection, manifest: Manifest, mayWrite:
                 manifest.version,
                 driverId,
                 manifest.driver.work,
+                ...(manifest.driver.mutations ? [manifest.driver.mutations] : []),
                 manifest.driver.methods.filter(isWorkVerifier),
                 ...(manifest.driver.reads?.length || manifest.driver.capabilities.includes('data.query') ? [manifest.driver.reads, manifest.driver.capabilities] : []),
             ]),
@@ -108,7 +112,7 @@ export function pluginInfo(connection: Connection, manifest: Manifest, mayWrite:
             driver.work?.some(entry => isWorkWrite(entry.method)) ||
             (driver.capabilities.includes('data.query') && dataMethods.some(m => isDataMutation(m) && driver.capabilities.includes(`data.${m}`))),
         );
-    return { id, name, appId, driverId, revision, writable, ...(driverId === 'redis' ? { configVersion, version: manifest.version } : {}) };
+    return { id, name, appId, driverId, revision, writable, ...(driver.mutations ? { configVersion, version: manifest.version, mutations: driver.mutations } : {}) };
 }
 export type PluginInfo = ReturnType<typeof pluginInfo>;
 
@@ -168,7 +172,18 @@ export async function runPluginCall(
             });
         }
     }
-    if (input.operation === 'describe') return { read, write, ...(snapshots && { snapshots: true }) };
+    const batch = info.mutations?.batch;
+    if (input.operation === 'describe') {
+        if (info.writable && batch && features.methods.includes(batch.planner)) read.push({ method: PREPARE_BATCH, description: batch.description });
+        return { read, write, ...(snapshots && { snapshots: true }), ...(info.mutations && { approval: info.mutations.approval }) };
+    }
+    if (input.operation === 'plan') {
+        if (!input.revision || !info.writable || !batch || input.call?.method !== 'invoke' || input.call.params.method !== batch.planner) throw Error('FORBIDDEN');
+        const args = batchPageRequest.parse(input.call.params.args);
+        const page = batchPage.parse(await invoke(authorizeCall(features, { method: 'invoke', params: { method: batch.planner, args } })));
+        if (!write.some(entry => entry.method === page.mutation.method)) throw Error('FORBIDDEN');
+        return page;
+    }
     if (input.operation === 'verify') {
         // The input identifies the approved write. Never forward that call to the driver.
         if (!input.revision || !info.writable) throw Error('FORBIDDEN');
@@ -179,9 +194,9 @@ export async function runPluginCall(
         };
         if (call.method === 'insert' || call.method === 'update' || call.method === 'delete') {
             if (!write.some(entry => entry.method === call.method)) throw Error('FORBIDDEN');
-            if (info.driverId === 'redis' && ['local.redis-studio', 'dory.redis-studio'].includes(info.appId) && features.methods.includes('redisVerify')) {
+            if (info.mutations?.verify) {
                 const args = { ...call.params, method: call.method };
-                return workVerificationSchema.parse(await read({ method: 'invoke', params: { method: 'redisVerify', args } }));
+                return workVerificationSchema.parse(await read({ method: 'invoke', params: { method: info.mutations.verify, args } }));
             }
             return verifyDataChange(call, snapshots, read);
         }

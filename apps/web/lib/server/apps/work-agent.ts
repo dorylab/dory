@@ -3,7 +3,7 @@ import { ActionError, hasActionScope, type ActionAccess, type ActionContext } fr
 import { pluginCall, pluginInfo, pluginReadInput, runPluginCall, type PluginInfo, type PluginRequest } from '@dory/app-host/work-agent';
 import type { DBService } from '@dory/database';
 import { getRuntimeForServer, isServerAppsEnabled } from '@dory/shared/runtime';
-import { validateDataTarget, workVerificationSchema, type AppSnapshot, type AppSession } from '@getdory/app-protocol';
+import { mutationPolicy, PREPARE_BATCH, validateDataTarget, workVerificationSchema, type AppSnapshot, type AppSession } from '@getdory/app-protocol';
 import { z } from 'zod';
 import type { WebActionServices } from '@/lib/actions/server/types';
 import { resolveBackgroundAccess } from '../authz/background';
@@ -23,6 +23,7 @@ const source = z.object({
     revision: z.string().regex(/^[a-f0-9]{64}$/),
     writable: z.boolean(),
     version: z.string().optional(),
+    mutations: mutationPolicy.optional(),
     configVersion: z.int().optional(),
 });
 
@@ -113,7 +114,8 @@ async function invokePlugin(db: DBService, access: Access, input: PluginRequest,
     const rights = appPermissions(access);
     if (!rights.read || !access.permissions[purpose]?.read) throw forbidden();
     if (input.operation !== 'list' && !rights.canRead(input.connectionId)) throw forbidden();
-    if ((input.operation === 'write' || input.operation === 'verify') && (!rights.canWriteSql(input.connectionId) || !access.permissions.work.write)) throw forbidden();
+    if ((input.operation === 'write' || input.operation === 'verify' || input.operation === 'plan') && (!rights.canWriteSql(input.connectionId) || !access.permissions.work.write))
+        throw forbidden();
     const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(abort ? [abort] : [])]);
     if (getRuntimeForServer() === 'desktop') return desktopAgent(access, 'plugin', input, signal);
     if (!isServerAppsEnabled()) throw forbidden();
@@ -127,7 +129,11 @@ async function invokePlugin(db: DBService, access: Access, input: PluginRequest,
             loginId: purpose + ':' + randomUUID(),
             resolveAccess: async (org, user) => {
                 const current = await resolveBackgroundAccess(db, org, user);
-                if (!current?.permissions[purpose]?.read || ((input.operation === 'write' || input.operation === 'verify') && !current.permissions.work.write)) return null;
+                if (
+                    !current?.permissions[purpose]?.read ||
+                    ((input.operation === 'write' || input.operation === 'verify' || input.operation === 'plan') && !current.permissions.work.write)
+                )
+                    return null;
                 return current;
             },
         },
@@ -185,12 +191,17 @@ export async function executePluginRead(ctx: ActionContext<WebActionServices>, i
             };
         }
         if (!id || (input.operation === 'read' && !input.method)) throw new ActionError('ACTION_INPUT_INVALID', 'Specify connectionId and a method for reads.');
-        if (input.operation === 'read' && input.method === 'redisBatch') {
+        // Preserve existing drivers that already expose a read with this name.
+        if (
+            input.operation === 'read' &&
+            input.method === PREPARE_BATCH &&
+            (await workPluginSources(db, access, ctx.signal)).some(source => source.id === id && source.mutations?.batch)
+        ) {
             if (!ctx.services.workGrant) throw forbidden();
-            const { redisTask } = await import('./redis-tasks');
+            const { pluginTask } = await import('./plugin-tasks');
             return {
                 connectionId: id,
-                data: await redisTask(
+                data: await pluginTask(
                     db,
                     { organizationId: ctx.organizationId, userId: ctx.userId, connectionId: id },
                     { op: 'prepare', plan: JSON.parse(input.args ?? '{}') },
@@ -201,7 +212,10 @@ export async function executePluginRead(ctx: ActionContext<WebActionServices>, i
         const call = input.operation === 'read' ? pluginCall(input.method!, input.args) : undefined;
         const result = await request(db, access, { operation: input.operation, connectionId: id, call, ...(revision && { revision }) }, ctx.signal);
         const response = z.record(z.string(), z.unknown()).parse(result);
-        if (input.operation === 'describe' && (!ctx.services.workGrant || !pluginWriteAllowed(id))) response.write = [];
+        if (input.operation === 'describe' && (!ctx.services.workGrant || !pluginWriteAllowed(id))) {
+            response.write = [];
+            if (response.approval && Array.isArray(response.read)) response.read = response.read.filter(entry => entry.method !== PREPARE_BATCH);
+        }
         return { ...response, connectionId: id };
     } catch (error) {
         if (error instanceof ActionError) throw error;
@@ -224,6 +238,7 @@ export async function pluginWriteTargets(db: DBService, access: Access, ids: str
             connectionId: c.id,
             connection: c.name,
             database: c.appId,
+            requiresApproval: c.mutations?.approval === 'always',
             revision: c.revision,
             async validate(method: string, args: string, signal: AbortSignal) {
                 const call = pluginCall(method, args, true);

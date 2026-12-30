@@ -1,6 +1,5 @@
 'use client';
 
-import { redisStudio } from '@/lib/apps/redis-approval';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useStore } from 'jotai';
 import {
@@ -14,6 +13,7 @@ import {
     connectionCall,
     MAX_MESSAGE,
     authorizeCall,
+    pluginTaskRequest,
     saveTextDownload,
     type AppSession,
 } from '@getdory/app-protocol';
@@ -382,10 +382,9 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
                             } else {
                                 result = await bridge.connectionCall(sid, token, call);
                             }
-                        } else if (method === 'invoke' && params.method === 'studioTask') {
-                            if (!actor?.userId || !redisStudio(session.manifest.id) || session.connection.driverId !== 'redis' || !session.methods.includes('redisBatch'))
-                                throw Error('FORBIDDEN');
-                            const args = z.record(z.string(), z.unknown()).parse(params.args);
+                        } else if (method === 'pluginTask') {
+                            if (!actor?.userId || session.manifest.type !== 'datasource' || !session.manifest.driver.mutations) throw Error('FORBIDDEN');
+                            const args = pluginTaskRequest.parse(params);
                             const { userId, organizationId } = actor;
                             const send = async (payload: object) => {
                                 const response = await fetch('/api/apps/tasks', {
@@ -393,6 +392,7 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
                                     headers: { 'content-type': 'application/json', 'x-dory-user-id': userId, 'x-dory-organization-id': organizationId },
                                     body: JSON.stringify({
                                         connectionId: session.connection.id,
+                                        appId: session.manifest.id,
                                         configVersion: session.connection.configVersion,
                                         version: session.manifest.version,
                                         args: payload,
@@ -409,16 +409,30 @@ function PluginFrame({ session, organization, viewId }: Params & { session: AppS
                                     if (!task || task.status !== 'ready' || task.offset !== args.offset || task.id !== args.id) throw Error('SNAPSHOT_CHANGED');
                                     details = JSON.stringify({
                                         action: task.action,
-                                        seconds: task.seconds,
-                                        pattern: task.pattern,
+                                        mutation: task.mutation,
+                                        options: task.options,
+                                        selector: task.selector,
                                         count: task.end - task.offset,
                                         total: task.total,
-                                        firstKeys: task.items.slice(0, 3).map((item: { key: string }) => item.key),
+                                        firstIds: task.items.slice(0, 3).map((item: { id: string }) => item.id),
                                     });
                                 }
                                 if (
                                     !valid() ||
-                                    !window.confirm([session.connection.name, locale.startsWith('zh') ? '确认执行 Redis 变更？' : 'Apply Redis changes?', details].join('\n'))
+                                    !window.confirm(
+                                        [
+                                            session.manifest.name,
+                                            session.connection.name,
+                                            locale.startsWith('zh')
+                                                ? '确认执行变更？'
+                                                : locale.startsWith('ja')
+                                                  ? '変更を適用しますか？'
+                                                  : locale.startsWith('es')
+                                                    ? '¿Aplicar cambios?'
+                                                    : 'Apply changes?',
+                                            details,
+                                        ].join('\n'),
+                                    )
                                 )
                                     throw Error('CANCELLED');
                             }

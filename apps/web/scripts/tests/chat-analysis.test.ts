@@ -2172,6 +2172,18 @@ test('Work plugin discovery and reads are scoped, writes use the persisted appro
     const [verified] = await repo.list(owner, 'records');
     assert.equal(verified.steps[0].verification?.status, 'matched');
     await assert.rejects(service.decideWrite(ctx, pending.id, true));
+
+    // This driver opts out of automatic execution even when the Work turn has full access.
+    Object.assign(source, { mutations: { approval: 'always' }, revision: 'c'.repeat(64) });
+    await repo.save({ ...grant, targets: [source.revision], revision: 'review', mode: 'full' }, 'records');
+    const before = changes.length;
+    const reviewed = (await prepare('review'))!;
+    assert.equal((await reviewed.execute(insert)).status, 'pending');
+    assert.equal(changes.length, before);
+    const proposal = (await repo.list(owner, 'review')).find(row => row.status === 'pending')!;
+    assert.equal((await service.decideWrite(ctx, proposal.id, true)).status, 'success');
+    assert.equal(changes.length, before + 1);
+    await assert.rejects(service.decideWrite(ctx, proposal.id, true));
 });
 
 test('vector evidence binds actual Knowledge use, distinguishes a ranked scope and rejects replay of transient samples', async t => {

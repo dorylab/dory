@@ -5,6 +5,8 @@ export * from './object-storage.ts';
 import { catalogBackendSchema, javascriptArtifact, backendManifestSchema, validBackend, type BackendCall, type BackendEvent, type BackendAvailability } from './backend.ts';
 export * from './backend.ts';
 export * from './ai.ts';
+import { taskCommand, mutationPolicy, PREPARE_BATCH, TASKS_MIN_HOST } from './tasks.ts';
+export * from './tasks.ts';
 export { saveTextDownload } from './download.ts';
 export * from './contract.ts';
 import { connectionPermission, connectionTarget, connectionCall, type ConnectionPermission, type ConnectionCall, type AppViewConfig } from './connection.ts';
@@ -35,7 +37,7 @@ export const version = z
 export const EXPLORER_DRIVER_MIN_HOST = '0.44.0';
 export const ANALYSIS_MIN_HOST = '0.45.0';
 export const ANALYTIC_SQL_MIN_HOST = '0.46.0';
-export const APP_HOST_VERSION = '0.46.1';
+export const APP_HOST_VERSION = TASKS_MIN_HOST;
 const analyticDialect = z.enum(['mysql', 'postgres', 'sqlite', 'trino', 'presto']);
 export type AnalyticDialect = z.infer<typeof analyticDialect>;
 function atLeast(actual: string, minimum: string) {
@@ -202,6 +204,7 @@ export type BrowserSite = z.infer<typeof browserSite>;
 
 const driver = featureSet
     .extend({
+        mutations: mutationPolicy.optional(),
         // Optional bounded, source-specific reads. CRUD needs no custom method list.
         reads: z
             .array(z.strictObject({ method: key, description: z.string().trim().min(1).max(1024) }))
@@ -231,6 +234,32 @@ const driver = featureSet
     })
     .refine(driver => {
         const methods = [...(driver.work ?? []), ...(driver.reads ?? [])].map(entry => entry.method);
+        const policy = driver.mutations;
+        if (policy) {
+            const hooks = [policy.verify, policy.batch?.planner].filter((v): v is string => !!v);
+            if (!driver.capabilities.includes('data.query') || !driver.capabilities.some(c => ['data.insert', 'data.delete', 'data.update'].includes(c))) return false;
+            if (
+                policy.batch &&
+                (driver.capabilities.includes('data.snapshots') ||
+                    !driver.capabilities.some(c => c === 'data.delete' || c === 'data.update') ||
+                    driver.methods.includes(PREPARE_BATCH))
+            )
+                return false;
+            if (
+                !unique(hooks) ||
+                hooks.some(
+                    m =>
+                        !driver.methods.includes(m) ||
+                        methods.includes(m) ||
+                        isDataMethod(m) ||
+                        isWorkWrite(m) ||
+                        isWorkVerifier(m) ||
+                        sqlMethodAccess(m) ||
+                        ['scan', 'executeSql', 'listTables', 'listDatabases', 'describeTable', 'browserSession', 'collectWithBrowser'].includes(m),
+                )
+            )
+                return false;
+        }
         return (
             unique(methods) &&
             (!driver.reads || driver.reads.every(entry => !isWorkWrite(entry.method) && !isDataMethod(entry.method))) &&
@@ -342,6 +371,10 @@ export const manifestSchema = z
                 app.driver.capabilities.includes('sql.execute') &&
                 !app.driver.capabilities.includes('sql.write')),
         'Analytic SQL requires a compatible read-only remote driver',
+    )
+    .refine(
+        app => app.type !== 'datasource' || !app.driver.mutations || (!!app.minHostVersion && atLeast(app.minHostVersion, TASKS_MIN_HOST)),
+        'Driver mutations require a compatible host',
     )
     .refine(validBackend, 'Invalid backend scope')
     .refine(app => supportsHostVersion(app.minHostVersion), 'Unsupported Dory host version');
@@ -497,19 +530,25 @@ export type UpdateParams = z.output<typeof updateParams>;
 export type DeleteParams = z.output<typeof deleteParams>;
 export type MutationResult = z.output<typeof mutationResult>;
 
+export const mutationCommand = z.discriminatedUnion('method', [
+    z.strictObject({ method: z.literal('insert'), params: insertParams }),
+    z.strictObject({ method: z.literal('update'), params: updateParams }),
+    z.strictObject({ method: z.literal('delete'), params: deleteParams }),
+]);
+export const pluginTaskRequest = z.union([taskCommand, z.strictObject({ op: z.literal('change'), change: mutationCommand })]);
 export const callSchema = z.discriminatedUnion('method', [
     z.strictObject({ method: z.literal('listDatabases'), params: z.strictObject({}) }),
     z.strictObject({ method: z.literal('listTables'), params: z.strictObject({ database }) }),
     z.strictObject({ method: z.literal('describeTable'), params: z.strictObject({ table, database, metadata: z.literal(true).optional() }) }),
     z.strictObject({ method: z.literal('scan'), params: scanParams }),
     z.strictObject({ method: z.literal('query'), params: queryParams }),
-    z.strictObject({ method: z.literal('insert'), params: insertParams }),
-    z.strictObject({ method: z.literal('update'), params: updateParams }),
-    z.strictObject({ method: z.literal('delete'), params: deleteParams }),
+    ...mutationCommand.options,
     z.strictObject({ method: z.literal('executeSql'), params: remoteSqlParams }),
     z.strictObject({ method: z.literal('invoke'), params: z.strictObject({ method: key, args: z.record(z.string(), z.unknown()) }) }),
 ]);
 export type DriverCall = z.input<typeof callSchema>;
+export type MutationCommand = z.input<typeof mutationCommand>;
+export type MutationResponse = { verdict: 'matched' | 'mismatch' | 'inconclusive' | 'unchanged' };
 export type ParsedCall = z.output<typeof callSchema>;
 // Reserved method namespaces let a driver expose fixed operations without
 // giving a custom view access to the console's arbitrary SQL entry point.

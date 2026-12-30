@@ -250,3 +250,57 @@ test('analytic SQL is an explicit, versioned opt-in for read-only remote sources
     await assert.rejects(run(query, false), /FORBIDDEN/);
     await assert.rejects(run('WITH t AS (DELETE FROM orders RETURNING id) SELECT * FROM t'), /SQL_READ_ONLY/);
 });
+
+test('opt-in notes planner and verifier are bound to the manifest, permissions and revision', async () => {
+    const mutations = { approval: 'always', verify: 'checkNote', batch: { planner: 'selectNotes', description: 'Preview an archive operation.' } };
+    const app = manifestSchema.parse({
+        ...old,
+        minHostVersion: '0.46.2',
+        driver: { ...old.driver, capabilities: [...old.driver.capabilities, 'data.query', 'data.update'], methods: ['checkNote', 'selectNotes'], mutations },
+    });
+    const info = pluginInfo(source, app, true);
+    const run = (operation, call, invoke, allowed = true, rev = info.revision) =>
+        runPluginCall({ operation, connectionId, revision: rev, call }, source, app, app.driver, allowed, invoke);
+    const deny = () => assert.fail('unexpected driver call');
+    assert.equal(info.mutations.approval, 'always');
+    assert.notEqual(info.revision, pluginInfo(source, { ...app, driver: { ...app.driver, mutations: { ...mutations, approval: 'inherit' } } }, true).revision);
+    const { read } = await run('describe', undefined, deny);
+    assert.ok(read.some(r => r.method === 'prepareBatch'));
+    assert.ok(!read.some(r => app.driver.methods.includes(r.method)));
+    assert.ok(!(await run('describe', undefined, deny, false)).read.some(r => r.method === 'prepareBatch'));
+    const args = { plan: { action: 'archive', ids: ['memo'] } };
+    const plan = pluginCall('selectNotes', JSON.stringify(args));
+    await assert.rejects(run('read', plan, deny), /FORBIDDEN/);
+    await assert.rejects(run('plan', plan, deny, false), /FORBIDDEN/);
+    await assert.rejects(run('plan', plan, deny, true, revision), /FORBIDDEN/);
+    await assert.rejects(run('plan', pluginCall('checkNote', JSON.stringify(args)), deny), /FORBIDDEN/);
+    const page = { mutation: { method: 'update', table: 'notes', values: { archived: true } }, items: [{ id: 'memo', version: 1 }], cursor: null };
+    assert.deepEqual(
+        await run('plan', plan, async call => {
+            assert.deepEqual(call, plan);
+            return page;
+        }),
+        page,
+    );
+    await assert.rejects(
+        run('plan', plan, async () => ({ ...page, mutation: { method: 'delete', table: 'notes' } })),
+        /FORBIDDEN/,
+    );
+    const params = { table: 'notes', id: 'memo', version: 1, values: { archived: true } };
+    const update = pluginCall('update', JSON.stringify(params), true);
+    assert.deepEqual(
+        await run('verify', update, async call => {
+            assert.deepEqual(call, { method: 'invoke', params: { method: 'checkNote', args: { ...params, method: 'update' } } });
+            return { verdict: 'matched' };
+        }),
+        { verdict: 'matched' },
+    );
+    await assert.rejects(run('verify', update, async () => ({ verdict: 'matched', note: 'private' })));
+    for (const bad of [
+        { ...mutations, verify: 'unknown' },
+        { ...mutations, verify: 'selectNotes' },
+    ]) {
+        assert.equal(manifestSchema.safeParse({ ...app, driver: { ...app.driver, mutations: bad } }).success, false);
+    }
+    assert.equal(manifestSchema.safeParse({ ...app, minHostVersion: '0.46.1' }).success, false);
+});

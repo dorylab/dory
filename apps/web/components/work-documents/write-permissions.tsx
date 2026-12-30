@@ -1,6 +1,5 @@
 'use client';
 
-import { requiresRedisApproval } from '@/lib/apps/redis-approval';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { UIMessage } from 'ai';
 import Link from 'next/link';
@@ -186,7 +185,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         );
     }
     for (const batch of state?.batches ?? []) {
-        if (batch.status === 'pending' && mode !== 'ask' && !(mode === 'full' && requiresRedisApproval(batch))) continue;
+        if (batch.status === 'pending' && mode !== 'ask' && !(mode === 'full' && batch.steps.length === 1 && batch.steps[0].kind === 'plugin')) continue;
         addCard(
             batch.requestId,
             <BatchCard key={batch.id} batch={batch} disabled={mutation.isPending} decide={approve => mutation.mutate({ action: 'decide', id: batch.id, approve })} />,

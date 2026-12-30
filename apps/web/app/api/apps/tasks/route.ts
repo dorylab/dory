@@ -5,7 +5,7 @@ import { isAnonymousUser } from '@/lib/auth/anonymous-user';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { isSameOrigin } from '@/lib/server/apps/requests';
-import { redisTask } from '@/lib/server/apps/redis-tasks';
+import { pluginTask } from '@/lib/server/apps/plugin-tasks';
 
 export async function POST(req: NextRequest) {
     if (!isSameOrigin(req) || req.headers.get('content-type') !== 'application/json') return new Response(null, { status: 403 });
@@ -15,10 +15,16 @@ export async function POST(req: NextRequest) {
     const organizationId = resolveCurrentOrganizationId(session);
     if (!organizationId || organizationId !== req.headers.get('x-dory-organization-id')) return new Response(null, { status: 403 });
     try {
-        const { connectionId, args, version, configVersion } = z
-            .strictObject({ connectionId: z.string().startsWith('app_').max(160), args: z.record(z.string(), z.unknown()), version: z.string(), configVersion: z.int() })
+        const { connectionId, args, appId, version, configVersion } = z
+            .strictObject({
+                connectionId: z.string().startsWith('app_').max(160),
+                args: z.record(z.string(), z.unknown()),
+                appId: z.string(),
+                version: z.string(),
+                configVersion: z.int(),
+            })
             .parse(await req.json());
-        const result = await redisTask(await getDBService(), { organizationId, userId, connectionId }, args, undefined, { version, configVersion });
+        const result = await pluginTask(await getDBService(), { organizationId, userId, connectionId }, args, undefined, { appId, version, configVersion });
         return Response.json(result, { headers: { 'cache-control': 'no-store' } });
     } catch (error) {
         return Response.json({ error: String(error).includes('SNAPSHOT_CHANGED') ? 'SNAPSHOT_CHANGED' : 'TASK_UNAVAILABLE' }, { status: 400 });
