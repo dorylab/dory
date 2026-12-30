@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { isDesktopRuntime } from '@dory/shared/runtime';
+import { useEffect } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 
 import { useQueryClient } from '@tanstack/react-query';
@@ -12,27 +11,25 @@ import { LocalFilesDialog } from './local-files-dialog';
 import { useConnectConnection } from '../hooks/use-connect-connection';
 import { ConnectionDialog } from './connection-dialog';
 import { ConnectionImportDialog } from './connection-import/dialog';
-import { connectionOpenAtom, connectionStatusAtom, localFilesDialogAtom } from '../states';
+import { connectionImportAtom, connectionOpenAtom, connectionStatusAtom, localFilesDialogAtom } from '../states';
 import { useConnections } from '../hooks/use-connections';
+import { useConnectionImportBridge } from '../hooks/use-connection-import-bridge';
 import { currentConnectionAtom } from '@/shared/stores/app.store';
 import { useOrganizationId, useOrganizationPermissions } from '../../components/organization-context';
 
-const subscribeDesktop = () => () => {};
-const getImportBridge = () => (isDesktopRuntime() ? window.electron?.connectionImport : undefined);
-
 export function ConnectionDialogRoot() {
     const organizationId = useOrganizationId();
-    const bridge = useSyncExternalStore(subscribeDesktop, getImportBridge, () => undefined);
-    const [importOpen, setImportOpen] = useState(false);
+    const bridge = useConnectionImportBridge();
+    const [importOpen, setImportOpen] = useAtom(connectionImportAtom);
     const [files, setFiles] = useAtom(localFilesDialogAtom);
     const [open, setOpen] = useAtom(connectionOpenAtom);
     useEffect(
         () => () => {
             setOpen(false);
-            setImportOpen(false);
+            setImportOpen(null);
             setFiles(null);
         },
-        [organizationId, setOpen, setFiles],
+        [organizationId, setOpen, setFiles, setImportOpen],
     );
     const status = useAtomValue(connectionStatusAtom);
     const [currentConnection, setCurrentConnection] = useAtom(currentConnectionAtom);
@@ -72,15 +69,16 @@ export function ConnectionDialogRoot() {
                         }
                         setOpen(openState);
                     }}
-                    mode={!appRequest && status === 'Edit' ? 'Edit' : 'Create'}
-                    connectionItem={appRequest ? null : (currentConnection ?? null)}
+                    fromUrl={open === 'url'}
+                    mode={open === true && status === 'Edit' ? 'Edit' : 'Create'}
+                    connectionItem={open === true ? (currentConnection ?? null) : null}
                     onSuccess={() => connectionsQuery.refetch?.()}
                     onFileSaved={onFileSaved}
                     onImport={
                         canImport && !connectionsQuery.isLoading && !connectionsQuery.isError
                             ? () => {
                                   setOpen(false);
-                                  setImportOpen(true);
+                                  setImportOpen('apps');
                               }
                             : undefined
                     }
@@ -101,8 +99,9 @@ export function ConnectionDialogRoot() {
                 <ConnectionImportDialog
                     key={organizationId}
                     bridge={bridge}
+                    project={importOpen === 'apps' ? undefined : importOpen}
                     existing={connectionsQuery.data ?? []}
-                    onClose={() => setImportOpen(false)}
+                    onClose={() => setImportOpen(null)}
                     onEdit={item => {
                         setCurrentConnection(item);
                         setStatus('Edit');

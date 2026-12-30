@@ -43,3 +43,20 @@ test('switches DuckDB modes by keyboard and pointer without losing the data sour
     await expect(fileName).toHaveAttribute('aria-invalid', 'false');
     await expectAppHealthy(appErrors);
 });
+
+test('offers file and URL imports without native app or project access on web', async ({ page, appErrors }) => {
+    await page.goto('/');
+    await openDataSources(page);
+    await page.getByTestId('connection-import-menu').click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Import connections', 'Import from URL']);
+    await page.getByRole('menuitem', { name: 'Import from URL' }).click();
+    const input = page.getByRole('dialog').getByLabel('Connection URL', { exact: true });
+    await input.fill('mysql://reader@db.example:3307/analytics');
+    await input.press('Enter');
+    const dialog = page.getByTestId('connection-dialog');
+    await expect(dialog.getByTestId('change-database')).toContainText('MySQL');
+    await expect(dialog.getByLabel(/Host/i)).toHaveValue('db.example');
+    await expect(dialog.getByLabel(/Port/i)).toHaveValue('3307');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expectAppHealthy(appErrors);
+});

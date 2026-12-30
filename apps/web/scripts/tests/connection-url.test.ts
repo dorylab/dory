@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { parseConnectionUrl } from '@/app/(app)/[organization]/connections/components/forms/connection/drivers/connection-url';
+import { detectConnectionUrl, parseConnectionUrl } from '@/app/(app)/[organization]/connections/components/forms/connection/drivers/connection-url';
+
+test('detects the driver before filling a URL import draft', () => {
+    assert.equal(detectConnectionUrl('mysql://db.example/orders')?.type, 'mysql');
+    assert.equal(detectConnectionUrl('starrocks://db.example/orders')?.type, 'starrocks');
+    assert.equal(detectConnectionUrl('https://example.snowflakecomputing.com/warehouse')?.type, 'snowflake');
+    assert.equal(detectConnectionUrl('https://api.cloudflare.com/client/v4/accounts/my-account/d1/database/demo')?.type, 'cloudflare-d1');
+    assert.equal(detectConnectionUrl('https://host:8443/default')?.type, 'clickhouse');
+    assert.equal(detectConnectionUrl('sqlite:///tmp/example.db')?.type, 'sqlite');
+    assert.equal(detectConnectionUrl('not a URL'), null);
+    assert.equal(detectConnectionUrl('ftp://example.com'), null);
+});
 
 test('parses PostgreSQL connection and authentication fields', () => {
     assert.deepEqual(parseConnectionUrl('postgres', 'postgresql://reader:p%40ss@db.example.com:5444/analytics?sslmode=verify-full'), {

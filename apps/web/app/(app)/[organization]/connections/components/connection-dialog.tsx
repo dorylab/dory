@@ -26,6 +26,7 @@ import { AppConnectionFeedback, useAppConnectionForm } from './forms/connection/
 import { LocalFilesDialog } from './local-files-dialog';
 import type { OpenedFile } from '@dory/shared/types/local-files';
 import type { FileFormat } from './file-formats';
+import { ImportUrlDialog } from './connection-import/url-dialog';
 import DatabasePicker, { type DatabaseChoice } from './database-picker';
 import type { AppConnectionRequest } from '../states';
 import IdentityForm from './forms/identity';
@@ -45,6 +46,7 @@ type ConnectionDialogSection = 'general' | 'ssh' | 'tls' | 'metadata';
 type ConnectionDialogProps = {
     open: boolean;
     appRequest?: AppConnectionRequest;
+    fromUrl?: boolean;
     onOpenChange: (open: boolean) => void;
     mode?: Mode;
     connectionItem?: ConnectionListItem | null;
@@ -176,8 +178,8 @@ function ConnectionSectionNav({
     );
 }
 
-export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess, appRequest, onFileSaved, onImport }: ConnectionDialogProps) {
-    const [step, setStep] = useState<'choose' | 'change' | 'configure'>(mode === 'Create' && !appRequest ? 'choose' : 'configure');
+export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connectionItem, onSuccess, appRequest, onFileSaved, onImport, fromUrl }: ConnectionDialogProps) {
+    const [step, setStep] = useState<'choose' | 'change' | 'configure' | 'url'>(fromUrl ? 'url' : mode === 'Create' && !appRequest ? 'choose' : 'configure');
     const [fileFormat, setFileFormat] = useState<FileFormat | null>(null);
     const [{ busy: fileBusy, count: fileCount }, setFileState] = useState({ busy: false, count: 0 });
     const [search, setSearch] = useState('');
@@ -614,12 +616,30 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
         onOpenChange(nextOpen);
     };
 
+    if (step === 'url') {
+        return (
+            <ImportUrlDialog
+                onClose={handleClose}
+                onParsed={({ type, connection, identity, tlsMode }) => {
+                    const tls = createTlsDefaultsForConnectionType(type);
+                    reset({
+                        ...NEW_CONNECTION_DEFAULT_VALUES,
+                        connection: { ...getConnectionDriver(type).createDefaults(), ...connection, name: connection.database || connection.host || '' },
+                        identity: { ...NEW_CONNECTION_DEFAULT_VALUES.identity, ...identity },
+                        tls: { ...tls, mode: tlsMode ?? tls.mode },
+                    });
+                    setStep('configure');
+                }}
+            />
+        );
+    }
+
     return (
         <Dialog disablePointerDismissal open={open} onOpenChange={handleOpenChange}>
             <DialogContent
                 className={cn(
-                    'flex max-h-[95vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 data-open:animate-none! sm:max-w-4xl',
-                    !editing && 'h-[min(86vh,42.5rem)]',
+                    'flex max-h-[95vh] w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 data-open:animate-none!',
+                    editing ? 'sm:max-w-4xl' : 'h-[min(86vh,42.5rem)] sm:max-w-[52rem]',
                 )}
                 data-testid="connection-dialog"
             >
@@ -639,7 +659,6 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                             </Button>
                         )}
                         <DialogTitle>{fileFormat ? (fileCount ? t('Files.Count', { count: fileCount }) : fileFormat.label) + ' · DuckDB' : title}</DialogTitle>
-                        {!editing && <span className="ml-auto text-xs text-muted-foreground">{picking && !fileFormat ? tc('Choose Step') : tc('Configure Step')}</span>}
                     </div>
                     <DialogDescription className="sr-only">{picking && !fileFormat ? tc('Select Database Type') : title}</DialogDescription>
                 </DialogHeader>
@@ -657,7 +676,7 @@ export function ConnectionDialog({ open, onOpenChange, mode = 'Create', connecti
                             />
                         </div>
                         <DialogFooter className="shrink-0 flex-row items-center justify-between border-t px-5 py-4">
-                            {step === 'choose' && onImport && (
+                            {onImport && (
                                 <Button type="button" variant="outline" onClick={onImport} data-testid="import-connections">
                                     <Import className="size-4" />
                                     {t('Import.sources')}

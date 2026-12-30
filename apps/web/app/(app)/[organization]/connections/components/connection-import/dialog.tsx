@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { FileUp, FolderOpen, Loader2 } from 'lucide-react';
-import type { CandidatePreview, ConnectionImportBridge, ImportDecision, ImportResult, ImportSource, SourceSummary } from '@dory/shared/types/connection-import';
+import type { CandidatePreview, ConnectionImportBridge, ImportDecision, ImportResult, ImportSession, ImportSource, SourceSummary } from '@dory/shared/types/connection-import';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 import { cn } from '@dory/web-utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -16,17 +16,18 @@ import { names, review, type Choices, type Choice } from './preview';
 
 interface Props {
     bridge: ConnectionImportBridge;
+    project?: ImportSession;
     existing: ConnectionListItem[];
     onClose: () => void;
     onEdit: (item: ConnectionListItem) => void;
 }
 
-export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Props) {
+export function ConnectionImportDialog({ bridge, project, existing, onClose, onEdit }: Props) {
     const t = useTranslations('Connections.Import');
     const client = useQueryClient();
     const fields = useRef<HTMLFieldSetElement>(null);
     const [step, setStep] = useState<'sources' | 'review' | 'result'>('sources');
-    const [chosen, setChosen] = useState<ImportSource[]>([]);
+    const [chosen, setChosen] = useState<ImportSource[]>(() => project?.sources.filter(s => s.count > 0).map(s => s.source) ?? []);
     const [updates, setUpdates] = useState<Partial<Record<ImportSource, SourceSummary>>>({});
     const [include, setInclude] = useState(true);
     const [items, setItems] = useState<CandidatePreview[]>([]);
@@ -36,7 +37,7 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
     const [instance] = useState(() => crypto.randomUUID());
     const discovery = useQuery({
         queryKey: ['import-connections', instance],
-        queryFn: () => bridge.discover(),
+        queryFn: () => project ?? bridge.discover(),
         retry: false,
         gcTime: 0,
         staleTime: Infinity,
@@ -114,7 +115,6 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
         });
     }
     const descriptions = {
-        sources: t('sourcesHint'),
         review: t('reviewHint'),
         result: t('summary', {
             created: results.filter(r => r.status === 'created').length,
@@ -130,10 +130,16 @@ export function ConnectionImportDialog({ bridge, existing, onClose, onEdit }: Pr
                 if (!open) close();
             }}
         >
-            <DialogContent className="flex max-h-[min(90dvh,52rem)] w-[calc(100%-2rem)] flex-col gap-3 overflow-y-auto p-4 text-card-foreground sm:max-w-3xl sm:p-6">
+            <DialogContent
+                className={cn(
+                    'flex max-h-[min(90dvh,52rem)] w-[calc(100%-2rem)] flex-col gap-3 overflow-y-auto p-4 text-card-foreground sm:p-6',
+                    step === 'sources' ? 'sm:max-w-2xl' : 'sm:max-w-3xl',
+                )}
+            >
                 <DialogHeader className="shrink-0 pr-6 text-left">
-                    <DialogTitle>{t(step)}</DialogTitle>
-                    <DialogDescription>{descriptions[step]}</DialogDescription>
+                    <DialogTitle>{t(project && step === 'sources' ? 'project' : step)}</DialogTitle>
+                    {project && step === 'sources' && <DialogDescription>{t('projectHint')}</DialogDescription>}
+                    {step !== 'sources' && <DialogDescription>{descriptions[step]}</DialogDescription>}
                 </DialogHeader>
                 {discovery.isPending && <Loader2 aria-label={t('loading')} className="mx-auto animate-spin" />}
                 {(discovery.isError || action.isError) && (

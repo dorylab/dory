@@ -6,20 +6,17 @@ export type ParsedConnectionUrl = {
     tlsMode?: 'disable' | 'prefer' | 'require' | 'verify-ca' | 'verify-identity';
 };
 
-export const CONNECTION_URL_TYPES = new Set([
-    'clickhouse',
-    'cloudflare-d1',
-    'duckdb',
-    'doris',
-    'starrocks',
-    'mariadb',
-    'mysql',
-    'oracle',
-    'postgres',
-    'snowflake',
-    'sqlite',
-    'sqlserver',
-]);
+// Specific HTTPS providers precede ClickHouse. Generic mysql:// URLs use MySQL, not its compatible drivers.
+const urlDrivers = ['cloudflare-d1', 'snowflake', 'clickhouse', 'duckdb', 'mysql', 'doris', 'starrocks', 'mariadb', 'oracle', 'postgres', 'sqlite', 'sqlserver'] as const;
+export const CONNECTION_URL_TYPES = new Set<string>(urlDrivers);
+
+export function detectConnectionUrl(value: string) {
+    for (const type of urlDrivers) {
+        const parsed = parseConnectionUrl(type, value);
+        if (parsed) return { type, ...parsed };
+    }
+    return null;
+}
 
 const CONNECTION_URL_PLACEHOLDERS: Record<string, string> = {
     clickhouse: 'https://user:password@host:8443/database',

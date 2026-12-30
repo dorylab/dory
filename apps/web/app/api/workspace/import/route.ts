@@ -1,45 +1,12 @@
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { workspaceConnectionSchema } from '@/lib/connection/workspace-import';
 import { ResponseUtil } from '@/lib/result';
 import { ErrorCodes } from '@dory/shared/errors';
 import { withOrganizationPermission } from '../../utils/with-organization-handler';
 import { handleApiError } from '../../utils/handle-error';
 import { parseJsonBody } from '../../utils/parse-json';
-
-const identitySchema = z.object({
-    name: z.string().min(1),
-    username: z.string().min(1),
-    role: z.string().nullable().optional(),
-    isDefault: z.boolean().optional(),
-    database: z.string().nullable().optional(),
-});
-
-const sshSchema = z.object({
-    enabled: z.boolean(),
-    host: z.string().nullable().optional(),
-    port: z.number().nullable().optional(),
-    username: z.string().nullable().optional(),
-    authMethod: z.string().nullable().optional(),
-});
-
-const connectionSchema = z.object({
-    connection: z.object({
-        type: z.string().min(1),
-        engine: z.string().min(1),
-        name: z.string().min(1),
-        description: z.string().nullable().optional(),
-        host: z.string().min(1),
-        port: z.number().int().min(1).max(65535),
-        httpPort: z.number().int().min(1).max(65535).nullable().optional(),
-        database: z.string().nullable().optional(),
-        options: z.string().optional(),
-        environment: z.string().optional(),
-        tags: z.string().optional(),
-    }),
-    identities: z.array(identitySchema).optional(),
-    ssh: sshSchema.nullable().optional(),
-});
 
 const folderSchema = z.object({
     _exportId: z.string(),
@@ -62,7 +29,7 @@ const querySchema = z.object({
 const importSchema = z.object({
     version: z.number().int().min(1).max(1),
     exportedAt: z.string().optional(),
-    connections: z.array(connectionSchema).optional(),
+    connections: z.array(workspaceConnectionSchema).optional(),
     savedQueryFolders: z.array(folderSchema).optional(),
     savedQueries: z.array(querySchema).optional(),
 });

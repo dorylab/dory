@@ -9,6 +9,7 @@ import { useServerApps } from '@/lib/apps/transport';
 import { AppConnectionCard } from '@/components/app-center/app-connection-card';
 import { useApps, useAppError } from '@/lib/apps/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
+import { ConnectionImportMenu } from './components/connection-import/menu';
 import { ConnectionsEmptyState } from './components/empty-state';
 
 import ConnectionList from './components/connection-list';
@@ -135,6 +136,7 @@ export default function ConnectionsPage() {
                     </div>
                     {!showEmptyState && (
                         <div className="flex flex-wrap gap-2">
+                            <ConnectionImportMenu disabled={isLoading || connectionsRes.isError} />
                             <Button className="cursor-pointer" disabled={isLoading} onClick={handleNewConnection} data-testid="add-connection">
                                 {t('Add Connection')}
                             </Button>
@@ -164,7 +166,14 @@ export default function ConnectionsPage() {
                         ))}
                     </ConnectionList>
                 ) : (
-                    showEmptyState && <ConnectionsEmptyState searchQuery={searchQuery} showSearchEmpty={showSearchEmpty} onAddConnection={handleNewConnection} />
+                    showEmptyState && (
+                        <ConnectionsEmptyState
+                            importDisabled={connectionsRes.isError}
+                            searchQuery={searchQuery}
+                            showSearchEmpty={showSearchEmpty}
+                            onAddConnection={handleNewConnection}
+                        />
+                    )
                 )}
             </div>
 

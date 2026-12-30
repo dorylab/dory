@@ -8,6 +8,7 @@ ipcRenderer.send('log:renderer', 'info', '[preload] loaded');
 contextBridge.exposeInMainWorld('electron', {
     ...(['darwin', 'win32'].includes(process.platform) && {
         connectionImport: {
+            openProject: () => ipcRenderer.invoke('connection-import', 'openProject'),
             discover: () => ipcRenderer.invoke('connection-import', 'discover'),
             chooseLocation: (id, source, file) => ipcRenderer.invoke('connection-import', 'chooseLocation', id, source, file),
             preview: (id, sources) => ipcRenderer.invoke('connection-import', 'preview', id, sources),

@@ -699,6 +699,57 @@ async function openConnectionImport(page: Page) {
     await page.getByRole('dialog').getByTestId('import-connections').click();
 }
 
+test('imports a URL into an editable draft and only selected connections from a Dory export', async ({ page, cloud }) => {
+    cloud.unavailable = true;
+    await page.goto('/');
+    await start(page);
+    const menu = page.getByTestId('connection-import-menu');
+    const dialog = page.getByRole('dialog');
+    await menu.click();
+    await page.getByRole('menuitem', { name: en.Connections.Import.url }).click();
+    const input = dialog.getByLabel('Connection URL', { exact: true });
+    await input.fill('invalid');
+    await input.press('Enter');
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await input.fill('postgresql://reader:test-only@orders.example:5444/orders?sslmode=verify-full');
+    await input.press('Enter');
+    await expect(dialog.getByTestId('change-database')).toContainText('PostgreSQL');
+    await expect(dialog.getByLabel(/Data source name/i)).toHaveValue('orders');
+    await expect(dialog.getByLabel(/Host/i)).toHaveValue('orders.example');
+    await expect(dialog.getByLabel(/Port/i)).toHaveValue('5444');
+    await expect(dialog.locator('input[type=password]')).toHaveValue('test-only');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    const name = 'Dory file fixture ' + Date.now();
+    const connections = [name, 'Other'].map(label => ({
+        connection: { type: 'postgres', engine: 'postgres', name: label, host: 'orders.example', port: 5432 },
+        identities: [{ name: 'Default', username: 'reader', isDefault: true }],
+    }));
+    await menu.click();
+    await page.getByRole('menuitem', { name: en.Connections.Import.connections, exact: true }).click();
+    const file = dialog.locator('input[type=file]');
+    await file.setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+    await expect(dialog.getByRole('alert')).toHaveText(en.Connections.Import.invalidExport);
+    const data = { version: 1, connections, savedQueries: [{ title: 'Excluded', sqlText: 'select 1' }] };
+    await file.setInputFiles({ name: 'export.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
+    await dialog.getByText('Other', { exact: true }).click();
+    const sent = page.waitForRequest('**/api/workspace/import');
+    try {
+        await dialog.getByRole('button', { name: 'Import 1 connection' }).click();
+        expect((await sent).postDataJSON()).toEqual({ version: 1, connections: [connections[0]] });
+        await expect(page.getByTestId('connection-card').filter({ hasText: name })).toHaveCount(1);
+    } finally {
+        const list = await action(page, 'connection.list');
+        const created = list.connections.find((item: { connection: { name: string } }) => item.connection.name === name);
+        if (created) {
+            const deleted = await page.request.post('/api/actions/execute', {
+                data: { actionId: 'connection.delete', confirmationToken: 'connection.delete', input: { id: created.connection.id } },
+            });
+            expect((await deleted.json()).ok).toBe(true);
+        }
+    }
+});
+
 test('desktop import reviews multiple sources before saving to the local workspace', async ({ page, cloud }) => {
     cloud.unavailable = true;
     const name = 'Import fixture ' + Date.now();
@@ -753,8 +804,11 @@ test('desktop import reviews multiple sources before saving to the local workspa
     await start(page);
     const access = await page.request.get('/api/desktop/app-context');
     expect(await access.json()).toMatchObject({ create: true, loginId: expect.any(String) });
-    await openConnectionImport(page);
+    await page.getByTestId('add-connection').click();
     const dialog = page.getByRole('dialog');
+    await dialog.getByTestId('database-postgres').click();
+    await dialog.getByRole('button', { name: en.AppCenter.back, exact: true }).click();
+    await dialog.getByTestId('import-connections').click();
     await dialog.getByText('TablePlus', { exact: true }).click();
     await dialog.getByText('DBeaver', { exact: true }).click();
     await expect(dialog.getByRole('checkbox', { name: /Include passwords/ })).toBeChecked();
@@ -819,8 +873,26 @@ test('native Electron import scans an isolated profile and saves through the des
             await native.context().addCookies([{ name: 'locale', value: 'en', url: page.url() }]);
             await native.goto(page.url());
             await native.getByTestId('release-album').getByRole('button', { name: en.ReleaseAlbum.Close, exact: true }).click();
-            await openConnectionImport(native);
             const dialog = native.getByRole('dialog');
+            const project = join(home, 'project');
+            await mkdir(join(project, '.idea'), { recursive: true });
+            await writeFile(
+                join(project, '.idea', 'dataSources.xml'),
+                '<project><component name="DataSourceManagerImpl"><data-source name="Project orders" uuid="test"><driver-ref>postgresql</driver-ref><jdbc-url>jdbc:postgresql://orders.example:5432/orders</jdbc-url></data-source></component></project>',
+            );
+            await app.evaluate(({ dialog }, folder) => {
+                Object.defineProperty(dialog, 'showOpenDialog', { value: async () => ({ canceled: false, filePaths: [folder] }) });
+            }, project);
+            await native.getByTestId('connection-import-menu').click();
+            await native.getByRole('menuitem', { name: en.Connections.Import.openProject }).click();
+            await expect(dialog.getByText('TablePlus', { exact: true })).toHaveCount(0);
+            await expect(dialog.getByRole('checkbox', { name: /DataGrip/ })).toBeChecked();
+            await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+            await expect(dialog.getByText('Project orders', { exact: true })).toBeVisible();
+            await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+            await native.getByTestId('connection-import-menu').click();
+            await native.getByRole('menuitem', { name: en.Connections.Import.sources }).click();
             await expect(dialog.getByText('TablePlus', { exact: true })).toBeVisible({ timeout: 10000 });
             await native.evaluate(() => window.history.replaceState(window.history.state, '', '#import'));
             await dialog.getByText('TablePlus', { exact: true }).click();
