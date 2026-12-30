@@ -64,6 +64,7 @@ test('publish previews only the selected visual and sends a saved revision, then
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/reports/${document.id}`);
     await page.getByTestId('report-layout-dashboard').click();
+    await page.locator('[data-report-more]').click();
     await page.getByTestId('report-publish').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Shared title').fill(share.title);

@@ -9,7 +9,7 @@ import { reportSlot } from '@dory/shared/utils/report-cadence';
 import { z } from 'zod';
 import { withOrganizationMember } from '@/app/api/utils/with-organization-handler';
 import { refreshMaintenance } from '@/lib/server/maintenance';
-import { requireGrant, shareDenied } from '@/lib/server/share-delivery';
+import { requireDeliveryGrant, shareDenied } from '@/lib/server/share-delivery';
 import { authorizedPublication, generatePreview, origin, renderFiles } from './delivery';
 import { bindSources, checkGrant, collectRefresh, inspectRefresh } from './refresh';
 import { invalidTarget, resolveTarget, webhook } from './transport';
@@ -129,7 +129,7 @@ async function deliveryPlan(db: DBService, viewer: Viewer, input: z.infer<typeof
     if (!shareId || !formats.includes('link') || new Set(formats).size !== formats.length || (!acceptsFiles(channel) && formats.some(f => f === 'image' || f === 'pdf')))
         invalidTarget();
     if (input.card && !['feishu', 'wecom'].includes(channel)) invalidTarget();
-    const grant = await requireGrant(db, viewer.organizationId, shareId);
+    const grant = await requireDeliveryGrant(db, viewer.organizationId, shareId);
     const plan: DeliveryPlan = {
         kind: 'delivery',
         shareId,

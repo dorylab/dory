@@ -21,7 +21,7 @@ export function formatWorkValue(value: unknown) {
 const chartColors = ['oklch(80.9% 0.105 251.813)', 'oklch(62.3% 0.214 259.815)', 'oklch(54.6% 0.245 262.881)', 'oklch(48.8% 0.243 264.376)', 'oklch(42.4% 0.199 265.638)'];
 const chartColor = (index: number) => `var(--chart-${(index % chartColors.length) + 1},${chartColors[index % chartColors.length]})`;
 
-export function workChartSvg(visual: WorkVisual, evidence: WorkEvidence, locale: Locale = routing.defaultLocale): string {
+export function workChartSvg<T extends Pick<WorkEvidence, 'rows'>>(visual: WorkVisual, evidence: T, locale: Locale = routing.defaultLocale): string {
     if (visual.chartSpec) return workspaceChartSvg(visual);
     const chart = visual.chart;
     if (!chart) return '';

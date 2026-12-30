@@ -1,4 +1,6 @@
 import type { NextRequest } from 'next/server';
+import { isDesktopRuntime } from '@dory/shared/runtime';
+import { refreshMaintenance } from './maintenance';
 import { getDBService } from '@dory/database';
 import { reportWorkspaceRunId } from '@dory/shared/types/report-updates';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
@@ -103,6 +105,11 @@ export async function documentHttp(req: NextRequest, documentId?: string) {
                   : input.action === 'rename'
                     ? await db.workDocuments.rename({ ...target, ...input })
                     : await db.workDocuments.archive({ ...target, archived: input.archived });
+        if (input.action === 'archive' && input.archived && isDesktopRuntime()) {
+            refreshMaintenance('shareRevocations');
+            const pendingRevocation = (await db.reportShares.devices.tasks(target)).some(task => task.state === 'revoking');
+            return Response.json({ document, pendingRevocation });
+        }
         return Response.json({ document });
     } catch (error) {
         return Response.json(

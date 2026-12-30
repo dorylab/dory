@@ -105,6 +105,18 @@ const sourceScopedResources = [
         reason: 'Personal project settings reference data sources and knowledge bases in the original workspace.',
     },
     {
+        tables: ['reportShares', 'workShares', 'shareReaderStates', 'reportShareOperations', 'reportShareDevices', 'reportShareBindings', 'reportShareUploads'],
+        reason: 'Published content, reader history, device credentials and pending revocations stay with the original account and organization.',
+    },
+    {
+        tables: ['reportJobs', 'reportBatches', 'reportServiceAccounts'],
+        reason: 'Report schedules, refreshes and their service grants reference the original report and workspace.',
+    },
+    {
+        tables: ['userExtensions', 'workActionApprovals', 'workWritePolicies', 'workWriteSessions'],
+        reason: 'Private extensions and write approvals must never confer access on a newly linked account.',
+    },
+    {
         tables: ['knowledgeModels', 'knowledgeSources', 'knowledgeSourceVersions', 'sqlHandoffs', 'knowledgeConnectors', 'knowledgeDocumentGenerationTasks'],
         reason: 'Knowledge content, connector credentials and generation tasks resolve against their original knowledge model.',
     },

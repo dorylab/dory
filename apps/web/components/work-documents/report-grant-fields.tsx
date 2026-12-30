@@ -29,7 +29,11 @@ export function GrantRights({ kind, value, onChange }: { kind: ReportShareKind; 
     const available = grantActions.filter(
         action => (internal && ((action !== 'external' && action !== 'embed') || !isDesktopRuntime())) || action === 'download' || (kind === 'link' && action === 'subscribe'),
     );
-    const blocked = (action: GrantAction) => action === 'ask' && (!access?.work?.read || !access.work.write);
+    const blocked = (action: GrantAction) =>
+        (action === 'ask' && (!access?.work?.read || !access.work.write)) ||
+        (action === 'download' && !access?.exports.run) ||
+        ((action === 'external' || action === 'embed') && !access?.report.sharePublic) ||
+        (action === 'delegate' && !access?.report.shareInternal);
     return (
         <div className="space-y-2 rounded-md border p-3">
             {internal && (

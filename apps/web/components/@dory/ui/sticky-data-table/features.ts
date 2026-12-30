@@ -1,4 +1,4 @@
-import { columnFilteringFeature, columnVisibilityFeature, createFilteredRowModel, createSortedRowModel, filterFns, rowSortingFeature, sortFns, tableFeatures } from '@tanstack/react-table';
+import { columnFilteringFeature, columnVisibilityFeature, createFilteredRowModel, createSortedRowModel, filterFns, rowSortingFeature, sortFns, tableFeatures } from '@tanstack/table-core';
 
 export const stickyTableFeatures = tableFeatures({ columnVisibilityFeature });
 

@@ -158,6 +158,7 @@
         "@tanstack/react-query": "^5.108.4",
         "@tanstack/react-table": "^9.3.7",
         "@tanstack/react-virtual": "^3.13.23",
+        "@tanstack/table-core": "9.3.7",
         "@tiptap/core": "3.35.3",
         "@tiptap/extension-image": "3.35.3",
         "@tiptap/extension-link": "3.35.3",

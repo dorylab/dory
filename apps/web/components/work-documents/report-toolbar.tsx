@@ -9,9 +9,6 @@ import {
     DropdownMenuLabel,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
-    DropdownMenuSub,
-    DropdownMenuSubContent,
-    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { Input } from '@/registry/new-york-v4/ui/input';
@@ -20,10 +17,13 @@ import type { ReportLayout, WorkDocumentView, WorkVisual } from '@dory/shared/ty
 import { ArrowLeft, ChevronDown, Download, MoreHorizontal, Plus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
+import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
+import { ReportShareButton } from './report-share';
 import type { ReportMode } from '@/lib/work-documents/report-blocks';
 
 type Props = {
     layout?: ReportLayout;
+    moreActions?: ReactNode;
     mode: ReportMode;
     onMode: (mode: ReportMode) => void;
     document: WorkDocumentView;
@@ -268,44 +268,57 @@ export function ReportToolbar(p: Props) {
                 </IconHint>
                 <DropdownMenuContent align="end">{exports}</DropdownMenuContent>
             </DropdownMenu>
-            {compact && (
-                <DropdownMenu>
-                    <IconHint label={r('More')}>
-                        <DropdownMenuTrigger asChild>
-                            <Button size="icon" variant="ghost" className="size-7 shrink-0" data-report-more aria-label={r('More')}>
-                                <MoreHorizontal className="size-3.5" />
+            {!p.editing && !p.unavailable && !p.dirty && !p.document.archivedAt && <ReportShareButton compact={compact} document={p.document} layout={p.layout ?? 'document'} />}
+            {(compact || p.moreActions) && (
+                <Popover>
+                    <PopoverTrigger asChild>
+                        <Button size="icon" className="size-7 shrink-0" variant="ghost" data-report-more aria-label={r('More')} title={r('More')}>
+                            <MoreHorizontal className="size-3.5" />
+                        </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                        align="end"
+                        className="flex w-56 flex-col gap-0.5 p-1.5 [&>button]:h-8 [&>button]:w-full [&>button]:justify-start [&>button]:px-2 [&>button]:text-sm"
+                    >
+                        {p.moreActions}
+                        {compact && p.onOpenWorkspace && (
+                            <Button variant="ghost" disabled={p.disabled || p.unavailable || !p.workspaceAvailable} onClick={p.onOpenWorkspace}>
+                                {t('ConnectedWorkspace.OpenWorkspace')}
                             </Button>
-                        </DropdownMenuTrigger>
-                    </IconHint>
-                    <DropdownMenuContent align="end">
-                        <div className="report-toolbar-overflow" style={{ display: compact ? undefined : 'none' }}>
-                            {p.onOpenWorkspace && (
-                                <DropdownMenuItem disabled={p.disabled || p.unavailable || !p.workspaceAvailable} onSelect={p.onOpenWorkspace}>
-                                    {t('ConnectedWorkspace.OpenWorkspace')}
-                                </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem disabled={!p.canWork || p.disabled} onSelect={p.onContinue}>
+                        )}
+                        {compact && (
+                            <Button variant="ghost" disabled={!p.canWork || p.disabled} onClick={p.onContinue}>
                                 {t('Continue')}
-                            </DropdownMenuItem>
-                            {p.editing && (
-                                <DropdownMenuSub>
-                                    <DropdownMenuSubTrigger disabled={!p.editorReady}>{r('InsertComponent')}</DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent>
-                                        {(['metric', 'chart', 'table'] as const).map(type => (
-                                            <DropdownMenuItem key={type} onSelect={() => p.onInsert(type)}>
-                                                {r(type === 'metric' ? 'Metric' : type === 'chart' ? 'Chart' : 'Table')}
-                                            </DropdownMenuItem>
-                                        ))}
-                                    </DropdownMenuSubContent>
-                                </DropdownMenuSub>
-                            )}
-                            <DropdownMenuSub>
-                                <DropdownMenuSubTrigger disabled={!p.canExport}>{t('Export')}</DropdownMenuSubTrigger>
-                                <DropdownMenuSubContent>{exports}</DropdownMenuSubContent>
-                            </DropdownMenuSub>
-                        </div>
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                            </Button>
+                        )}
+                        {compact && p.editing && (
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="ghost" disabled={!p.editorReady}>
+                                        {r('InsertComponent')}
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent>
+                                    {(['metric', 'chart', 'table'] as const).map(type => (
+                                        <DropdownMenuItem key={type} onSelect={() => p.onInsert(type)}>
+                                            {r(type === 'metric' ? 'Metric' : type === 'chart' ? 'Chart' : 'Table')}
+                                        </DropdownMenuItem>
+                                    ))}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        )}
+                        {compact && (
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="ghost" disabled={!p.canExport}>
+                                        {t('Export')}
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent>{exports}</DropdownMenuContent>
+                            </DropdownMenu>
+                        )}
+                    </PopoverContent>
+                </Popover>
             )}
         </header>
     );

@@ -9,13 +9,16 @@ import { reportEmbeds, resolvedReport } from '@/lib/work-documents/report-core';
 import { canonicalValue } from '@/lib/work-documents/workspace-presentation';
 import { publishableItems, projectPublication, type ReaderSelection, type ReaderControls } from '@/lib/work-documents/report-publication';
 import { resolveOrganizationAccess, type OrganizationAccess } from './authz';
+import { resolveBackgroundAccess } from './authz/background';
 
 export type Grant = NonNullable<Awaited<ReturnType<DBService['reportShares']['findGrant']>>>;
 export type RefreshSnapshot = { revision: number; content: WorkDocumentContent; capturedAt: Date };
 export const shareDenied = () => new DatabaseError('Shared content unavailable.', 403);
 
-export function canPublish(access: OrganizationAccess | null) {
-    return Boolean(access?.isMember && access.permissions.report?.read && access.permissions.report.write && access.permissions.exports?.run);
+export function canPublish(access: OrganizationAccess | null, kind: Grant['kind']) {
+    const report = access?.permissions.report;
+    const allowed = kind === 'member' || kind === 'organization' ? report?.shareInternal : report?.sharePublic;
+    return Boolean(access?.isMember && report?.read && report.write && allowed);
 }
 
 export function effectiveActions(access: OrganizationAccess, actions: GrantAction[]) {
@@ -24,44 +27,70 @@ export function effectiveActions(access: OrganizationAccess, actions: GrantActio
         if (action === 'download') return p.exports.run;
         if (action === 'ask') return p.work.read && p.work.write;
         if (action === 'edit') return p.report.write;
-        if (action === 'external' || action === 'embed') return !isDesktopRuntime() && canPublish(access);
-        if (action === 'delegate') return canPublish(access);
+        if (action === 'external' || action === 'embed') return !isDesktopRuntime() && canPublish(access, 'link');
+        if (action === 'delegate') return canPublish(access, 'member');
         return action === 'subscribe';
     });
 }
 
-export async function readerActions(grant: Grant, userId: string) {
+export async function readerActions(grant: Grant, userId: string, resolveAccess = resolveOrganizationAccess) {
     if (grant.kind !== 'member' && grant.kind !== 'organization') throw shareDenied();
     if (grant.kind === 'member' && grant.recipient !== userId) throw shareDenied();
-    const access = await resolveOrganizationAccess(grant.organizationId, userId);
+    const access = await resolveAccess(grant.organizationId, userId);
     if (!access?.isMember || access.organizationId !== grant.organizationId || access.userId !== userId || !access.permissions.report?.read) throw shareDenied();
     return effectiveActions(access, grant.grantConfig.actions ?? []);
 }
 
-/** A delegation is one level only, with the same resources and a subset of the original actions. */
-export async function checkPublisher(db: DBService, grant: Grant) {
-    const access = await resolveOrganizationAccess(grant.organizationId, grant.userId);
-    if (!canPublish(access) || access?.organizationId !== grant.organizationId || access.userId !== grant.userId) throw shareDenied();
-    const { parentId, delegatedBy } = grant.grantConfig;
-    if (!parentId) return;
-    const parent = await db.reportShares.findGrant({ organizationId: grant.organizationId, shareId: parentId });
-    if (!parent || parent.grantConfig.parentId || !delegatedBy || parent.documentId !== grant.documentId || parent.revision !== grant.revision || parent.userId !== grant.userId)
-        throw shareDenied();
-    const active = await readerActions(parent, delegatedBy);
-    if (!active.includes(grant.kind === 'link' ? 'external' : grant.kind === 'embed' ? 'embed' : 'delegate') || grant.grantConfig.actions?.some(action => !active.includes(action)))
-        throw shareDenied();
+export function delegationAction(kind: Grant['kind']) {
+    return kind === 'link' ? 'external' : kind === 'embed' ? 'embed' : 'delegate';
 }
 
-export async function requireGrant(db: DBService, organizationId: string, shareId: string) {
+/** A delegation is one level only, with the same resources and a subset of the original actions. */
+export async function checkPublisher(db: DBService, grant: Grant, resolveAccess = resolveOrganizationAccess) {
+    const access = await resolveAccess(grant.organizationId, grant.userId);
+    if (!canPublish(access, grant.kind) || access?.organizationId !== grant.organizationId || access.userId !== grant.userId) throw shareDenied();
+    const { parentId, delegatedBy } = grant.grantConfig;
+    // Recompute the author's ceiling on every read. Removing export permission must
+    // stop downloads and attachments without invalidating a view-only grant.
+    let actions = (grant.grantConfig.actions ?? []).filter(action => {
+        if (action === 'download') return access.permissions.exports.run;
+        if (action === 'external' || action === 'embed') return canPublish(access, 'link');
+        if (action === 'delegate') return canPublish(access, 'member');
+        return true;
+    });
+    if (parentId) {
+        const parent = await db.reportShares.findGrant({ organizationId: grant.organizationId, shareId: parentId });
+        if (
+            parent?.sourceKind !== 'document' ||
+            grant.sourceKind !== 'document' ||
+            grant.kind === 'organization' ||
+            !canPublish(access, parent.kind) ||
+            parent.grantConfig.parentId ||
+            !delegatedBy ||
+            parent.documentId !== grant.documentId ||
+            parent.revision !== grant.revision ||
+            parent.layout !== grant.layout ||
+            parent.userId !== grant.userId
+        )
+            throw shareDenied();
+        const active = await readerActions(parent, delegatedBy, resolveAccess);
+        // Losing the audience permission blocks the link. Optional actions can shrink independently.
+        if (!active.includes(delegationAction(grant.kind))) throw shareDenied();
+        actions = actions.filter(action => active.includes(action));
+    }
+    return { ...grant, actions, grantConfig: { ...grant.grantConfig, actions } };
+}
+
+export async function requireGrant(db: DBService, organizationId: string, shareId: string, resolveAccess = resolveOrganizationAccess) {
     const grant = await db.reportShares.findGrant({ organizationId, shareId });
     if (!grant) throw shareDenied();
-    await checkPublisher(db, grant);
-    return grant;
+    return checkPublisher(db, grant, resolveAccess);
 }
 
 /** The approved report defines display fields and layouts. A refresh can replace rows only. */
 async function presentationSource(db: DBService, grant: Grant, refresh?: RefreshSnapshot) {
     const { organizationId, userId, documentId, revision } = grant;
+    if (grant.sourceKind !== 'document' || !documentId) throw shareDenied();
     const saved = await db.workDocuments.getVersion({ organizationId, userId, documentId, revision });
     if (saved.archivedAt || saved.status !== 'ready') throw shareDenied();
     const batch = grant.grantConfig.follow ? (refresh ?? (await db.reportAutomation.latestBatch({ organizationId, documentId, revision }))) : null;
@@ -174,6 +203,13 @@ export async function grantPath(grant: Grant) {
     return '/report-share/' + (await decrypt(grant.encryptedToken));
 }
 
+// Scheduled deliveries have no HTTP session. Recheck all parties using the job's workspace.
+export async function requireDeliveryGrant(db: DBService, organizationId: string, shareId: string) {
+    const grant = await requireGrant(db, organizationId, shareId, resolveBackgroundAccess.bind(null, db));
+    if (grant.sourceKind !== 'document') throw shareDenied();
+    return grant;
+}
+
 export async function resolveShareDelivery(
     db: DBService,
     input: {
@@ -187,18 +223,19 @@ export async function resolveShareDelivery(
         refresh?: RefreshSnapshot;
     },
 ) {
-    const grant = await requireGrant(db, input.organizationId, input.shareId);
+    const resolveAccess = resolveBackgroundAccess.bind(null, db);
+    const grant = await requireGrant(db, input.organizationId, input.shareId, resolveAccess);
     const { kind, documentId, revision, title, version, expiresAt, grantConfig } = grant;
-    if (kind === 'embed' || !grantConfig.actions?.includes('subscribe')) throw shareDenied();
+    if (grant.sourceKind !== 'document' || kind === 'embed' || !grantConfig.actions?.includes('subscribe')) throw shareDenied();
     const configuringOwner = grant.userId === input.userId;
-    if (!configuringOwner && !(await readerActions(grant, input.userId)).includes('subscribe')) throw shareDenied();
+    if (!configuringOwner && !(await readerActions(grant, input.userId, resolveAccess)).includes('subscribe')) throw shareDenied();
     let canDownload = grantConfig.actions.includes('download');
     if (kind !== 'link') {
         const address = input.recipientEmail ? await db.reportShares.member(input.organizationId, input.recipientEmail.trim()) : null;
         if (input.recipientEmail && (!address || (input.recipientUserId && input.recipientUserId !== address.userId))) throw shareDenied();
         const reader = input.recipientUserId ?? address?.userId;
         if (!reader || (!configuringOwner && reader !== input.userId)) throw shareDenied();
-        const allowed = await readerActions(grant, reader);
+        const allowed = await readerActions(grant, reader, resolveAccess);
         if (!allowed.includes('subscribe')) throw shareDenied();
         canDownload = allowed.includes('download');
     }

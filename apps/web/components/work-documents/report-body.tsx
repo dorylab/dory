@@ -9,16 +9,19 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 import type { ReportCanvasBlock } from '@dory/shared/types/report-workspace';
 import type { WorkDocumentContent, WorkEvidence, WorkVisual } from '@dory/shared/types/work-document';
-import { createPaginatedRowModel, flexRender, globalFilteringFeature, rowPaginationFeature, tableFeatures, useTable, type SortingState } from '@tanstack/react-table';
+import { createPaginatedRowModel, flexRender, globalFilteringFeature, rowPaginationFeature, tableFeatures, useTable } from '@tanstack/react-table';
 import { sortableTableFeatures } from '@/components/@dory/ui/sticky-data-table/features';
 import { Pencil } from 'lucide-react';
 import { normalizeLocale } from '@dory/i18n/locale-storage';
 import { useLocale, useTranslations } from 'next-intl';
 
+import { completeRows } from '@/lib/work-documents/report-explore';
 import { reportMetrics } from '@/lib/work-documents/format';
 import { escapeHtml, renderWorkMarkdown, workTableFormatter, workVisualHtml } from '@/lib/work-documents/render';
 import { canvasBlocks } from '@/lib/work-documents/report-canvas';
+import { slideTableRows } from '@/lib/work-documents/report-layout';
 import { reportOutline, editableReport, parseReport, resolvedReport } from '@/lib/work-documents/report-core';
+import { useSnapshotTable } from './report-snapshot-context';
 
 const ReportChart = dynamic(() => import('./report-chart'));
 
@@ -82,13 +85,23 @@ const snapshotTableFeatures = tableFeatures({
     paginatedRowModel: createPaginatedRowModel(),
 });
 
-export function SnapshotTable({ evidence, compact = false, content }: { evidence: WorkEvidence; compact?: boolean; content?: WorkDocumentContent }) {
+export function SnapshotTable({
+    placementId,
+    evidence,
+    compact = false,
+    content,
+    tableOffset,
+}: {
+    placementId?: string;
+    tableOffset?: number;
+    evidence: WorkEvidence;
+    compact?: boolean;
+    content?: WorkDocumentContent;
+}) {
     const display = useMemo(() => workTableFormatter(evidence, content), [evidence, content]);
     const t = useTranslations('WorkDocuments.Report');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
-    const [sorting, setSorting] = useState<SortingState>([]);
-    const [filter, setFilter] = useState('');
-    const [visibility, setVisibility] = useState<Record<string, boolean>>({});
+    const { sorting, setSorting, filter, setFilter, visibility, setVisibility } = useSnapshotTable(placementId);
     const columns = useMemo(
         () =>
             evidence.columns.map(column => ({
@@ -99,6 +112,9 @@ export function SnapshotTable({ evidence, compact = false, content }: { evidence
             })),
         [evidence.columns, display],
     );
+    const pageSize = 25;
+    const searchable = evidence.rows.length > pageSize || !!filter;
+    const selectColumns = searchable || evidence.columns.length > 6;
     const table = useTable({
         features: snapshotTableFeatures,
         data: evidence.rows,
@@ -107,26 +123,31 @@ export function SnapshotTable({ evidence, compact = false, content }: { evidence
         onSortingChange: setSorting,
         onGlobalFilterChange: setFilter,
         onColumnVisibilityChange: setVisibility,
-        initialState: { pagination: { pageIndex: 0, pageSize: 25 } },
+        initialState: { pagination: { pageIndex: 0, pageSize } },
         globalFilterFn: 'includesString',
     });
-    if (compact)
+    if (compact) {
+        // Apply the same filters, sorting and visibility before slicing each slide.
+        const offset = tableOffset ?? 0;
+        const rows = table.getPrePaginatedRowModel().rows;
+        const shown = rows.slice(offset, offset + slideTableRows);
+        const total = filter ? rows.length : evidence.rowCount;
         return (
             <div>
                 <div className="work-table-scroll" tabIndex={0}>
                     <table>
                         <thead>
                             <tr>
-                                {evidence.columns.map(column => (
-                                    <th key={column}>{column}</th>
+                                {table.getVisibleLeafColumns().map(column => (
+                                    <th key={column.id}>{column.id}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody>
-                            {evidence.rows.slice(0, 5).map((row, index) => (
-                                <tr key={index}>
-                                    {evidence.columns.map(column => (
-                                        <td key={column}>{display(column, row[column])}</td>
+                            {shown.map(row => (
+                                <tr key={row.id}>
+                                    {row.getVisibleCells().map(cell => (
+                                        <td key={cell.id}>{display(cell.column.id, cell.getValue())}</td>
                                     ))}
                                 </tr>
                             ))}
@@ -134,25 +155,37 @@ export function SnapshotTable({ evidence, compact = false, content }: { evidence
                     </table>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                    {evidenceT('DisplayRange', { shown: Math.min(5, evidence.rows.length), total: evidence.rowCount ?? evidence.rows.length })}
+                    {tableOffset === undefined ? (
+                        evidenceT('DisplayRange', { shown: shown.length, total: total ?? rows.length })
+                    ) : (
+                        <>
+                            {tableOffset + 1}–{tableOffset + shown.length}
+                            {total !== null && ' / ' + total}
+                        </>
+                    )}
                 </p>
             </div>
         );
+    }
     return (
         <div>
-            <div className="flex flex-wrap items-center gap-3">
-                <Input className="max-w-xs" value={filter} onChange={event => setFilter(event.target.value)} placeholder={t('Filter')} aria-label={t('Filter')} />
-                <details>
-                    <summary className="cursor-pointer text-sm">{t('Columns')}</summary>
-                    <div className="flex flex-wrap gap-3 py-2">
-                        {table.getAllLeafColumns().map(column => (
-                            <label key={column.id} className="text-sm">
-                                <input type="checkbox" className="accent-primary" checked={column.getIsVisible()} onChange={column.getToggleVisibilityHandler()} /> {column.id}
-                            </label>
-                        ))}
-                    </div>
-                </details>
-            </div>
+            {selectColumns && (
+                <div className="flex flex-wrap items-center gap-3">
+                    {searchable && (
+                        <Input className="max-w-xs" value={filter} onChange={event => setFilter(event.target.value)} placeholder={t('Filter')} aria-label={t('Filter')} />
+                    )}
+                    <details>
+                        <summary className="cursor-pointer text-sm">{t('Columns')}</summary>
+                        <div className="flex flex-wrap gap-3 py-2">
+                            {table.getAllLeafColumns().map(column => (
+                                <label key={column.id} className="text-sm">
+                                    <input type="checkbox" className="accent-primary" checked={column.getIsVisible()} onChange={column.getToggleVisibilityHandler()} /> {column.id}
+                                </label>
+                            ))}
+                        </div>
+                    </details>
+                </div>
+            )}
             <div className="work-table-scroll" tabIndex={0}>
                 <table>
                     <thead>
@@ -186,15 +219,17 @@ export function SnapshotTable({ evidence, compact = false, content }: { evidence
                 </table>
             </div>
             {evidence.rowCount === 0 ? <p className="py-2 text-sm text-muted-foreground">{evidenceT('NoRows')}</p> : null}
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <Button size="sm" variant="outline" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
-                    {t('Previous')}
-                </Button>
-                {table.state.pagination.pageIndex + 1} / {Math.max(1, table.getPageCount())} · {t('Rows', { count: table.getFilteredRowModel().rows.length })}
-                <Button size="sm" variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
-                    {t('Next')}
-                </Button>
-            </div>
+            {table.getPageCount() > 1 && (
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                    <Button size="sm" variant="outline" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
+                        {t('Previous')}
+                    </Button>
+                    {table.state.pagination.pageIndex + 1} / {Math.max(1, table.getPageCount())} · {t('Rows', { count: table.getFilteredRowModel().rows.length })}
+                    <Button size="sm" variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
+                        {t('Next')}
+                    </Button>
+                </div>
+            )}
         </div>
     );
 }
@@ -226,15 +261,19 @@ export function ReportComponentEdit({ visual, onEdit, inline }: { visual: WorkVi
 }
 
 export function ReportVisual({
+    placementId,
     content,
     visual,
     evidence,
     onEditComponent,
     onPointSelect,
+    tableOffset,
     compact = false,
 }: {
+    placementId?: string;
     content?: WorkDocumentContent;
     compact?: boolean;
+    tableOffset?: number;
     onPointSelect?: (value: string) => void;
     visual: WorkVisual;
     evidence: WorkEvidence;
@@ -242,6 +281,7 @@ export function ReportVisual({
 }) {
     const t = useTranslations('WorkDocuments.Report');
     const evidenceT = useTranslations('WorkDocuments.Evidence');
+    const dashboardT = useTranslations('ReportDashboard');
     return (
         <figure className="report-wide group relative min-w-0 space-y-3" data-visual={visual.id}>
             {onEditComponent && <ReportComponentEdit visual={visual} onEdit={() => onEditComponent(visual.id)} />}
@@ -261,26 +301,18 @@ export function ReportVisual({
                     ))}
                 </div>
             ) : visual.type === 'chart' ? (
-                <ReportChart visual={visual} evidence={evidence} onPointSelect={onPointSelect} />
+                <ReportChart placementId={placementId} visual={visual} evidence={evidence} onPointSelect={onPointSelect} />
             ) : (
-                <SnapshotTable content={content} evidence={evidence} compact={compact} />
+                <SnapshotTable placementId={placementId} content={content} evidence={evidence} compact={compact} tableOffset={tableOffset} />
             )}
-            <div className={compact ? 'hidden' : 'mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground'}>
-                <span>
-                    {evidence.attachmentSource?.files
-                        .map(file => file.filename)
-                        .filter((name, index, all) => all.indexOf(name) === index)
-                        .join(', ') ||
-                        evidence.connectionName ||
-                        evidence.title}
-                    {' · '}
-                    {new Date(evidence.capturedAt).toLocaleString()}
-                    {' · '}
+            {!compact && !completeRows(evidence) && (
+                <p className="text-xs text-muted-foreground">
+                    {evidence.truncated && dashboardT('preview') + ' · '}
                     {evidence.rowCount == null
                         ? evidenceT('UnknownRange', { shown: evidence.rows.length })
                         : evidenceT('DisplayRange', { shown: evidence.rows.length, total: evidence.rowCount })}
-                </span>
-            </div>
+                </p>
+            )}
         </figure>
     );
 }
@@ -365,17 +397,20 @@ export function ReportBody({
         if (from < key + body.length) chunks.push(renderProse(editable.body!.slice(from, key + body.length), from));
         return <div key={'section-' + key}>{chunks}</div>;
     };
+    const occurrences = new Map<string, number>();
     for (const component of parsed.components) {
         sections.push(prose(editable.body!.slice(offset, component.start), offset));
         const visual = prepared.visuals.find(item => item.id === component.visualId)!;
+        const occurrence = occurrences.get(visual.id) ?? 0;
+        occurrences.set(visual.id, occurrence + 1);
         const evidence = prepared.evidence.find(item => item.artifactId === visual.evidenceId);
         if (!evidence) return <p role="alert">Missing report snapshot.</p>;
         sections.push(
             <div key={component.start} id={'visual:' + visual.id} className="group relative">
                 {!content.format && !onOpenSql && !onEditComponent ? (
-                    <div dangerouslySetInnerHTML={{ __html: workVisualHtml(visual, evidence, true, locale, prepared) }} />
+                    <div dangerouslySetInnerHTML={{ __html: workVisualHtml(visual, evidence, !renderActions, locale, prepared) }} />
                 ) : (
-                    <ReportVisual content={prepared} visual={visual} evidence={evidence} onEditComponent={onEditComponent} />
+                    <ReportVisual placementId={'v_' + occurrence + '_' + visual.id} content={prepared} visual={visual} evidence={evidence} onEditComponent={onEditComponent} />
                 )}
                 {renderActions && <div className="absolute top-0 right-0 z-10">{renderActions(visual)}</div>}
                 {!renderActions && onOpenSql && (

@@ -32,6 +32,7 @@ export type ChartResultCardProps = {
     onSave?: (presentation: ChartPresentation | null) => Promise<void>;
     organizationId?: string;
     interactive?: boolean;
+    seriesVisibility?: { isHidden: (index: number) => boolean; toggle: (index: number) => void };
     onPointSelect?: (value:string)=>void;
 };
 const COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
@@ -45,11 +46,12 @@ function IconHint({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, organizationId, interactive = true, onPointSelect }: ChartResultCardProps) {
+export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, organizationId, interactive = true, onPointSelect, seriesVisibility }: ChartResultCardProps) {
     const t = useTranslations('DoryUI.ChartResult');
     const locale = useLocale();
     const [view, setView] = useState<'chart' | 'data' | 'source'>('chart');
     const [hidden, setHidden] = useState<string[]>([]);
+    const isHidden = (key: string, index: number) => seriesVisibility?.isHidden(index) ?? hidden.includes(key);
     const [editing, setEditing] = useState(false);
     const [exporting, setExporting] = useState(false);
     const [error, setError] = useState('');
@@ -129,7 +131,7 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                     chartType={result.chartType}
                     chartConfig={config}
                     chartColors={palette}
-                    aggregated={{ ...plot, ...(onPointSelect?{data:plot.data.map(datum=>({...datum,__xFilter:{col:x,kind:'exact',raw:datum.xLabel}}))}:{}), series: plot.series.filter(item => !hidden.includes(item.key)) }}
+                    aggregated={{ ...plot, ...(onPointSelect?{data:plot.data.map(datum=>({...datum,__xFilter:{col:x,kind:'exact',raw:datum.xLabel}}))}:{}), series: plot.series.filter((item, index) => !isHidden(item.key, index)) }}
                     effectiveGroupKey={NONE_VALUE}
                     xAxisLabel={result.options?.xAxisLabel ?? x ?? ''}
                     yAxisLabel={result.options?.yAxisLabel ?? plot.series[0]?.label ?? ''}
@@ -145,13 +147,13 @@ export function ChartResultCard({ result, variant = 'card', onFollowUp, onSave, 
                               {String(row[x ?? ''])}
                           </span>
                       ))
-                    : plot.series.map(item => (
+                    : plot.series.map((item, index) => (
                           <button
                               type="button"
                               key={item.key}
-                              className={`flex items-center gap-2 rounded px-2 py-1 text-xs focus-visible:outline focus-visible:outline-ring ${hidden.includes(item.key) ? 'opacity-40' : ''}`}
-                              aria-pressed={!hidden.includes(item.key)}
-                              onClick={() => setHidden(previous => (previous.includes(item.key) ? previous.filter(key => key !== item.key) : [...previous, item.key]))}
+                              className={`flex items-center gap-2 rounded px-2 py-1 text-xs focus-visible:outline focus-visible:outline-ring ${isHidden(item.key, index) ? 'opacity-40' : ''}`}
+                              aria-pressed={!isHidden(item.key, index)}
+                              onClick={() => seriesVisibility ? seriesVisibility.toggle(index) : setHidden(previous => (previous.includes(item.key) ? previous.filter(key => key !== item.key) : [...previous, item.key]))}
                           >
                               <span className="size-2 rounded-sm" style={{ backgroundColor: colors[item.key] }} />
                               {item.label ?? item.key}

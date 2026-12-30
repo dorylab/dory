@@ -29,6 +29,7 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { AddKnowledgeDocumentDialog } from './add-knowledge-document-dialog';
 import { ReportEditReview } from './report-edit-review';
 import { ReportLayoutPicker, ReportLayoutView, VisualActions, type ReportPrompt } from './report-layout-view';
+import { SnapshotScope } from './report-snapshot-context';
 import { ReportPublishButton } from './report-publish';
 import { ReportRefresh } from './report-refresh';
 import { ReportSaveAsButton } from './report-save-as';
@@ -492,7 +493,7 @@ export function WorkReport({
         onSql: reportEditing && workspace ? openAt : undefined,
         onEvidence: openEvidence,
     };
-    return (
+    const article = (
         <article className="report-surface h-full min-w-0 overflow-auto bg-background text-foreground" data-testid="work-report">
             {evidenceSelection ? (
                 <ReportEvidencePanel
@@ -558,6 +559,7 @@ export function WorkReport({
                     </AlertDialogContent>
                 </AlertDialog>
                 <ReportToolbar
+                    moreActions={!isEditing && !viewUnavailable && <ReportPublishButton document={document} layout={layout} disabled={busy || restore.isPending} />}
                     layout={layout}
                     canEdit={Boolean(reportEditing && permissions?.report?.write)}
                     canWork={Boolean(permissions?.work?.write)}
@@ -644,7 +646,6 @@ export function WorkReport({
                                             />
                                         )}
                                         <ReportAutomationButton documentId={document.id} revision={document.revision} layout={layout} disabled={busy || restore.isPending} />
-                                        <ReportPublishButton document={document} layout={layout} disabled={busy || restore.isPending} />
                                         {reportEditing && <ReportSaveAsButton document={document} chatId={activeChatId} onSaved={onCopy} disabled={busy || restore.isPending} />}
                                     </div>
                                 </>
@@ -816,4 +817,5 @@ export function WorkReport({
             </div>
         </article>
     );
+    return <SnapshotScope identity={document.id + ':' + document.revision}>{article}</SnapshotScope>;
 }

@@ -1,4 +1,5 @@
 'use client';
+import { useAiAvailability } from '@/lib/client/ai-availability';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -175,6 +176,7 @@ function SharedDetail({ id, conversation, identity }: { id: string; conversation
     const canEdit = useWorkReportStage('P1');
     const interactive = useWorkReportStage('P3');
     const path = '/api/shared-reader/' + encodeURIComponent(id);
+    const ai = useAiAvailability();
     const t = useTranslations('ReportGrant');
     const p = useTranslations('ReportPublish');
     const client = useQueryClient();
@@ -182,7 +184,8 @@ function SharedDetail({ id, conversation, identity }: { id: string; conversation
     const key = ['shared-reader', organization, id, identity, selection];
     const detail = useQuery<Detail>({
         queryKey: key,
-        placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === organization && previousQuery.queryKey[2] === id ? previous : undefined),
+        placeholderData: (previous, previousQuery) =>
+            previousQuery?.queryKey[1] === organization && previousQuery.queryKey[2] === id && previousQuery.queryKey[3] === identity ? previous : undefined,
         queryFn: async ({ signal }) => {
             const item = await request<Detail>(path, signal);
             if (!selection) return item;
@@ -311,9 +314,9 @@ function SharedDetail({ id, conversation, identity }: { id: string; conversation
                     ))}
                     <form
                         className="grid gap-2"
-                        onSubmit={e => {
+                        onSubmit={async e => {
                             e.preventDefault();
-                            if (question.trim() && !ask.isPending) ask.mutate();
+                            if (question.trim() && !ask.isPending && (await ai.confirm({ toast: true }))) ask.mutate();
                         }}
                     >
                         <Textarea

@@ -34,3 +34,18 @@ test('viewer and data analyst have independent work, reports, SQL and exports', 
     const enabled: OrganizationCapability[] = ['report.read'];
     assert.deepEqual(setFeatureGrants({}, enabled, enabled), { report: ['read'] });
 });
+
+test('internal and public sharing are independent and never implied by export or report editing', () => {
+    const sharing = (grants: OrganizationGrants) => (grants.report ?? []).filter(value => value.startsWith('share'));
+    for (const grants of [builtinGrants.owner, builtinGrants.admin]) assert.deepEqual(sharing(grants), ['shareInternal', 'sharePublic']);
+    assert.deepEqual(sharing(builtinGrants.dataAnalyst), ['shareInternal']);
+    for (const grants of [builtinGrants.viewer, builtinGrants.member]) assert.deepEqual(sharing(grants), []);
+    const legacy: OrganizationGrants = { report: ['read', 'write'], exports: ['run'] };
+    assert.deepEqual(sharing(legacy), []);
+    for (const name of ['shareInternal', 'sharePublic'] as const) {
+        const caps: OrganizationCapability[] = [`report.${name}`];
+        const updated = setFeatureGrants(legacy, caps, caps);
+        assert.deepEqual(sharing(updated), [name]);
+        assert.deepEqual(setFeatureGrants(updated, caps, []), legacy);
+    }
+});

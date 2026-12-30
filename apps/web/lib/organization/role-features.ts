@@ -27,6 +27,8 @@ export const mainFeatures = [
     toggle('Export', 'exports.run'),
 ];
 export const moreFeatures = [
+    toggle('ShareInternal', 'report.shareInternal'),
+    toggle('SharePublic', 'report.sharePublic'),
     feature('Compare', level('View', 'comparison.read'), level('Edit', 'comparison.read', 'comparison.write')),
     feature('Artifacts', level('View', 'artifact.read'), level('Edit', 'artifact.read', 'artifact.write')),
     toggle('History', 'runHistory.read'),

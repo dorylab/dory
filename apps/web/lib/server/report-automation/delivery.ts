@@ -3,7 +3,7 @@ import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type { DeliveryPlan, DeliveryPreview } from '@dory/shared/types/report-automation';
 import { parse, type DefaultTreeAdapterMap } from 'parse5';
 
-import { requireGrant, resolveShareDelivery, shareDenied, type RefreshSnapshot } from '@/lib/server/share-delivery';
+import { requireDeliveryGrant, resolveShareDelivery, shareDenied, type RefreshSnapshot } from '@/lib/server/share-delivery';
 import { invalidTarget } from './transport';
 
 type Node = DefaultTreeAdapterMap['node'];
@@ -31,7 +31,7 @@ export function origin(plan: DeliveryPlan) {
     return url.origin;
 }
 export async function authorizedPublication(db: DBService, owner: Owner, plan: DeliveryPlan, refresh?: RefreshSnapshot) {
-    const grant = await requireGrant(db, owner.organizationId, plan.shareId);
+    const grant = await requireDeliveryGrant(db, owner.organizationId, plan.shareId);
     if (grant.grantRevision !== plan.grantRevision || grant.documentId !== owner.documentId || plan.revision !== grant.revision || !!grant.grantConfig.follow !== plan.follow)
         throw shareDenied();
     if (plan.channel !== 'inbox' && !plan.groupApproved) throw shareDenied();
@@ -47,7 +47,7 @@ export async function authorizedPublication(db: DBService, owner: Owner, plan: D
         includeContent: plan.formats.some(f => f !== 'link'),
         includeAttachment: plan.formats.some(f => f === 'pdf' || f === 'image'),
     });
-    const current = await requireGrant(db, owner.organizationId, plan.shareId);
+    const current = await requireDeliveryGrant(db, owner.organizationId, plan.shareId);
     if (current.grantRevision !== grant.grantRevision) throw shareDenied();
     return publication;
 }

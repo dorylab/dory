@@ -17,6 +17,7 @@ import {
     Keyboard,
     Palette,
     Search,
+    Share2,
     ShieldCheck,
     SquareTerminal,
     Users,
@@ -47,6 +48,7 @@ type Section = {
 
 const sections: Section[] = [
     { slug: 'profile', label: 'Profile', icon: CircleUserRound, group: 'Personal' },
+    { slug: 'sharing', label: 'ShareConnection', icon: Share2, group: 'Personal' },
     { slug: 'appearance', label: 'Appearance', icon: Palette, group: 'Personal' },
     { slug: 'editor', label: 'Editor', icon: Code, group: 'Personal' },
     { slug: 'data', label: 'Data', icon: Database, group: 'Personal' },
@@ -66,6 +68,7 @@ const sections: Section[] = [
 
 export function OrganizationSettingsShell({ guest, showBilling, children }: { guest: boolean; showBilling: boolean; children: ReactNode }) {
     const t = useTranslations('DoryUI.Settings');
+    const sharing = useTranslations('ShareConnection');
     const extensions = useTranslations('UserExtensions');
     const { organization } = useParams<{ organization: string }>();
     const segment = useSelectedLayoutSegment();
@@ -77,13 +80,19 @@ export function OrganizationSettingsShell({ guest, showBilling, children }: { gu
     const desktop = isDesktopRuntime();
     const active = sections.find(item => item.slug === segment);
     const visible = sections.filter(section => {
+        if (section.slug === 'sharing') return desktop;
         if (section.slug === 'billing') return showBilling && member && !guest;
         if (section.group !== 'Workspace') return true;
         if (!member || (desktop && section.directory)) return false;
         if (guest && !(desktop && member.source === 'local')) return false;
         return !section.capability || hasCapability(member.permissions, section.capability);
     });
-    const label = (section: Section) => (section.label === 'Skills' || section.label === 'ExternalMcp' ? extensions(section.label) : t(`Categories.${section.label}.Label`));
+    const label = (section: Section) =>
+        section.slug === 'sharing'
+            ? sharing('Title')
+            : section.label === 'Skills' || section.label === 'ExternalMcp'
+              ? extensions(section.label)
+              : t(`Categories.${section.label}.Label`);
     const href = (slug: string) => `/${organization}/settings/${slug}`;
     const general = visible.find(section => section.slug === 'organization');
     const navigation = visible.filter(section => !section.directory || !general);

@@ -128,8 +128,10 @@ const nextConfig = {
           }
         : undefined,
     logging: {
-        // Next's development request logger otherwise prints the token-bearing email links.
-        incomingRequests: { ignore: [/^\/(?:api\/auth\/)?(?:verify-email|reset-password)(?:[/?]|$)/] },
+        // Sign-in callbacks can contain the same bearer address as a direct visit.
+        incomingRequests: {
+            ignore: [/^\/(?:api\/auth\/)?(?:verify-email|reset-password)(?:[/?]|$)/, /report-share(?:\/|%2f)/i, /^\/report-sharing\/authorize(?:[/?]|$)/],
+        },
         fetches: {
             fullUrl: true,
         },

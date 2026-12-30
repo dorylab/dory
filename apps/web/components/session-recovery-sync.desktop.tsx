@@ -3,6 +3,8 @@
 import * as React from 'react';
 import { useParams, useRouter } from 'next/navigation';
 
+import { useMutation } from '@tanstack/react-query';
+import { shareConnectionRequest } from '@/lib/work-documents/share-connection';
 import { authClient } from '@/lib/auth-client';
 import { refreshDesktopAuthSnapshot } from '@/lib/client/desktop-auth-snapshot';
 import { resolveMcpRecoveryOrganizationSlugOrId } from '@/lib/client/mcp-recovery';
@@ -57,6 +59,7 @@ function buildAuthSnapshotSignature(input: { userId?: string | null; activeOrgan
 export function SessionRecoverySync({ initialUserId = null, initialActiveOrganizationId = null, initialOrganizationId = null }: SessionRecoverySyncProps) {
     const { data: session } = authClient.useSession();
     const router = useRouter();
+    const { mutate: wakeRevocations } = useMutation({ mutationFn: () => shareConnectionRequest({ action: 'wake' }) });
     const params = useParams<{ organization?: string }>();
     const organizationSlugOrId = resolveMcpRecoveryOrganizationSlugOrId({
         initialOrganizationId,
@@ -180,7 +183,10 @@ export function SessionRecoverySync({ initialUserId = null, initialActiveOrganiz
         };
 
         void refreshSnapshot(true);
-        const onReconnect = () => void refreshSnapshot(true);
+        const onReconnect = () => {
+            wakeRevocations();
+            void refreshSnapshot(true);
+        };
         window.addEventListener('online', onReconnect);
         window.addEventListener('focus', onFocus);
         document.addEventListener('visibilitychange', onVisibilityChange);
@@ -191,7 +197,7 @@ export function SessionRecoverySync({ initialUserId = null, initialActiveOrganiz
             window.removeEventListener('focus', onFocus);
             document.removeEventListener('visibilitychange', onVisibilityChange);
         };
-    }, [initialUserId, router]);
+    }, [initialUserId, router, wakeRevocations]);
 
     return null;
 }

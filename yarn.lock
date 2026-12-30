@@ -25700,6 +25700,7 @@ __metadata:
     "@tanstack/react-query": "npm:^5.108.4"
     "@tanstack/react-table": "npm:^9.3.7"
     "@tanstack/react-virtual": "npm:^3.13.23"
+    "@tanstack/table-core": "npm:9.3.7"
     "@tiptap/core": "npm:3.35.3"
     "@tiptap/extension-image": "npm:3.35.3"
     "@tiptap/extension-link": "npm:3.35.3"

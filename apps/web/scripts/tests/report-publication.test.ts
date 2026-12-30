@@ -215,6 +215,70 @@ test('PGlite enforces individual grants, publisher access, fixed versions, origi
     await database.insert(schema.workDocuments).values({ ...owner, ...cityBase, id: cityId, creationKey: 'cities' });
     await database.insert(schema.workDocumentVersions).values({ ...cityBase, documentId: cityId, source: 'user' });
     const cityBody = { ...body, scope: cities, itemIds: cityOptions.itemIds, allowFilter: true, simulationId: 'v_0_sales' };
+    await t.test('approved snapshots share a strict projection across local and hosted grants and recheck rights at read time', async () => {
+        const { storeSnapshot, prepareSnapshot, uploadInput, changeSnapshot } = await import('@/lib/server/report-sharing/snapshots');
+        const { snapshotItems } = await import('@/lib/work-documents/report-snapshot');
+        const items = snapshotItems(content, 'document', {});
+        const text = items.find(item => item.kind === 'text' && !item.blocked);
+        assert.ok(text);
+        const preview = await prepareSnapshot(db, target, { title: 'May summary', layout: 'document', locale: 'en', revision: 4, selection: { itemIds: [text.id] } });
+        assert.match(preview.html, /Private notes/);
+        assert.doesNotMatch(preview.html, /secret-query|Hidden cost|private_orders/);
+        const base = { snapshot: preview.snapshot, days: 7, revision: 4 };
+        const publicOptions = { kind: 'link', actions: ['download'] };
+        const payload = uploadInput.parse({ ...base, options: publicOptions });
+        assert.throws(() => uploadInput.parse({ ...base, options: { kind: 'link', actions: ['ask'] } }));
+        assert.throws(() => uploadInput.parse({ ...base, options: publicOptions, snapshot: { ...base.snapshot, sql: 'private' } }));
+        const operationId = crypto.randomUUID();
+        const link = await storeSnapshot(db, alice, operationId, payload, null);
+        assert.equal((await storeSnapshot(db, alice, operationId, payload, null)).path, link.path);
+        assert.equal((await read(link.path + '?download=1')).status, 200);
+        await assert.rejects(changeSnapshot(db, admin, link.shareId, { action: 'copy' }));
+        await assert.rejects(changeSnapshot(db, alice, link.shareId, { action: 'rights', actions: ['ask'], grantRevision: 1 }));
+        const limited = uploadInput.parse({ ...base, options: { kind: 'member', email: 'bob@example.test', actions: [] } });
+        const onlyRead = await storeSnapshot(db, alice, crypto.randomUUID(), limited, documentId);
+        assert.equal((await read(onlyRead.path)).status, 303);
+        assert.equal((await read(onlyRead.path, 'admin')).status, 404);
+        assert.equal((await read(onlyRead.path, 'bob')).status, 200);
+        assert.equal((await read(onlyRead.path + '?download=1', 'bob')).status, 404);
+        assert.deepEqual((await openShared({ db, access: bob, shareId: onlyRead.shareId })).actions, []);
+        const member = await storeSnapshot(
+            db,
+            alice,
+            crypto.randomUUID(),
+            uploadInput.parse({ ...base, options: { kind: 'member', email: 'admin@example.test', actions: ['ask'] } }),
+            null,
+        );
+        const ctx = { db, access: admin, shareId: member.shareId };
+        const work = await readerWork(ctx, { op: 'new' });
+        assert.ok(work);
+        await assert.rejects(
+            readerWork(ctx, { op: 'ask', id: work.work.id, revision: 1, question: 'Explain' }, async prompt => {
+                assert.match(prompt, /Private notes/);
+                assert.doesNotMatch(prompt, /secret-query|Hidden cost|private_orders|<style/);
+                await db.reportShares.revokeSent({ ...owner, shareId: member.shareId });
+                return 'late answer';
+            }),
+        );
+        const hostedMember = await storeSnapshot(db, alice, crypto.randomUUID(), limited, null);
+        await database.update(schema.organizationMembers).set({ role: 'dataAnalyst' }).where(eq(schema.organizationMembers.userId, 'alice'));
+        try {
+            assert.equal((await read(link.path)).status, 404);
+            // This role still has internal sharing, but no source policy for the original Web document.
+            assert.equal((await read(onlyRead.path, 'bob')).status, 404);
+            assert.equal((await read(hostedMember.path, 'bob')).status, 200);
+            const sent = await db.reportShares.sent(owner);
+            assert.equal(sent.find(item => item.id === onlyRead.shareId)?.sourceAvailable, false);
+            assert.equal(sent.find(item => item.id === hostedMember.shareId)?.sourceAvailable, true);
+            await db.reportShares.revokeSent({ ...owner, shareId: hostedMember.shareId });
+            await db.reportShares.revokeOperation({ ...owner, operationId, sourceKind: 'desktop_snapshot' });
+        } finally {
+            await database.update(schema.organizationMembers).set({ role: 'admin' }).where(eq(schema.organizationMembers.userId, 'alice'));
+        }
+        assert.equal((await read(link.path)).status, 404);
+        await assert.rejects(storeSnapshot(db, alice, operationId, payload, null), { code: 410 });
+        await db.reportShares.revokeSent({ ...owner, shareId: onlyRead.shareId });
+    });
     await t.test('rollback blocks external reads, sharing and interactive copies while keeping authorized static access and revocation', async () => {
         const temporary = await publishReport(db, alice, documentId, body);
         const recipient = { db, access: admin, shareId: workspace.share.id };
@@ -269,15 +333,7 @@ test('PGlite enforces individual grants, publisher access, fixed versions, origi
         assert.deepEqual((await openShared({ db, access: editor, shareId: edit.share.id })).actions, ['ask', 'edit']);
         await assert.rejects(delegateShared({ db, access: editor, shareId: edit.share.id }));
         const writable = await publishReport(db, alice, cityId, { ...member, role: 'manager' });
-        assert.deepEqual((await openShared({ db, access: analyst, shareId: writable.share.id })).actions.sort(), [
-            'ask',
-            'delegate',
-            'download',
-            'edit',
-            'embed',
-            'external',
-            'subscribe',
-        ]);
+        assert.deepEqual((await openShared({ db, access: analyst, shareId: writable.share.id })).actions.sort(), ['ask', 'delegate', 'download', 'edit', 'subscribe']);
         const baseSettings = { ...member, actions: ['subscribe', 'download'] };
         const allowed = await publishReport(db, alice, cityId, baseSettings);
         const limited = await publishReport(db, alice, cityId, { ...baseSettings, email: 'bob@example.test' });
@@ -295,14 +351,18 @@ test('PGlite enforces individual grants, publisher access, fixed versions, origi
         const delegated = await delegateShared(managerCtx, 'admin@example.test', undefined, ['download', 'ask']);
         assert.deepEqual((await openShared({ db, access: admin, shareId: delegated.id })).actions, ['download', 'ask']);
         await assert.rejects(delegateShared(managerCtx, 'bob@example.test', undefined, ['edit']));
-        const restricted = await delegateShared(managerCtx, undefined, 'https://portal.example.test');
+        await assert.rejects(delegateShared(managerCtx, undefined, 'https://portal.example.test'));
+        await assert.rejects(delegateShared(managerCtx));
+        const publisher = await publishReport(db, alice, cityId, { ...member, email: 'admin@example.test', role: 'manager' });
+        const publishCtx = { db, access: admin, shareId: publisher.share.id };
+        const restricted = await delegateShared(publishCtx, undefined, 'https://portal.example.test');
         assert.equal(restricted.kind, 'embed');
         assert.equal((await read(restricted.path)).status, 404);
         const frame = { 'sec-fetch-dest': 'iframe', referer: 'https://portal.example.test/' };
         assert.equal((await read(restricted.path, undefined, frame)).status, 200);
-        assert.ok((await openShared(managerCtx)).managed?.some(item => item.id === restricted.id));
+        assert.ok((await openShared(publishCtx)).managed?.some(item => item.id === restricted.id));
         await assert.rejects(withdrawShared(managerCtx, plain.share.id));
-        await withdrawShared(managerCtx, restricted.id);
+        await withdrawShared(publishCtx, restricted.id);
         assert.equal((await read(restricted.path, undefined, frame)).status, 404);
         const grant = await requireGrant(db, 'org', writable.share.id);
         const changed = await db.reportShares.updateGrant(
@@ -312,9 +372,59 @@ test('PGlite enforces individual grants, publisher access, fixed versions, origi
         await db.reportShares.updateGrant({ ...cityTarget, shareId: grant.id, grantRevision: changed.grantRevision }, { grantConfig: grant.grantConfig });
         assert.equal((await read(delegated.path, 'admin')).status, 404);
         const child = await delegateShared(managerCtx, 'bob@example.test');
-        for (const result of [plain, edit, writable, allowed, limited]) await db.reportShares.revoke({ ...cityTarget, shareId: result.share.id });
+        for (const result of [plain, edit, writable, allowed, limited, publisher]) await db.reportShares.revoke({ ...cityTarget, shareId: result.share.id });
         assert.equal((await read(child.path, 'bob')).status, 404);
         await assert.rejects(openShared(managerCtx));
+    });
+    await t.test('delegation follows current export rights and permits withdrawal after losing publishing access', async () => {
+        const role = 'publisher-no-export';
+        await database.insert(schema.organizationRole).values({
+            organizationId: 'org',
+            role,
+            permission: JSON.stringify({ report: ['read', 'write', 'shareInternal'], work: ['read', 'write'] }),
+        });
+        const setRole = (role: string) => database.update(schema.organizationMembers).set({ role }).where(eq(schema.organizationMembers.userId, 'analyst'));
+        const parent = await publishReport(db, alice, cityId, { ...body, kind: 'organization', actions: ['delegate', 'ask', 'subscribe', 'download'] });
+        const shareId = parent.share.id;
+        const analyst = await db.organizations.resolveAccess('org', 'analyst');
+        assert.ok(analyst);
+        const sender = { db, access: analyst, shareId };
+        const colleague = { db, access: admin, shareId };
+        try {
+            const child = await delegateShared(sender, 'admin@example.test', undefined, ['download', 'ask', 'subscribe']);
+            const other = await delegateShared(colleague, 'bob@example.test');
+            const recipient = { db, access: admin, shareId: child.id };
+            const delivery = { ...owner, shareId: child.id, recipientUserId: 'admin', includeAttachment: true };
+            assert.equal((await read(child.path + '?download=1', 'admin')).status, 200);
+            assert.equal((await resolveShareDelivery(db, delivery)).canDownload, true);
+            await setRole(role);
+            assert.equal((await read(child.path, 'admin')).status, 200);
+            assert.equal((await read(child.path + '?download=1', 'admin')).status, 404);
+            assert.deepEqual((await openShared(recipient)).actions, ['ask', 'subscribe']);
+            await assert.rejects(resolveShareDelivery(db, delivery), { code: 403 });
+            await setRole('member');
+            const member = await db.organizations.resolveAccess('org', 'analyst');
+            assert.ok(member);
+            const reduced = { ...sender, access: member };
+            assert.equal((await read(child.path, 'admin')).status, 404);
+            await assert.rejects(delegateShared(reduced, 'bob@example.test'), { code: 403 });
+            const managed = (await openShared(reduced)).managed;
+            assert.deepEqual(
+                managed?.map(item => item.id),
+                [child.id],
+            );
+            assert.equal(managed?.[0].email, null);
+            await assert.rejects(withdrawShared(reduced, other.id), { code: 403 });
+            await assert.rejects(withdrawShared(colleague, child.id), { code: 403 });
+            await withdrawShared(reduced, child.id);
+            await setRole('dataAnalyst');
+            assert.equal((await read(child.path, 'admin')).status, 404);
+            assert.equal((await read(other.path, 'bob')).status, 200);
+        } finally {
+            await setRole('dataAnalyst');
+            await db.reportShares.revoke({ ...cityTarget, shareId });
+            await database.delete(schema.organizationRole).where(eq(schema.organizationRole.role, role));
+        }
     });
     await t.test('dynamic embed intersects signed portal identities with scope and rechecks all actions, downloads and continuations', async ui => {
         let origin = 'https://portal.example.test';

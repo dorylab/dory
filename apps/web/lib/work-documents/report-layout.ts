@@ -8,7 +8,12 @@ import { canvasBlocks } from './report-canvas';
 import { editableReport, parseReport, reportEmbeds, reportTagSource, resolvedReport } from './report-core';
 import { canonicalValue } from './workspace-presentation';
 
-export type LayoutItem = { block: ReportCanvasBlock; placement: ReportPlacement };
+export type LayoutItem = { block: ReportCanvasBlock; placement: ReportPlacement; tableOffset?: number };
+export const slideTableRows = 5;
+
+export function visibleReportItem(content: WorkDocumentContent, layout: ReportLayout, placement: ReportPlacement) {
+    return !placement.hidden && (!(content.layouts?.unified || layout === 'dashboard') || visiblePage(content, placement));
+}
 
 export function reportColumns({ block, placement }: LayoutItem): number {
     return block.visualId ? (placement.columns ?? (placement.span ?? 4) * 3) : 12;
@@ -132,18 +137,19 @@ function autoArrange(items: LayoutItem[], content: WorkDocumentContent) {
 
 /** Saved layouts only contain references. New content remains visible, stale IDs never render. */
 export function reportLayoutItems(content: WorkDocumentContent, layout: ReportLayout) {
+    if (content.layouts?.unified) layout = 'dashboard';
     const { blocks, sourceIds, definitions, links } = blocksForLayout(content);
     const pending = new Map(blocks.map(block => [block.id, block]));
     // Detached visuals appear only on the layouts that still explicitly reference them.
-    if (layout !== 'document' && content.layouts?.[layout]) {
-        const retained = new Set(content.layouts[layout].map(item => item.id));
+    const saved = content.layouts?.[layout];
+    if (layout !== 'document' && saved) {
+        const retained = new Set(saved.map(item => item.id));
         for (const visual of content.visuals) {
             const id = 'v_0_' + visual.id;
             if (retained.has(id) && !pending.has(id)) pending.set(id, { id, kind: visual.type, title: visual.title, visualId: visual.id, source: reportTagSource(visual) });
         }
     }
     const items: LayoutItem[] = [];
-    const saved = content.layouts?.[layout];
     for (const placement of saved ?? []) {
         const block = pending.get(placement.id);
         if (!block) continue;
@@ -249,6 +255,45 @@ export function reconcileLayouts(previous: WorkDocumentContent, next: WorkDocume
         }
     }
     return result;
+}
+
+/** A slide boundary belongs to its whole row. A heading travels with its first row
+ * unless the author deliberately splits them. Large content stays scrollable. */
+export function unifiedSlides(items: LayoutItem[], tableRows?: (item: LayoutItem) => number) {
+    const rows = reportRows(items);
+    const pages: LayoutItem[][] = [];
+    let units = 0;
+    const height = (row: LayoutItem[]) =>
+        Math.max(
+            ...row.map(({ block }) => {
+                if (block.kind === 'section') return 1;
+                if (block.kind === 'metric') return 2;
+                if (block.kind === 'chart') return 6;
+                if (block.kind === 'table') return 8;
+                return Math.min(8, Math.ceil(block.source.length / 120) + 1);
+            }),
+        );
+    for (const [index, row] of rows.entries()) {
+        const size = height(row);
+        const next = rows[index + 1];
+        const heading = row[0].block.kind === 'section';
+        const following = heading && next && !next.some(item => item.placement.breakBefore) ? height(next) : 0;
+        const newPage =
+            !pages.length || row.some(item => item.placement.breakBefore) || row[0].placement.pageId !== rows[index - 1]?.[0].placement.pageId || units + size + following > 9;
+        if (newPage) {
+            pages.push([]);
+            units = 0;
+        }
+        const count = row.length === 1 && row[0].block.kind === 'table' && row[0].block.visualId ? (tableRows?.(row[0]) ?? 0) : 0;
+        if (count > slideTableRows) {
+            pages[pages.length - 1].push({ ...row[0], tableOffset: 0 });
+            for (let offset = slideTableRows; offset < count; offset += slideTableRows) {
+                pages.push([{ ...row[0], tableOffset: offset }]);
+            }
+        } else pages[pages.length - 1].push(...row);
+        units += size;
+    }
+    return pages;
 }
 
 export function reportSlides(items: LayoutItem[]) {

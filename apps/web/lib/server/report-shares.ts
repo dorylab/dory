@@ -111,8 +111,8 @@ function validateRights(kind: string, access: OrganizationAccess, actions: Grant
 
 export async function publishReport(db: DBService, access: OrganizationAccess, documentId: string, raw: unknown) {
     requireWorkReportStage('P4');
-    if (!canPublish(access)) throw new DatabaseError('Publishing access required.', 403);
     const input = request.parse(raw);
+    if (!canPublish(access, input.kind)) throw new DatabaseError('Publishing access required.', 403);
     if (input.allowFilter || input.simulationId || input.scenario || input.layout === 'slides') requireWorkReportStage('P3');
     const { organizationId, userId } = access;
     const { revision, title, layout, kind } = input;
@@ -186,7 +186,7 @@ export function manageReportShares(req: NextRequest, documentId: string) {
         return Response.json({ error: 'Expected JSON.' }, { status: 415 });
     return withOrganizationMember(async ({ db, access }) => {
         try {
-            if (!access?.permissions.report?.read) throw new DatabaseError('Report unavailable.', 403);
+            if (!access || (!access.permissions.report?.read && req.method !== 'DELETE')) throw new DatabaseError('Report unavailable.', 403);
             const target = { documentId, organizationId: access.organizationId, userId: access.userId };
             if (req.method === 'POST') {
                 const created = await publishReport(db, access, documentId, await req.json());
@@ -201,9 +201,9 @@ export function manageReportShares(req: NextRequest, documentId: string) {
                         z.object({ action: z.literal('preview'), email: z.string().trim().email().max(254), ...rights }).strict(),
                     ])
                     .parse(await req.json());
-                if (!canPublish(access)) throw shareDenied();
                 if (input.action !== 'events') requireWorkReportStage('P4');
                 if (input.action === 'preview') {
+                    if (!canPublish(access, 'member')) throw shareDenied();
                     await db.workDocuments.get(target);
                     const member = await db.reportShares.member(access.organizationId, input.email);
                     const recipient = member && (await resolveOrganizationAccess(access.organizationId, member.userId));
@@ -213,7 +213,8 @@ export function manageReportShares(req: NextRequest, documentId: string) {
                     return Response.json({ actions: effectiveActions(recipient, actions) }, { headers: { 'Cache-Control': 'private, no-store' } });
                 }
                 const grant = await requireGrant(db, access.organizationId, input.shareId);
-                if (grant.userId !== access.userId || grant.documentId !== documentId || grant.grantRevision !== input.grantRevision) throw shareDenied();
+                if (grant.sourceKind !== 'document' || grant.userId !== access.userId || grant.documentId !== documentId || grant.grantRevision !== input.grantRevision)
+                    throw shareDenied();
                 const details = { ...target, shareId: grant.id, grantRevision: input.grantRevision };
                 const reply = (result: unknown) => Response.json(result, { headers: { 'Cache-Control': 'private, no-store' } });
                 if (input.action === 'events') return reply({ events: await db.reportShares.events(grant.id) });
@@ -239,7 +240,18 @@ export function manageReportShares(req: NextRequest, documentId: string) {
                 return new Response(null, { status: 204 });
             }
             await db.workDocuments.get(target);
-            return Response.json({ shares: await db.reportShares.list(target) }, { headers: { 'Cache-Control': 'private, no-store' } });
+            const shares = await Promise.all(
+                (await db.reportShares.list(target)).map(async item => {
+                    try {
+                        const grant = await requireGrant(db, access.organizationId, item.id);
+                        return { ...item, actions: grant.grantConfig.actions };
+                    } catch (error) {
+                        if (!(error instanceof DatabaseError && [403, 404, 410].includes(error.code))) throw error;
+                        return { ...item, restricted: true, actions: [], email: null, origin: null };
+                    }
+                }),
+            );
+            return Response.json({ shares }, { headers: { 'Cache-Control': 'private, no-store' } });
         } catch (error) {
             if (error instanceof z.ZodError || error instanceof SyntaxError) return Response.json({ error: 'Invalid publication request.' }, { status: 400 });
             if (error instanceof DatabaseError) return Response.json({ error: error.message }, { status: error.code });
@@ -338,16 +350,16 @@ export async function readReportShare(req: Request, token: string, identifyReade
     if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) return denied();
     const db = await getDBService();
     const tokenHash = digest(token);
-    const grant = await db.reportShares.resolve(tokenHash);
-    if (!grant) return denied();
-    const cfg = grant.grantConfig;
-    let actions = cfg.actions ?? [];
+    const stored = await db.reportShares.resolve(tokenHash);
+    if (!stored) return denied();
     let reader: string | undefined;
     let scope;
     let subject: string | undefined;
-    let until = Math.min(grant.expiresAt.getTime(), Date.now() + 15 * 60000);
+    let until = Math.min(stored.expiresAt.getTime(), Date.now() + 15 * 60000);
     try {
-        await checkPublisher(db, grant);
+        const grant = await checkPublisher(db, stored);
+        const cfg = grant.grantConfig;
+        let actions = cfg.actions ?? [];
         let form: FormData | undefined;
         if (req.method === 'POST') {
             const length = Number(headers.get('content-length'));
@@ -383,6 +395,9 @@ export async function readReportShare(req: Request, token: string, identifyReade
         const download = action === 'download' || new URL(req.url).searchParams.has('download');
         if (grant.kind === 'member' || grant.kind === 'organization') {
             reader = await identifyReader();
+            if (!reader && grant.sourceKind !== 'document' && req.method === 'GET' && !download) {
+                return new Response(null, { status: 303, headers: { ...readHeaders, Location: '/sign-in?callbackURL=' + encodeURIComponent('/report-share/' + token) } });
+            }
             if (!reader || (prior && reader !== prior.reader)) return denied();
             actions = await readerActions(grant, reader);
         }

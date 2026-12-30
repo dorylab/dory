@@ -12,6 +12,7 @@ import { reportLayoutItems, reportSlides } from './report-layout';
 
 export type ReportShareKind = 'member' | 'organization' | 'link' | 'embed';
 export type ReportShareSummary = {
+    restricted?: boolean;
     id: string;
     kind: ReportShareKind;
     version: number;

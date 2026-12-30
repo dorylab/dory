@@ -26,22 +26,25 @@ import {
     projectDashboardVisual,
     visiblePage,
 } from '@/lib/work-documents/report-dashboard';
-import { completeRows, dimensions, type ReportFilter } from '@/lib/work-documents/report-explore';
+import { completeRows, type ReportFilter } from '@/lib/work-documents/report-explore';
 import type { LayoutItem } from '@/lib/work-documents/report-layout';
+import { snapshotTableRows } from '@/lib/work-documents/report-snapshot';
 
 import { ReportComponentEdit, ReportVisual } from './report-body';
 import { ReportFilters } from './report-explore';
 import { ScenarioPanel } from './report-explore';
 import { SimulationPanel } from './report-simulation';
+import { useSnapshotTables } from './report-snapshot-context';
 
 export type ReaderContext = { documentId: string; revision: number; ownerId: string; historical: boolean };
 type ReaderRequest = { authorization: string; source: WorkEvidence; input: ExploreReportInput };
 type SourceState = { value: WorkEvidence; loading: boolean; error: boolean; unsupported?: boolean; mode?: ExploreReportInput['mode'] };
 
-export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], reader?: ReaderContext | 'preview') {
+export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], reader?: ReaderContext | 'preview', refreshed = false) {
     // Editing can drill into the local snapshot, but must never issue a query
     // against a different, previously saved revision.
     const context = reader === 'preview' ? undefined : reader;
+    const tables = useSnapshotTables();
     const t = useTranslations('ReportDashboard');
     const organizationId = useOrganizationId();
     const access = useCurrentOrganizationAccess();
@@ -99,6 +102,9 @@ export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], 
         })),
     });
     const state = (source: WorkEvidence, chosen?: ReportFilter[]): SourceState => {
+        // An explicitly selected refresh batch owns its rows. Keep the original reader's
+        // temporary queries subscribed so returning from the presentation restores them.
+        if (refreshed) return { value: source, loading: false, error: false };
         const i = pending.findIndex(
             request =>
                 request.source.artifactId === source.artifactId &&
@@ -285,10 +291,36 @@ export function useDashboard(content: WorkDocumentContent, items: LayoutItem[], 
             </div>
         );
     };
-    return { content, activeTab, interactive, pages, filters, currentItems, active, config, toolbar, controls, state, visualSource, ownPlacement, canRead };
+    // Requeries are only in the reader's memory. The server cannot recreate them
+    // from the saved report or safely substitute its original, unfiltered rows.
+    const unavailableIds = visible.flatMap(({ block, placement }) => {
+        if (!interactive && (placement.binding?.sourceVisualId || placement.binding?.metric)) return [placement.id];
+        const source = visualSource(placement.binding?.sourceVisualId ?? block.visualId);
+        return source && state(source).mode ? [placement.id] : [];
+    });
+    return {
+        content,
+        authorization,
+        activeTab,
+        interactive,
+        pages,
+        filters,
+        currentItems,
+        active,
+        all,
+        tables,
+        unavailableIds,
+        config,
+        toolbar,
+        controls,
+        state,
+        visualSource,
+        ownPlacement,
+        canRead,
+    };
 }
-export const reportCardClass = 'min-w-0 rounded-lg border bg-card p-4 text-card-foreground shadow-xs';
 export type DashboardState = ReturnType<typeof useDashboard>;
+export const reportCardClass = 'min-w-0 rounded-lg border bg-card p-4 text-card-foreground shadow-xs';
 
 function Drilldown({ source, path, columns, setPath }: { source: WorkEvidence; path: string[]; columns: string[]; setPath: (values: string[]) => void }) {
     const t = useTranslations('ReportDashboard');
@@ -335,17 +367,41 @@ function Drilldown({ source, path, columns, setPath }: { source: WorkEvidence; p
         </div>
     );
 }
+function dashboardProjection(item: LayoutItem, visual: WorkVisual, state: DashboardState) {
+    const binding: DashboardBinding | undefined = item.placement.binding;
+    const sourceId = binding?.sourceVisualId ?? visual.id;
+    const original = state.visualSource(sourceId);
+    if (!original) return;
+    const chosen = mappedFilters(original, state.config, state.active, binding);
+    const loaded = state.state(original, chosen);
+    const source = loaded.value;
+    const projected = projectDashboardVisual(visual, source, binding, state.config, state.active, loaded.mode === 'requery' && original.rowCount !== 1);
+    const unavailable = projected.status === 'missing' || projected.status === 'empty' || projected.status === 'partial';
+    return { binding, sourceId, original, chosen, loaded, source, projected, unavailable };
+}
+
+export function dashboardTableRows(item: LayoutItem, state: DashboardState) {
+    const visual = state.content.visuals.find(candidate => candidate.id === item.block.visualId);
+    if (visual?.type !== 'table') return 0;
+    const result = dashboardProjection(item, visual, state);
+    if (!result || result.unavailable || result.loaded.loading || result.loaded.error) return 0;
+    const view = state.tables?.find(table => table.id === item.placement.id);
+    return view?.search ? snapshotTableRows(result.projected.source, view).length : result.projected.source.rows.length;
+}
+
 export function DashboardCard({
     item,
     visual,
     state,
     actions,
+    presenting,
     onEditComponent,
 }: {
     item: LayoutItem;
     visual: WorkVisual;
     state: DashboardState;
     actions?: ReactNode;
+    presenting?: boolean;
     onEditComponent?: (visual: WorkVisual) => void;
 }) {
     const t = useTranslations('ReportDashboard');
@@ -358,27 +414,21 @@ export function DashboardCard({
             <div className="group relative min-w-0">
                 {edit}
                 {actions}
-                <ReportVisual visual={visual} evidence={evidence} />
+                <ReportVisual placementId={item.placement.id} visual={visual} evidence={evidence} />
             </div>
         ) : (
             <p className="text-muted-foreground text-sm">{t('missing')}</p>
         );
     }
-    const binding: DashboardBinding | undefined = item.placement.binding;
-    const sourceId = binding?.sourceVisualId ?? visual.id;
-    const original = state.visualSource(sourceId);
-    if (!original)
+    const projection = dashboardProjection(item, visual, state);
+    if (!projection)
         return (
             <div className="group relative min-w-0 text-sm text-muted-foreground">
                 {edit}
                 {t('missing')}
             </div>
         );
-    const chosen = mappedFilters(original, state.config, state.active, binding);
-    const loaded = state.state(original, chosen);
-    const source = loaded.value;
-    const projected = projectDashboardVisual(visual, source, binding, state.config, state.active, loaded.mode === 'requery' && original.rowCount !== 1);
-    const unavailable = projected.status === 'missing' || projected.status === 'empty' || projected.status === 'partial';
+    const { binding, sourceId, original, chosen, loaded, source, projected, unavailable } = projection;
     const filteredRows = projected.status === 'filtered' ? matchingRows(source, chosen) : null;
     const underlying = filteredRows ? { ...source, rows: filteredRows, rowCount: filteredRows.length } : source;
     const detailId = binding?.drill?.detailVisualId ?? sourceId;
@@ -399,7 +449,6 @@ export function DashboardCard({
         !detailState?.loading &&
         !detailState?.error;
     const drillData = canDrill && available && detailRows ? { ...available, rows: detailRows, rowCount: detailRows.length } : undefined;
-    const features = dimensions([underlying]);
     const range = dashboardDateRange(underlying, projected.status === 'filtered' && chosen.length > 0);
     const pointDrill =
         drillData &&
@@ -408,7 +457,7 @@ export function DashboardCard({
         <div className="group relative min-w-0">
             {edit}
             {actions}
-            {state.controls(sourceId, original, chosen, item.placement.id)}
+            {!presenting && state.controls(sourceId, original, chosen, item.placement.id)}
             {projected.unaffected || projected.status === 'unbound' ? <p className="mb-1 pr-8 text-xs text-muted-foreground">{explore('unbound')}</p> : null}
             {loaded.loading || loaded.error || unavailable ? (
                 <div role="status" className="space-y-2 py-5 text-sm">
@@ -428,33 +477,40 @@ export function DashboardCard({
             ) : (
                 <>
                     <ReportVisual
+                        placementId={item.placement.id}
                         content={state.content}
                         visual={projected.visual}
                         evidence={projected.source}
-                        onPointSelect={pointDrill ? value => setPath([value]) : undefined}
+                        compact={presenting}
+                        tableOffset={item.tableOffset}
+                        onPointSelect={!presenting && pointDrill ? value => setPath([value]) : undefined}
                     />
-                    <p className="mt-1 text-xs break-words text-muted-foreground">
-                        {completeRows(source) ? t('rows', { count: underlying.rows.length }) : t('preview')}
-                        {range.length ? ' · ' + range.join(' – ') : ''}
-                        {binding?.grain ? ' · ' + t('grain') + ' · ' + binding.grain : ''}
-                        {drillData && ' · ' + t('drill') + ' · ' + drill.join(' → ')}
-                        {features.length ? ' · ' + features.map(item => item.column).join(', ') : ''}
-                    </p>
-                    {drill.length > 0 && detail && detailId !== sourceId && detailPlacement && state.controls(detailId, detail, detailFilters, detailPlacement.id)}
-                    {drillData ? (
-                        <Drilldown source={drillData} columns={drill} path={path} setPath={setPath} />
-                    ) : (
-                        drill.length > 0 && <p className="text-xs text-muted-foreground">{t('noDetail')}</p>
+                    {!presenting && (
+                        <>
+                            {(range.length > 0 || binding?.grain || drillData) && (
+                                <p className="mt-1 text-xs break-words text-muted-foreground">
+                                    {[range.join(' – '), binding?.grain && t('grain') + ' · ' + binding.grain, drillData && t('drill') + ' · ' + drill.join(' → ')]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                </p>
+                            )}
+                            {drill.length > 0 && detail && detailId !== sourceId && detailPlacement && state.controls(detailId, detail, detailFilters, detailPlacement.id)}
+                            {drillData ? (
+                                <Drilldown source={drillData} columns={drill} path={path} setPath={setPath} />
+                            ) : (
+                                drill.length > 0 && <p className="text-xs text-muted-foreground">{t('noDetail')}</p>
+                            )}
+                            {(item.placement.scenario || visual.simulation) &&
+                                (sourceId !== visual.id || projected.unaffected || projected.status === 'unbound' ? (
+                                    <p className="text-muted-foreground text-xs">{t('missing')}</p>
+                                ) : (
+                                    <>
+                                        {item.placement.scenario && <ScenarioPanel key={source.capturedAt} source={underlying} initial={item.placement.scenario} />}
+                                        {visual.simulation && <SimulationPanel key={source.capturedAt} source={underlying} config={visual.simulation} />}
+                                    </>
+                                ))}
+                        </>
                     )}
-                    {(item.placement.scenario || visual.simulation) &&
-                        (sourceId !== visual.id || projected.unaffected || projected.status === 'unbound' ? (
-                            <p className="text-muted-foreground text-xs">{t('missing')}</p>
-                        ) : (
-                            <>
-                                {item.placement.scenario && <ScenarioPanel key={source.capturedAt} source={underlying} initial={item.placement.scenario} />}
-                                {visual.simulation && <SimulationPanel key={source.capturedAt} source={underlying} config={visual.simulation} />}
-                            </>
-                        ))}
                 </>
             )}
         </div>

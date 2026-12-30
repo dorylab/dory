@@ -1,6 +1,7 @@
 'use client';
 import { useWorkReportStage } from '@/components/work-documents/work-report-rollout';
 import {ReportAutomationButton} from './report-automation';
+import { SentReportShares } from './report-share-links';
 import { ReportMetricsButton } from './report-metrics';
 
 import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
@@ -35,6 +36,7 @@ export function WorkLibrary() {
     const sources = useConnections(organizationId, canListSources);
     const canCreateInWork = Boolean(permissions?.work?.read && permissions.work.write);
     const t = useTranslations('WorkDocuments');
+    const share = useTranslations('ReportShare');
     const grantT = useTranslations('ReportGrant');
     const locale = useLocale();
     const router = useRouter();
@@ -67,9 +69,13 @@ export function WorkLibrary() {
         ]);
     };
     const archive = useMutation({
-        mutationFn: (document: WorkDocumentSummary) => workRequest(`/api/work-documents/${document.id}`, { action: 'archive', archived: !document.archivedAt }),
-        onSuccess: async (_, document) => {
-            toast.success(t(document.archivedAt ? 'Library.Restored' : 'Library.Archived'));
+        networkMode: 'always',
+        mutationFn: (document: WorkDocumentSummary) =>
+            workRequest<{ pendingRevocation?: boolean }>(`/api/work-documents/${document.id}`, { action: 'archive', archived: !document.archivedAt }),
+        onSuccess: async (result, document) => {
+            if (result.pendingRevocation) toast.warning(share('revoking'));
+            else toast.success(t(document.archivedAt ? 'Library.Restored' : 'Library.Archived'));
+            void client.invalidateQueries({ queryKey: ['report-snapshots'] });
             await refresh(document.id);
         },
         onError: error => toast.error(error.message),
@@ -93,6 +99,7 @@ export function WorkLibrary() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h1 className="mr-auto text-2xl font-semibold">{t('Reports')}</h1>
                     <Button asChild size="sm" variant="outline"><Link href={`/${organization}/reports/shared`}>{grantT('shared')}</Link></Button>
+                    <SentReportShares />
                     <ReportMetricsButton />
                     <ReportAutomationButton />
                 </div>

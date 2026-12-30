@@ -29,11 +29,22 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/registry/new-york-v4/ui/dropdown-menu';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 
-import { DashboardCard, reportCardClass, useDashboard, type ReaderContext } from './report-dashboard';
+import { useSnapshotLayout } from './report-snapshot-context';
+import { DashboardCard, dashboardTableRows, type DashboardState, reportCardClass, useDashboard, type ReaderContext } from './report-dashboard';
 import { DashboardEditor, PlacementEditor } from './report-dashboard-editor';
 import { SimulationEditor, SimulationPanel } from './report-simulation';
 import { resolvedReport } from '@/lib/work-documents/report-core';
-import { moveReportSlide, reportColumns, reportLayoutItems, reportPairRatio, reportRows, reportSlides, type LayoutItem } from '@/lib/work-documents/report-layout';
+import {
+    moveReportSlide,
+    reportColumns,
+    reportLayoutItems,
+    reportPairRatio,
+    reportRows,
+    reportSlides,
+    unifiedSlides,
+    visibleReportItem,
+    type LayoutItem,
+} from '@/lib/work-documents/report-layout';
 
 import { ScenarioPanel } from './report-explore';
 import { ReportBlockView, ReportVisual } from './report-body';
@@ -94,7 +105,7 @@ export function ReportLayoutPicker({ layout, onChange }: { layout: ReportLayout;
                         variant="ghost"
                         aria-pressed={layout === key}
                         className={cn('h-7 gap-1 px-2 text-xs text-muted-foreground', layout === key && 'bg-background text-foreground shadow-xs hover:bg-background')}
-                        onClick={() => onChange(key)}
+                        onClick={() => onChange(key === 'slides' && layout === 'slides' ? 'document' : key)}
                     >
                         <Icon className="size-3.5" />
                         {t(key)}
@@ -289,38 +300,89 @@ export function ReportLayoutView(props: Props) {
         </div>
     );
     const overrides = frozen || batch ? { content: batch?.content ?? initial.content, onPrompt: undefined, onSql: undefined, onEvidence: undefined, onGroup: () => {} } : {};
-    return <LayoutContent {...props} {...overrides} banner={banner} />;
+    return (
+        <LayoutContent
+            {...props}
+            {...overrides}
+            context={frozen && context ? { ...context, revision: initial.revision ?? context.revision } : context}
+            batch={batch?.capturedAt}
+            banner={banner}
+        />
+    );
 }
 
-function LayoutContent({ content, layout, onArrange, onGroup, onEditComponent, context, onSimulation, onExit, banner, ...actions }: Props & { banner?: ReactNode }) {
+function LayoutContent({
+    content,
+    layout,
+    onArrange,
+    onGroup,
+    onEditComponent,
+    context,
+    onSimulation,
+    onExit,
+    banner,
+    batch,
+    ...actions
+}: Props & { banner?: ReactNode; batch?: string }) {
     const t = useTranslations('ReportLayouts');
     const dashboardT = useTranslations('ReportDashboard');
     const [page, setPage] = useState(0);
+    const presenting = layout === 'slides' && !onArrange;
+    const legacyDashboard = presenting && content.layouts?.defaultLayout === 'dashboard' && !content.layouts.slides;
+    const unified = !!content.layouts?.unified || legacyDashboard;
+    const usesDashboard = unified || layout === 'dashboard';
+    const [capture, setCapture] = useState<{ state: DashboardState; batch?: string }>();
     const stage = useRef<HTMLDivElement>(null);
     const result = useMemo(() => {
         try {
             const prepared = resolvedReport(content);
-            const { items, definitions } = reportLayoutItems(prepared, layout);
-            return { prepared, items, definitions, pages: reportSlides(items) };
+            const { items, definitions } = reportLayoutItems(prepared, legacyDashboard ? 'dashboard' : layout);
+            return { prepared, items, definitions };
         } catch {
             return null;
         }
-    }, [content, layout]);
-    const dashboard = useDashboard(
+    }, [content, layout, legacyDashboard]);
+    const reader = useDashboard(
         result?.prepared ?? content,
-        layout === 'dashboard' && result ? result.items : [],
-        layout === 'dashboard' && !onArrange ? (context ?? (onEditComponent ? 'preview' : undefined)) : undefined,
+        usesDashboard && result ? result.items : [],
+        usesDashboard && !onArrange ? (context ?? (onEditComponent ? 'preview' : undefined)) : undefined,
+        !!batch,
     );
+    // The reader and presenter stay mounted together. Capture the exact filters and query
+    // results in memory; late responses can update the reader but never a running presentation.
+    const hold = presenting && unified;
+    const valid = capture && capture.batch === batch && capture.state.authorization === reader.authorization;
+    if (hold && !valid) {
+        setCapture({ state: reader, batch });
+        setPage(0);
+    }
+    if (!hold && capture) {
+        setCapture(undefined);
+        setPage(0);
+    }
+    const dashboard = hold && valid ? capture.state : reader;
+    useSnapshotLayout(content, context?.revision, {
+        batch,
+        presentationPageId: presenting && unified ? dashboard.activeTab?.id : undefined,
+        filters: usesDashboard && dashboard.interactive ? dashboard.all : [],
+        unavailableIds: dashboard.unavailableIds,
+    });
     if (!result)
         return (
             <p role="alert" className="text-sm text-destructive">
                 {t('invalid')}
             </p>
         );
-    const { prepared, items, definitions, pages } = result;
+    const { prepared, items, definitions } = result;
+    const pages = !unified
+        ? reportSlides(items)
+        : !onArrange && !presenting
+          ? []
+          : unifiedSlides(onArrange ? items.filter(item => visibleReportItem(content, layout, item.placement)) : dashboard.currentItems, item =>
+                dashboardTableRows(item, dashboard),
+            );
     const current = Math.max(0, Math.min(page, pages.length - 1));
-    const presenting = layout === 'slides' && !onArrange;
-    const visible = onArrange ? items : presenting ? (pages[current] ?? []) : layout === 'dashboard' ? dashboard.currentItems : items.filter(item => !item.placement.hidden);
+    const visible = onArrange ? items : presenting ? (pages[current] ?? []) : usesDashboard ? dashboard.currentItems : items.filter(item => !item.placement.hidden);
     const config = content.layouts ?? { version: 1, defaultLayout: 'document' };
     const save = (placements: ReportPlacement[]) => onArrange?.({ ...config, [layout]: placements });
     const move = (from: number, to: number) => {
@@ -341,7 +403,6 @@ function LayoutContent({ content, layout, onArrange, onGroup, onEditComponent, c
             }),
         );
     };
-    const unified = layout === 'dashboard' && content.layouts?.unified;
     const rows = new Map(reportRows(visible, !!onArrange).flatMap(row => row.map(item => [item.placement.id, row] as const)));
     const grid = (
         <div
@@ -360,10 +421,11 @@ function LayoutContent({ content, layout, onArrange, onGroup, onEditComponent, c
                 const update = (patch: Partial<ReportPlacement>) => save(items.map((item, index) => (index === i ? { ...placement, ...patch } : item.placement)));
                 const element =
                     visual && evidence ? (
-                        layout === 'dashboard' && !onArrange ? (
+                        usesDashboard && !onArrange ? (
                             <DashboardCard
                                 key={JSON.stringify([dashboard.active, evidence.artifactId])}
-                                item={{ block, placement }}
+                                item={visible[i]}
+                                presenting={presenting}
                                 state={dashboard}
                                 visual={visual}
                                 actions={buttons}
@@ -372,7 +434,14 @@ function LayoutContent({ content, layout, onArrange, onGroup, onEditComponent, c
                         ) : (
                             <div className="relative">
                                 {buttons}
-                                <ReportVisual content={prepared} visual={visual} evidence={evidence} compact={presenting || !!onArrange} />
+                                <ReportVisual
+                                    placementId={placement.id}
+                                    tableOffset={visible[i].tableOffset}
+                                    content={prepared}
+                                    visual={visual}
+                                    evidence={evidence}
+                                    compact={presenting || !!onArrange}
+                                />
                                 {dashboard.interactive && (onArrange || placement.scenario) && (
                                     <ScenarioPanel
                                         key={JSON.stringify(placement.scenario)}
@@ -489,7 +558,7 @@ function LayoutContent({ content, layout, onArrange, onGroup, onEditComponent, c
     if (!presenting)
         return (
             <>
-                {layout === 'dashboard' && dashboard.toolbar()}
+                {usesDashboard && dashboard.toolbar()}
                 {grid}
             </>
         );

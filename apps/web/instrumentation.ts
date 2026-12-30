@@ -26,7 +26,27 @@ export async function register() {
                 await maintainImports(await getDBService());
             },
         );
-        const { isServerAppsEnabled, isMacWebDevelopment } = await import('@dory/shared/runtime');
+        const { isServerAppsEnabled, isMacWebDevelopment, getRuntimeForServer } = await import('@dory/shared/runtime');
+        let nextExpiry = Date.now();
+        startMaintenance(
+            'shareExpiry',
+            async () => nextExpiry,
+            async () => {
+                const more = await (await getDBService()).reportShares.cleanupExpired();
+                nextExpiry = Date.now() + (more ? 15_000 : 3600_000);
+            },
+        );
+        // Retire previously issued links even when publishing and automation are disabled.
+        if (getRuntimeForServer() === 'desktop') {
+            startMaintenance(
+                'shareRevocations',
+                async () => (await getDBService()).reportShares.devices.nextRevocationAt(),
+                async () => {
+                    const { retryShareRevocations } = await import('./lib/server/report-sharing/worker');
+                    await retryShareRevocations((await getDBService()).reportShares.devices);
+                },
+            );
+        }
         if (isServerAppsEnabled()) {
             if (isMacWebDevelopment()) {
                 const { trackAppPeer } = await import('./lib/server/apps/local-request');
@@ -45,6 +65,8 @@ export async function unregister() {
         const { stopMaintenance } = await import('./lib/server/maintenance');
         stopMaintenance('imports');
         stopMaintenance('reports');
+        stopMaintenance('shareRevocations');
+        stopMaintenance('shareExpiry');
         const { stopAppHost } = await import('./lib/server/apps/host');
         stopAppHost();
     }

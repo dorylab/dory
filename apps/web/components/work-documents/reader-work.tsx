@@ -1,4 +1,5 @@
 'use client';
+import { useAiAvailability } from '@/lib/client/ai-availability';
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -132,6 +133,7 @@ export function WorkSurface({ reference, children, onClose }: { reference: strin
 
 function ReaderConversation({ shareId, id, identity, organization, onClose }: { shareId: string; id: string; identity: string; organization: string; onClose: () => void }) {
     const interactive = useWorkReportStage('P3');
+    const ai = useAiAvailability();
     const t = useTranslations('ReportGrant');
     const client = useQueryClient();
     const key = ['reader-work', organization, identity, shareId, id];
@@ -232,9 +234,9 @@ function ReaderConversation({ shareId, id, identity, organization, onClose }: { 
             </div>
             <form
                 className="grid gap-2 border-t p-4"
-                onSubmit={e => {
+                onSubmit={async e => {
                     e.preventDefault();
-                    if (question.trim() && !busy) change.mutate({ ...target, op: 'ask', question });
+                    if (question.trim() && !busy && (await ai.confirm({ toast: true }))) change.mutate({ ...target, op: 'ask', question });
                 }}
             >
                 <p className="text-xs text-muted-foreground">{t('myHint')}</p>

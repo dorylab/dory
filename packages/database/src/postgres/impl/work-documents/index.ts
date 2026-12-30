@@ -865,12 +865,16 @@ export class PostgresWorkDocumentsRepository {
         });
     }
     async archive(input: Target & { archived: boolean }) {
-        const [row] = await this.db
-            .update(workDocuments)
-            .set({ archivedAt: input.archived ? new Date() : null, updatedAt: new Date() })
-            .where(this.owned(input))
-            .returning();
-        if (!row) throw new DatabaseError('Report not found.', 404);
-        return this.withVersion(row);
+        return this.db.transaction(async tx => {
+            // UPDATE locks the same document as a publication reservation. Its trigger also queues
+            // outstanding desktop operations before the archive becomes visible to other workers.
+            const [row] = await tx
+                .update(workDocuments)
+                .set({ archivedAt: input.archived ? new Date() : null, updatedAt: new Date() })
+                .where(this.owned(input))
+                .returning();
+            if (!row) throw new DatabaseError('Report not found.', 404);
+            return this.withVersion(row, tx);
+        });
     }
 }

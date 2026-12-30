@@ -7,36 +7,32 @@ import { user } from '../../schemas/auth-schema';
 import { chatSessions } from '../../schemas/chat';
 import { organizationMembers } from '../../schemas/organizations/organization-members';
 import { reportShareEvents, reportShares, shareReaderStates, workShares } from '../../schemas/report-shares';
-import { workDocuments, workDocumentVersions } from '../../schemas/work-documents';
+import { workDocuments } from '../../schemas/work-documents';
 import { historyOwner } from '../organization/history-access';
+import { ReportShareDevicesRepository } from './devices';
+import { active, ReportSnapshotRepository, revoked, summary } from './snapshots';
+import { lockReportSource, type ShareOwner } from './source';
 
 type Target = { userId: string; organizationId: string; documentId: string };
-type Snapshot = Omit<typeof reportShares.$inferInsert, 'id' | 'createdAt' | 'revokedAt'>;
-const summary = {
-    id: reportShares.id,
-    kind: reportShares.kind,
-    title: reportShares.title,
-    layout: reportShares.layout,
-    version: reportShares.version,
-    createdAt: reportShares.createdAt,
-    expiresAt: reportShares.expiresAt,
-    origin: reportShares.origin,
-    protected: sql<boolean>`${reportShares.passwordHash} is not null`,
-    grantRevision: reportShares.grantRevision,
-    actions: sql<string[]>`coalesce(${reportShares.grantConfig}->'actions', '[]'::jsonb)`,
-    role: sql<string>`coalesce(${reportShares.grantConfig}->>'role','viewer')`,
-    follow: sql<boolean>`coalesce(${reportShares.grantConfig}->>'follow','false')::boolean`,
-    dynamic: sql<boolean>`${reportShares.grantConfig}->'viewers' is not null`,
-};
-const revoked = () => ({ revokedAt: new Date(), html: '', passwordHash: null, encryptedToken: null, grantConfig: {} });
+type Snapshot = Omit<typeof reportShares.$inferInsert, 'id' | 'createdAt' | 'revokedAt' | 'documentId' | 'snapshot' | 'sourceKind'> & Target;
+type ManagedTarget = ShareOwner & { documentId: string | null };
 const childOf = (grantId: string) => sql`${reportShares.grantConfig}->>'parentId' = ${grantId}`;
 type Managed = Target & { parentId: string; actorId: string };
 const delegated = (input: Managed) => and(owned(input), childOf(input.parentId), sql`${reportShares.grantConfig}->>'delegatedBy' = ${input.actorId}`);
-const active = () => and(isNull(reportShares.revokedAt), gt(reportShares.expiresAt, sql`now()`));
-const owned = (input: Target) => and(eq(reportShares.organizationId, input.organizationId), eq(reportShares.userId, input.userId), eq(reportShares.documentId, input.documentId));
+const owned = (input: ManagedTarget) =>
+    and(
+        eq(reportShares.organizationId, input.organizationId),
+        eq(reportShares.userId, input.userId),
+        input.documentId === null ? isNull(reportShares.documentId) : eq(reportShares.documentId, input.documentId),
+    );
 
-export class PostgresReportSharesRepository {
-    constructor(private readonly db: PostgresDBClient) {}
+export class PostgresReportSharesRepository extends ReportSnapshotRepository {
+    readonly devices: ReportShareDevicesRepository;
+
+    constructor(db: PostgresDBClient) {
+        super(db);
+        this.devices = new ReportShareDevicesRepository(db);
+    }
 
     async member(organizationId: string, email: string) {
         const matches = await this.db
@@ -56,22 +52,7 @@ export class PostgresReportSharesRepository {
 
     async create(input: Snapshot, parentRevision?: number) {
         return this.db.transaction(async tx => {
-            const [source] = await tx
-                .select({ id: workDocuments.id })
-                .from(workDocuments)
-                .innerJoin(workDocumentVersions, eq(workDocumentVersions.documentId, workDocuments.id))
-                .where(
-                    and(
-                        eq(workDocuments.id, input.documentId),
-                        historyOwner(workDocuments, input.userId),
-                        eq(workDocuments.organizationId, input.organizationId),
-                        isNull(workDocuments.archivedAt),
-                        eq(workDocumentVersions.revision, input.revision),
-                        eq(workDocumentVersions.status, 'ready'),
-                    ),
-                )
-                .for('update', { of: workDocuments });
-            if (!source) throw new DatabaseError('Report unavailable.', 404);
+            await lockReportSource(tx, input);
             if (input.grantConfig?.parentId) {
                 if (!parentRevision || !input.grantConfig.delegatedBy) throw new DatabaseError('Grant unavailable.', 403);
                 const [parent] = await tx
@@ -80,6 +61,7 @@ export class PostgresReportSharesRepository {
                     .where(
                         and(
                             owned(input),
+                            eq(reportShares.sourceKind, 'document'),
                             eq(reportShares.id, input.grantConfig.parentId),
                             eq(reportShares.grantRevision, parentRevision),
                             eq(reportShares.revision, input.revision),
@@ -97,7 +79,10 @@ export class PostgresReportSharesRepository {
                 )
                     throw new DatabaseError('Grant unavailable.', 403);
             }
-            const [created] = await tx.insert(reportShares).values(input).returning(summary);
+            const [created] = await tx
+                .insert(reportShares)
+                .values({ ...input, sourceKind: 'document', snapshot: null })
+                .returning(summary);
             return created;
         });
     }
@@ -108,7 +93,7 @@ export class PostgresReportSharesRepository {
             .from(reportShares)
             .leftJoin(organizationMembers, eq(reportShares.memberId, organizationMembers.id))
             .leftJoin(user, eq(organizationMembers.userId, user.id))
-            .where(and(owned(input), active()))
+            .where(and(owned(input), eq(reportShares.sourceKind, 'document'), active()))
             .orderBy(desc(reportShares.createdAt));
     }
 
@@ -117,7 +102,7 @@ export class PostgresReportSharesRepository {
             const [parent] = await tx
                 .update(reportShares)
                 .set(revoked())
-                .where(and(owned(input), eq(reportShares.id, input.shareId), isNull(reportShares.revokedAt)))
+                .where(and(owned(input), eq(reportShares.sourceKind, 'document'), eq(reportShares.id, input.shareId), isNull(reportShares.revokedAt)))
                 .returning({ id: reportShares.id });
             if (parent)
                 await tx
@@ -164,6 +149,7 @@ export class PostgresReportSharesRepository {
         const [row] = await this.db
             .select({
                 ...summary,
+                sourceKind: reportShares.sourceKind,
                 documentId: reportShares.documentId,
                 revision: reportShares.revision,
                 grantConfig: reportShares.grantConfig,
@@ -173,7 +159,7 @@ export class PostgresReportSharesRepository {
                 recipient: organizationMembers.userId,
             })
             .from(reportShares)
-            .innerJoin(workDocuments, eq(workDocuments.id, reportShares.documentId))
+            .leftJoin(workDocuments, eq(workDocuments.id, reportShares.documentId))
             .leftJoin(
                 organizationMembers,
                 and(
@@ -182,11 +168,28 @@ export class PostgresReportSharesRepository {
                     or(isNull(organizationMembers.status), eq(organizationMembers.status, 'active')),
                 ),
             )
-            .where(and(key, active(), eq(workDocuments.organizationId, grant.organizationId), historyOwner(workDocuments, grant.userId), isNull(workDocuments.archivedAt)));
-        return row ? { ...row, ...grant } : null;
+            .where(
+                and(
+                    key,
+                    active(),
+                    or(
+                        and(eq(reportShares.sourceKind, 'desktop_snapshot'), isNull(reportShares.documentId)),
+                        and(
+                            inArray(reportShares.sourceKind, ['document', 'web_snapshot']),
+                            eq(workDocuments.organizationId, grant.organizationId),
+                            historyOwner(workDocuments, grant.userId),
+                            isNull(workDocuments.archivedAt),
+                        ),
+                    ),
+                ),
+            );
+        if (!row) return null;
+        if (row.sourceKind === 'desktop_snapshot') return { ...row, ...grant, sourceKind: row.sourceKind, documentId: null };
+        if (!row.documentId) return null;
+        return { ...row, ...grant, sourceKind: row.sourceKind, documentId: row.documentId };
     }
 
-    async updateGrant(input: Target & { shareId: string; grantRevision: number }, patch: Partial<Pick<Snapshot, 'tokenHash' | 'grantConfig' | 'encryptedToken'>>) {
+    async updateGrant(input: ManagedTarget & { shareId: string; grantRevision: number }, patch: Partial<Pick<Snapshot, 'tokenHash' | 'grantConfig' | 'encryptedToken'>>) {
         return this.db.transaction(async tx => {
             const [changed] = await tx
                 .update(reportShares)

@@ -172,6 +172,7 @@ test('organization role, invitations, transfer and revocation use live permissio
         const access = async () => (await (await invited.request.get('/api/organization/access', { params: { organizationId: org.id } })).json()).data.access;
         expect((await access()).permissions.sql).toEqual({ read: true, write: false });
         expect((await access()).permissions.exports.run).toBe(true);
+        expect((await access()).permissions.report).toMatchObject({ shareInternal: false, sharePublic: false });
         const runReadonly = await invited.request.post('/api/actions/execute', {
             data: { organizationId: org.id, actionId: 'query.readOnlyExecute', input: { connectionId, sql: 'SELECT value FROM sample' } },
         });
@@ -255,7 +256,9 @@ test('organization role, invitations, transfer and revocation use live permissio
         expect(mixed.status(), await mixed.text()).toBe(200);
         const read = await queryAsMember(prodId, 'SELECT value FROM sample');
         expect(read.status(), await read.text()).toBe(200);
-        expect((await queryAsMember(prodId, 'UPDATE sample SET value = 12')).status()).toBe(403);
+        // query.execute returns production guard failures on the individual statement.
+        const blocked = await queryAsMember(prodId, 'UPDATE sample SET value = 12');
+        expect((await blocked.json()).data.queryResultSets[0]).toMatchObject({ status: 'error', errorCode: 'ProductionWriteBlocked' });
         const checkProd = new Database(prodFile, { readonly: true });
         expect(checkProd.prepare('SELECT value FROM sample').pluck().get()).toBe(11);
         checkProd.close();
@@ -282,7 +285,10 @@ test('organization role, invitations, transfer and revocation use live permissio
         });
         expect(createReport.status(), await createReport.text()).toBe(200);
         const reportUrl = '/api/work-documents/' + (await createReport.json()).data.document.id;
+        const audiences = () => invited.request.patch(reportUrl + '/shares?snapshots=1', { data: {} });
+        expect(await (await audiences()).json()).toMatchObject({ internal: true, public: false });
         expect((await command('update-member-role', { memberId, role: 'viewer' })).ok()).toBe(true);
+        expect((await audiences()).status()).toBe(403);
         expect(await pages()).toEqual([403, 200]);
         expect((await invited.request.post('/api/chat/sessions', { data: { type: 'global' } })).status()).toBe(403);
         expect((await invited.request.post('/api/chat', { data: { messages: [] } })).status()).toBe(403);
@@ -350,6 +356,13 @@ test('organization role, invitations, transfer and revocation use live permissio
         expect(await pages()).toEqual([200, 403]);
         expect((await command('update-role', { roleName: key, data: { permission: { report: ['read'] } } })).ok()).toBe(true);
         expect(await pages()).toEqual([403, 200]);
+        for (const internal of [false, true]) {
+            for (const external of [false, true]) {
+                const report = ['read', 'write', ...(internal ? ['shareInternal'] : []), ...(external ? ['sharePublic'] : [])];
+                expect((await command('update-role', { roleName: key, data: { permission: { report } } })).ok()).toBe(true);
+                expect(await (await audiences()).json()).toMatchObject({ internal, public: external, download: false });
+            }
+        }
         for (const role of ['owner', ['member', 'viewer']]) expect((await command('update-member-role', { memberId, role })).ok()).toBe(false);
         expect((await command('update-member-role', { memberId, role: 'admin' })).ok()).toBe(true);
         const selfEdit = await invited.request.post('/api/auth/organization/update-member-role', { data: { organizationId: org.id, memberId, role: 'member' } });

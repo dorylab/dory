@@ -27,17 +27,22 @@ import { MemberRightsPreview, GrantRights, initialSettings, ManageShare, ScopeFi
 type Props = { document: WorkDocumentView; layout: ReportLayout; disabled?: boolean };
 
 export function ReportPublishButton({ document, layout, disabled }: Props) {
-    const t = useTranslations('ReportPublish');
+    const advancedLabel = useTranslations('ReportShare')('advanced');
     const permissions = useOrganizationPermissions();
     const [open, setOpen] = useState(false);
     if (!permissions?.report?.read) return null;
-    const canPublish = permissions.report.write && permissions.exports?.run && !disabled && !document.archivedAt && document.status === 'ready';
+    const canPublish =
+        permissions.report.write &&
+        (permissions.report.shareInternal || (!isDesktopRuntime() && permissions.report.sharePublic)) &&
+        !disabled &&
+        !document.archivedAt &&
+        document.status === 'ready';
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
                 <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" data-testid="report-publish">
                     <Share2 />
-                    {t('action')}
+                    {advancedLabel}
                 </Button>
             </DialogTrigger>
             {open && <PublicationDialog key={document.id + ':' + document.revision + ':' + layout} document={document} layout={layout} disabled={!canPublish} />}
@@ -52,7 +57,7 @@ function PublicationDialog({ document, layout, disabled }: Props) {
     const [selection, setSelection] = useState<ReaderSelection>({});
     const access = useOrganizationPermissions();
     const memberSettings = access?.work?.read && access.work.write ? { ...initialSettings, actions: ['ask' as const] } : initialSettings;
-    const [settings, updateSettings] = useState(memberSettings);
+    const [settings, updateSettings] = useState(access?.report.shareInternal ? memberSettings : initialSettings);
     const setSettings: typeof updateSettings = settings => {
         setSelection({});
         updateSettings(settings);
@@ -65,7 +70,7 @@ function PublicationDialog({ document, layout, disabled }: Props) {
     const client = useQueryClient();
     const queryKey = ['report-shares', organization, document.id];
     const endpoint = '/api/work-documents/' + encodeURIComponent(document.id) + '/shares';
-    const [kind, setKind] = useState<ReportShareKind>('member');
+    const [kind, setKind] = useState<ReportShareKind>(access?.report.shareInternal ? 'member' : 'link');
     const [target, setTarget] = useState('');
     const password = useRef<HTMLInputElement>(null);
     const [title, setTitle] = useState('');
@@ -208,7 +213,9 @@ function PublicationDialog({ document, layout, disabled }: Props) {
                                 </SelectTrigger>
                                 <SelectContent>
                                     {(['member', 'organization', 'link', 'embed'] as const)
-                                        .filter(key => !isDesktopRuntime() || key === 'member' || key === 'organization')
+                                        .filter(key =>
+                                            key === 'member' || key === 'organization' ? access?.report.shareInternal : !isDesktopRuntime() && access?.report.sharePublic,
+                                        )
                                         .map(key => (
                                             <SelectItem key={key} value={key}>
                                                 {t(key)}
@@ -343,7 +350,7 @@ function PublicationDialog({ document, layout, disabled }: Props) {
                                 {t('expires', { date: new Date(share.expiresAt).toLocaleString(locale) })}
                             </p>
                         </div>
-                        {sharing && share.kind !== 'embed' && share.actions?.includes('subscribe') && (
+                        {sharing && !share.restricted && share.kind !== 'embed' && share.actions?.includes('subscribe') && (
                             <ReportSubscribeButton
                                 external={share.kind === 'link'}
                                 canDownload={share.actions.includes('download')}
@@ -355,7 +362,7 @@ function PublicationDialog({ document, layout, disabled }: Props) {
                         <Button type="button" size="sm" variant="outline" disabled={revoke.isPending} onClick={() => revoke.mutate(share.id)}>
                             {t('revoke')}
                         </Button>
-                        {!disabled && <ManageShare share={share} endpoint={endpoint} queryKey={queryKey} />}
+                        {!disabled && !share.restricted && <ManageShare share={share} endpoint={endpoint} queryKey={queryKey} />}
                     </div>
                 ))}
             </section>

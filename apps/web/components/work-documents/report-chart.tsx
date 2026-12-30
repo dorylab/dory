@@ -9,8 +9,10 @@ import { ChartResultCard } from '@/components/@dory/ui/ai/charts-result';
 import { SqlResultChartPane } from '@/components/sql-workspace/sql-result-view';
 import { useWorkspaceChartSource } from '@/components/sql-workspace/workspace-result';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
+import { useSnapshotSeries } from './report-snapshot-context';
 
-export default function ReportChart({ visual, evidence, onPointSelect }: { visual: WorkVisual; evidence: WorkEvidence; onPointSelect?:(value:string)=>void }) {
+export default function ReportChart({ placementId, visual, evidence, onPointSelect }: { placementId?: string; visual: WorkVisual; evidence: WorkEvidence; onPointSelect?: (value: string) => void }) {
+    const visibility = useSnapshotSeries(placementId);
     if (visual.chartSpec) return <WorkspaceReportChart visual={visual} evidence={evidence} />;
     const chart = visual.chart!;
     const series = chart.yKeys ?? [{ key: chart.yKey!, label: chart.yKey! }];
@@ -23,6 +25,7 @@ export default function ReportChart({ visual, evidence, onPointSelect }: { visua
                     key={separate ? `series:${items[0].key}` : 'combined'}
                     variant="bare"
                     onPointSelect={onPointSelect}
+                    seriesVisibility={visibility && { isHidden: index => visibility.hidden.includes(items[index].key), toggle: index => visibility.toggle(items[index].key) }}
                     result={{
                         type: 'chart',
                         chartType: chart.type,
