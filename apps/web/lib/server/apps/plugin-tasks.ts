@@ -10,11 +10,19 @@ import { request, workPluginSources, pluginWriteAllowed } from './work-agent';
 const store = globalThis as typeof globalThis & { pluginTasks?: Map<string, PluginBatch> };
 const jobs = (store.pluginTasks ??= new Map<string, PluginBatch>());
 type Scope = { organizationId: string; userId: string; connectionId: string };
-export async function pluginTask(db: DBService, scope: Scope, input: unknown, expected?: string, session?: { appId: string; version: string; configVersion: number }) {
+export async function pluginTask(
+    db: DBService,
+    scope: Scope,
+    input: unknown,
+    expected?: string,
+    session?: { appId: string; version: string; configVersion: number; guestGuard?: () => boolean },
+) {
     const { organizationId, userId, connectionId } = scope;
     const args = pluginTaskRequest.parse(input);
     const owner = JSON.stringify([organizationId, userId, connectionId]);
     const access = async () => {
+        // Recheck before every scan, write and verification, including jobs running off-page.
+        if (session?.guestGuard && !session.guestGuard()) throw Error('FORBIDDEN');
         const rights = await resolveBackgroundAccess(db, organizationId, userId);
         if (!rights?.permissions.work?.write || !pluginWriteAllowed(connectionId)) throw Error('FORBIDDEN');
         return { ...rights, userId, organizationId };
