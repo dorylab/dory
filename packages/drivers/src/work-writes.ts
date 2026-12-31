@@ -113,7 +113,7 @@ export async function compileWorkWrites(driver: BaseConnection, raw: unknown): P
             return pg ? '$' + params.length : '?';
         };
         const definitions = (c: z.infer<typeof column>) => {
-            requireSupported((c.type === 'varchar') === (c.length !== undefined));
+            requireSupported(c.type === 'varchar' ? duck || c.length !== undefined : c.length === undefined);
             if (click) {
                 const kind = { integer: 'Int32', bigint: 'Int64', text: 'String', varchar: '', date: 'Date', timestamp: 'DateTime', boolean: 'Bool' }[c.type];
                 requireSupported(kind);

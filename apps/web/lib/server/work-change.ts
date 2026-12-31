@@ -4,6 +4,23 @@ import { z } from 'zod';
 type Operation = z.infer<typeof workWriteOperation>;
 type Cell = { column: string; value: unknown };
 
+// A counted insert may follow one requested CREATE, but never an unrelated write.
+export function matchesCountedInsert(operations: Operation[], expected: number, text: string) {
+    const create = operations[0]?.kind === 'createTable' ? operations[0] : undefined;
+    if (
+        create &&
+        (!/(?:创建|新建|建)\s*(?:一?张)?(?:新(?:的)?)?\s*(?:[`"\w.]+\s*)?表|\bcreate\s+(?:a\s+)?(?:new\s+)?table\b/i.test(text) ||
+            /(?:不要|禁止|无需|不允许)\s*(?:创建|新建|建)|\b(?:do not|don't|never)\s+create\b/i.test(text))
+    )
+        return false;
+    let count = 0;
+    for (const op of create ? operations.slice(1) : operations) {
+        if (op.kind !== 'insert' || (create && (op.table !== create.table || op.schema !== create.schema))) return false;
+        count += op.rows.length;
+    }
+    return count > 0 && count === expected;
+}
+
 // Restrict tool choice only for a single explicit command. The model must still
 // produce a valid operation that independently matches the user's exact operands.
 export function directWorkChange(text: string) {

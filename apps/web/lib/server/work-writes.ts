@@ -2,7 +2,7 @@ import { pluginWriteInput, singleRecordValues } from '@dory/app-host/work-agent'
 import { tool } from 'ai';
 import { verifyPluginWrite } from './work-plugin-verification';
 import { reviewable } from './work-action-approval';
-import { directWorkChange } from './work-change';
+import { directWorkChange, matchesCountedInsert } from './work-change';
 import { compileWorkWrites, executeWorkStep, workImportInput, workWriteInput } from '@dory/drivers/work-writes';
 import { newEntityId } from '@dory/shared/id';
 import type { WorkWriteBatchStatus, WorkWriteChoice, WorkWriteStep } from '@dory/shared/types/work-write';
@@ -297,12 +297,8 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                     if (!destinationTarget) return { status: 'denied', instruction: 'Select one writable database. Nothing submitted.' };
                     if (args.table !== request.table || args.count !== request.count) return mismatch('Use the requested table and count: ' + JSON.stringify(request));
                 }
-                if (
-                    input &&
-                    expected !== undefined &&
-                    (input.operations.some(op => op.kind !== 'insert') || input.operations.reduce((n, op) => n + (op.kind === 'insert' ? op.rows.length : 0), 0) !== expected)
-                )
-                    return mismatch(`Supply exactly ${expected} requested rows in one insert proposal.`);
+                if (input && expected !== undefined && !matchesCountedInsert(input.operations, expected, text))
+                    return mismatch(`Supply exactly ${expected} rows. Only a requested createTable for the same table and schema may precede the inserts.`);
                 const current = await resolveAccess(ctx, { expectedRevision: revision });
                 if (current.requestId !== turn.requestId || workTurnMode(current.state, turn.requestId) !== mode || current.state.revision !== revision || ctx.req.signal.aborted)
                     throw new Error('Inactive turn.');
