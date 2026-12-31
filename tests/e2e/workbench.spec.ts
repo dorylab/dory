@@ -1,12 +1,12 @@
 import { openDataSources } from './helpers/navigation';
-import { expect, type Locator } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 import { expectAppHealthy, test } from './fixtures';
 import { createWorkbenchConnection, mockWorkbenchApis, openMockConnectionConsole, setSqlEditorValue } from './helpers/workbench';
 
 const seededConnection = createWorkbenchConnection();
 
-async function runQueryUntilRequest(page: Parameters<typeof test>[0]['page']) {
+async function runQueryUntilRequest(page: Page) {
     const response = page.waitForResponse(r => r.url().endsWith('/api/sql-console/query/stream') && r.request().method() === 'POST');
     await page.getByTestId('run-query').click();
     expect((await response).ok()).toBeTruthy();
@@ -201,6 +201,8 @@ test('keeps one Monaco editor with independent SQL models', async ({ page, appEr
 
     await page.getByRole('button', { name: /New Console/i }).click();
     const firstSql = Array.from({ length: 80 }, (_, index) => `SELECT ${index} AS first_tab;`).join('\n');
+    // The editor bridge can mount before the first SQL model is attached.
+    await expect.poll(() => page.evaluate(() => window.__DORY_E2E_MONACO__?.getModelCount())).toBe(1);
     await setSqlEditorValue(page, firstSql);
     await page.evaluate(() => {
         window.__DORY_E2E_MONACO__?.setSelection({

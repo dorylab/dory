@@ -1,8 +1,9 @@
+import { InvalidModelJsonError } from '@/lib/ai/core/clean-json';
 import { z } from 'zod';
 
 export type DefinitionSource = { id: string; name: string; rules: string; revision: string; deepLink: string };
 const option = z.object({ id: z.string(), quote: z.string().trim().min(1) });
-const decision = z.discriminatedUnion('kind', [
+export const decision = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('clear') }),
     z.object({ kind: z.literal('ask'), question: z.string().trim().min(1), options: z.array(option).min(2) }),
     z.object({ kind: z.literal('choose'), id: z.string(), choiceText: z.string().trim().min(1) }),
@@ -50,6 +51,7 @@ export async function reviewKnowledgeDefinitions(input: {
     previous: unknown;
     sources: DefinitionSource[];
     conversation: string[];
+    allowCorrection?: boolean;
     generate: (instructions: string, prompt: string) => Promise<string>;
 }): Promise<DefinitionReview | null> {
     if (input.sources.length < 2) return null;
@@ -67,7 +69,10 @@ export async function reviewKnowledgeDefinitions(input: {
         const guidance = retry
             ? '\nThe previous response was invalid. Only ask if at least two DIFFERENT source IDs give incompatible definitions. Quote each verbatim. If just one document defines this metric, return {"kind":"clear"}. Never invent another option.'
             : '';
-        const raw = await input.generate(instructions + guidance, prompt);
+        const raw = await input.generate(instructions + guidance, prompt).catch((error: unknown) => {
+            if (error instanceof InvalidModelJsonError) return '';
+            throw error;
+        });
         try {
             const parsed = decision.parse(JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')));
             if (parsed.kind === 'ask') {
@@ -76,7 +81,7 @@ export async function reviewKnowledgeDefinitions(input: {
             }
             return parsed;
         } catch {
-            if (retry) throw new Error('Could not verify the alternative knowledge definitions. Retry the analysis.');
+            if (retry || input.allowCorrection === false) throw new Error('Could not verify the alternative knowledge definitions. Retry the analysis.');
             return evaluate(true);
         }
     }

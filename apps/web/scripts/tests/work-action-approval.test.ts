@@ -152,6 +152,8 @@ test('Work action approvals are private, turn-bound and single use even with no 
     const id = await proposal('Approve this');
     const repeated = await queueWorkAction(ctx, action.id, { count: 10, name: 'Approve this' });
     assert.equal(repeated.status, 'duplicate');
+    assert.equal(repeated.id, id);
+    assert.equal('originalStatus' in repeated && repeated.originalStatus, 'pending');
     const all = await workActionStatus(user);
     assert.equal(all.find(item => item.id === declined)?.status, 'rejected');
     assert.equal(all.find(item => item.id === expired)?.status, 'expired');

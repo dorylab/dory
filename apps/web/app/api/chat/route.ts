@@ -26,7 +26,7 @@ export const POST = withOrganizationPermission('work.write', async ({ req }) => 
             });
         }
 
-        console.error('[api/chat] error:', error);
+        console.error('[api/chat] request failed', error instanceof Error ? error.name : 'unknown');
         const message = error instanceof Error ? error.message : 'Internal error';
         return new Response(message, {
             status: 500,

@@ -27,6 +27,8 @@ const settings: Record<string, OrganizationCapability> = {
     members: 'member.read',
     roles: 'ac.read',
     'agent-access': 'workspace.read',
+    skills: 'workspace.read',
+    'external-mcp': 'workspace.read',
     cli: 'workspace.read',
     billing: 'workspace.read',
     about: 'workspace.read',
@@ -133,6 +135,8 @@ export const catalogWorkspaceAction = defineWebAction({
             if (!hasCapability(permissions, capability)) continue;
             if (desktop && ['members', 'roles'].includes(section)) continue;
             if (!desktop && guest && ['organization', 'ai', 'storage', 'members', 'roles'].includes(section)) continue;
+            // Personal extensions require a signed-in user on both Web and Desktop.
+            if (guest && (section === 'skills' || section === 'external-mcp')) continue;
             // The billing page is viewable by signed-in members. Its controls separately require billing.manage.
             if (section === 'billing' && (guest || !(desktop || (runtime === 'web' && isBillingEnabledForServer())))) continue;
             features.push('settings/' + section);

@@ -36,6 +36,7 @@ export type ActionResult = {
     title: string;
     explanation: string;
     fixedSql: string;
+    failed?: boolean;
     needsClarification?: boolean;
     knowledgeCitations?: KnowledgeCitation[];
     risk: 'low' | 'medium' | 'high';

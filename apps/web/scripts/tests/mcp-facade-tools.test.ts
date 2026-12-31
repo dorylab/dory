@@ -824,6 +824,7 @@ test('dory_write runs connection.delete without work context and with MCP-client
                 connections: {
                     delete: async (_organizationId: string, id: string) => {
                         deletedIds.push(id);
+                        return { id, uploadRevision: undefined };
                     },
                 },
                 syncOperations: {

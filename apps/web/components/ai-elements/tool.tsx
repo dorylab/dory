@@ -6,6 +6,7 @@ import {
     TraceCollapsible as Collapsible,
     TraceCollapsibleContent as CollapsibleContent,
     TraceCollapsibleTrigger as CollapsibleTrigger,
+    TraceIcon,
     TraceLine,
     TraceTitle,
 } from '@/registry/new-york-v4/ui/trace';
@@ -27,6 +28,7 @@ export type ToolHeaderProps = {
     title?: string;
     className?: string;
     statusLabel?: string;
+    hideStatusLabel?: boolean;
 } & (
     | { type: ToolUIPart['type']; state: ToolUIPart['state']; toolName?: never }
     | {
@@ -81,27 +83,26 @@ export const getStatusBadge = (status: ToolPart['state'], label?: string) => {
     );
 };
 
-export const ToolHeader = ({ className, title, type, state, toolName, statusLabel, ...props }: ToolHeaderProps) => {
+export const ToolHeader = ({ className, title, type, state, toolName, statusLabel, hideStatusLabel, ...props }: ToolHeaderProps) => {
     const derivedName = type === 'dynamic-tool' ? toolName : type.split('-').slice(1).join('-');
     const isLoadingState = state === 'input-streaming' || state === 'input-available';
     const displayTitle = title ?? derivedName;
+    const status = getStatusMeta(state);
 
     return (
-        <CollapsibleTrigger
-            className={cn('group/tool-header flex w-full cursor-pointer items-center gap-1.5 py-1 text-left transition-colors hover:text-muted-foreground/90', className)}
-            {...props}
-        >
+        <CollapsibleTrigger className={cn('py-0.5', className)} {...props}>
             <TraceLine status={isLoadingState ? 'running' : state === 'output-error' ? 'error' : undefined} className="gap-1.5">
+                {hideStatusLabel && <TraceIcon>{status.icon}</TraceIcon>}
                 <TraceTitle>
                     {isLoadingState ? (
                         <Shimmer as="span" className="truncate text-[13px] leading-5" duration={1.25}>
                             {displayTitle}
                         </Shimmer>
                     ) : (
-                        <span className="truncate text-[13px] leading-5 text-muted-foreground/85 transition-colors group-hover/tool-header:text-foreground/85">{displayTitle}</span>
+                        <span className="text-[13px] leading-5">{displayTitle}</span>
                     )}
                 </TraceTitle>
-                {getStatusBadge(state, statusLabel)}
+                {hideStatusLabel ? <span className="sr-only">{statusLabel ?? status.label}</span> : getStatusBadge(state, statusLabel)}
             </TraceLine>
         </CollapsibleTrigger>
     );
@@ -110,13 +111,7 @@ export const ToolHeader = ({ className, title, type, state, toolName, statusLabe
 export type ToolContentProps = ComponentProps<typeof CollapsibleContent>;
 
 export const ToolContent = ({ className, ...props }: ToolContentProps) => (
-    <CollapsibleContent
-        className={cn(
-            'pt-2 text-popover-foreground outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-top-2 data-open:animate-in data-open:slide-in-from-top-2',
-            className,
-        )}
-        {...props}
-    />
+    <CollapsibleContent className={cn('text-popover-foreground outline-none', className)} {...props} />
 );
 
 export type ToolInputProps = ComponentProps<'div'> & {

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 export type SqlResultPart = {
     type: 'sql-result';
     ok: boolean;
+    artifactId?: string;
     plugin?: { artifactId: string; connectionId: string; source: import('@dory/shared/types/plugin-result').PluginResultSource };
     sql: string;
     database: string | null;

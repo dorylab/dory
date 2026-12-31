@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { UIMessage } from 'ai';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Check, CircleAlert, CircleCheck, CircleHelp, Clock3, Database, LockKeyhole, ShieldAlert, ShieldCheck, Table2 } from 'lucide-react';
+import { ArrowUpRight, Check, CircleHelp, Clock3, Database, LockKeyhole, PencilLine, ShieldAlert, ShieldCheck, Table2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import type { ChatMessageMetadata } from '@dory/shared/types/chat';
@@ -13,9 +13,11 @@ import type { WorkActionApproval, WorkWriteBatch, WorkWriteChoice, WorkWriteMode
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { useOrganizationId, useCurrentOrganizationAccess } from '@/app/(app)/[organization]/components/organization-context';
 import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationRequest, ConfirmationTitle } from '@/components/ai-elements/confirmation';
-import { Alert, AlertDescription, AlertTitle } from '@/registry/new-york-v4/ui/alert';
+import { BatchTrace, SqlReview, WriteTrace } from './write-trace';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { buildExplorerDatabasePath, buildExplorerObjectPath } from '@/lib/explorer/build-path';
+import { originalWriteText, type VisibleApproval } from '@/lib/chat-context/approval-display';
+import { projectApprovalMessages } from '@/lib/chat-context/transport';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/registry/new-york-v4/ui/select';
 
@@ -38,6 +40,7 @@ type Action = { action: 'mode'; choice: WorkWriteChoice; revision?: string } | {
 
 export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy: boolean, messages: UIMessage[], enabled = true) {
     const t = useTranslations('WorkWrites');
+    const { organization } = useParams<{ organization: string }>();
     const organizationId = useOrganizationId();
     const viewer = useCurrentOrganizationAccess();
     const client = useQueryClient();
@@ -53,6 +56,7 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         scope.projectRevision,
     ]);
     const [draft, setDraft] = useState<{ key: string; choice: WorkWriteChoice }>();
+    const [editing, setEditing] = useState<{ key: string; requestId: string; text: string }>();
     const queryKey = ['work-writes', organizationId, key];
     const send = (action: Action | { action: 'status'; scope: AnalysisScope }) =>
         request<WorkWriteState>('/api/chat/work-writes', organizationId, 'POST', { sessionId, ...action });
@@ -91,9 +95,16 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
                 void client.invalidateQueries({ queryKey: ['workspace-connections', organizationId] });
             }
         },
-        onSettled: () => client.invalidateQueries({ queryKey: ['work-writes', organizationId] }),
+        onSettled: () => {
+            // A decision can also expire another proposal. Refresh the list even
+            // when the user has already switched away from the affected session.
+            void client.invalidateQueries({ queryKey: ['data-agent', organization] });
+            void client.invalidateQueries({ queryKey: ['agent-history', organization, sessionId] });
+            return client.invalidateQueries({ queryKey: ['work-writes', organizationId] });
+        },
     });
     const state = canQuery && !query.isError ? query.data : undefined;
+    const projected = useMemo(() => projectApprovalMessages(messages, state), [messages, state]);
     const chosen = !state?.saved && draft?.key === key && draft.choice.policyRevision === state?.policyRevision ? draft.choice : undefined;
     const expanded = chosen?.mode === 'full' && !state?.allowFull;
     const mode = state?.writable ? (expanded ? 'ask' : (chosen?.mode ?? state.mode)) : 'read';
@@ -164,38 +175,81 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         </p>
     );
 
-    // A proposal can arrive before its streamed reply. Keep unmatched cards in the conversation until the reply is available.
+    // Cards can arrive before the assistant message. A later turn must never
+    // borrow its receipts or its retry draft, even if a request ID is reused.
     const replies = new Map<string, string>();
+    const userMessages = new Map<string, UIMessage>();
+    const originals = new Map<string, string>();
     for (const message of messages) {
-        const requestId = (message.metadata as ChatMessageMetadata | undefined)?.requestId;
-        if (message.role === 'assistant' && requestId) replies.set(requestId, message.id);
+        if (message.role === 'user') userMessages.set(message.id, message);
+        const metadata = message.metadata as ChatMessageMetadata | undefined;
+        if (message.role !== 'assistant' || !metadata?.requestId) continue;
+        replies.set(metadata.requestId, message.id);
+        if (typeof metadata.userMessageId === 'string') originals.set(metadata.requestId, metadata.userMessageId);
     }
-    const cards = new Map<string | undefined, ReactNode[]>();
-    function addCard(requestId: string, card: ReactNode) {
-        const messageId = replies.get(requestId);
-        const group = cards.get(messageId) ?? [];
-        group.push(card);
-        cards.set(messageId, group);
+    const groups = new Map<string | undefined, { requestId: string; items: VisibleApproval[]; cards: ReactNode[] }>();
+    function add(requestId: string, item: VisibleApproval, card: ReactNode) {
+        const id = replies.get(requestId);
+        const group = groups.get(id) ?? { requestId, items: [], cards: [] };
+        if (group.items.some(other => other.id === item.id)) return;
+        group.items.push({ id: item.id, status: item.status });
+        group.cards.push(card);
+        groups.set(id, group);
+    }
+    function canDecide(requestId: string) {
+        return mode === 'ask' || (mode === 'full' && state?.approvalOnlyRequestId === requestId);
     }
     for (const item of state?.actions ?? []) {
-        if (item.status === 'pending' && mode !== 'ask') continue;
-        addCard(
+        if (item.status === 'pending' && !canDecide(item.requestId)) continue;
+        add(
             item.requestId,
-            <ActionCard key={item.id} item={item} disabled={busy || mutation.isPending} decide={approve => mutation.mutate({ action: 'decideAction', id: item.id, approve })} />,
+            item,
+            <ActionCard key={item.id} item={item} disabled={busy || deciding} decide={approve => mutation.mutate({ action: 'decideAction', id: item.id, approve })} />,
         );
     }
     for (const batch of state?.batches ?? []) {
-        if (batch.status === 'pending' && mode !== 'ask' && !(mode === 'full' && batch.steps.length === 1 && batch.steps[0].kind === 'plugin')) continue;
-        addCard(
+        const plugin = mode === 'full' && batch.steps.length === 1 && batch.steps[0].kind === 'plugin';
+        if (batch.status === 'pending' && !canDecide(batch.requestId) && !plugin) continue;
+        add(
             batch.requestId,
-            <BatchCard key={batch.id} batch={batch} disabled={mutation.isPending} decide={approve => mutation.mutate({ action: 'decide', id: batch.id, approve })} />,
+            batch,
+            <BatchCard key={batch.id} batch={batch} disabled={deciding} decide={approve => mutation.mutate({ action: 'decide', id: batch.id, approve })} />,
         );
     }
-    function cardsFor(messageId?: string) {
-        const group = cards.get(messageId);
-        return group ? <div className="mt-2 min-w-0 space-y-2">{group}</div> : null;
+    const canEdit = (id: string) => mode !== 'read' && !!state?.editableRequestIds?.includes(id);
+    function approvalFor(messageId?: string) {
+        const group = groups.get(messageId);
+        if (!group) return;
+        const { requestId, items, cards } = group;
+        const text = messageId && canEdit(requestId) ? originalWriteText(userMessages.get(originals.get(requestId) ?? '')) : '';
+        const total = state?.approvalReceipts?.filter(item => item.requestId === requestId).length ?? items.length;
+        return {
+            items,
+            total,
+            content: (
+                <div className="my-2 min-w-0 space-y-1.5" key={'receipts-' + requestId}>
+                    {cards}
+                    {text && (
+                        <Button
+                            size="sm"
+                            type="button"
+                            variant="outline"
+                            className="ml-6"
+                            disabled={busy || deciding || editing?.key === key}
+                            onClick={() => setEditing({ key, requestId, text })}
+                        >
+                            <PencilLine aria-hidden className="size-3.5" />
+                            {t('Trace.edit')}
+                        </Button>
+                    )}
+                </div>
+            ),
+        };
     }
-    return { cardsFor, unmatchedCards: cardsFor(), composer: { notice, selector, choice, pending: mutation.isPending } };
+    const retry = editing?.key === key ? { ...editing, allowed: canEdit(editing.requestId), cancel: () => setEditing(undefined) } : undefined;
+    // The read-only placeholder must never overwrite the saved mode on a fast send after reload.
+    const loading = enabled && (viewer.isLoading || (canQuery && query.isPending));
+    return { messages: projected, approvalFor, unmatchedCards: approvalFor()?.content, composer: { notice, selector, choice, loading, pending: deciding, retry } };
 }
 
 function SqliteReview({ input }: { input: Record<string, unknown> }) {
@@ -234,13 +288,13 @@ function SqliteReview({ input }: { input: Record<string, unknown> }) {
 
 type Decision = { disabled: boolean; decide: (approve: boolean) => void };
 
-function ApprovalFooter({ action, sqlite, disabled, decide }: Decision & { action?: boolean; sqlite?: boolean }) {
+function ApprovalFooter({ action, sqlite, disabled, decide, count }: Decision & { action?: boolean; sqlite?: boolean; count?: number }) {
     const t = useTranslations('WorkWrites');
     return (
-        <div className="flex flex-col gap-3 rounded-b-xl border-t bg-muted/20 px-4 py-3 @xl:flex-row @xl:items-center">
-            <p className="flex flex-1 items-start gap-1.5 text-xs leading-5 text-muted-foreground">
+        <div className={count ? 'flex flex-wrap items-center justify-end gap-x-4 gap-y-2' : 'flex flex-col gap-3 px-4 pb-3 @xl:flex-row @xl:items-center'}>
+            <p className="flex min-w-40 flex-1 items-start gap-1.5 text-xs leading-5 text-muted-foreground">
                 <Clock3 aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-                {t('actionExpiry')}
+                {count ? t(count > 1 ? 'partial' : 'Trace.expires') : t('actionExpiry')}
             </p>
             <ConfirmationActions className="self-stretch @xl:self-center">
                 <ConfirmationAction data-testid={action ? 'reject-work-action' : undefined} variant="outline" disabled={disabled} onClick={() => decide(false)}>
@@ -248,7 +302,7 @@ function ApprovalFooter({ action, sqlite, disabled, decide }: Decision & { actio
                 </ConfirmationAction>
                 <ConfirmationAction data-testid={action ? 'approve-work-action' : undefined} disabled={disabled} onClick={() => decide(true)}>
                     <Check aria-hidden className="size-3.5" />
-                    {sqlite ? t('approveCreate') : t('approve', { count: 1 })}
+                    {sqlite ? t('approveCreate') : t('Trace.approveRun')}
                 </ConfirmationAction>
             </ConfirmationActions>
         </div>
@@ -262,7 +316,7 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval } & D
     if (item.result?.kind === 'studio') {
         const summary = item.result;
         return (
-            <Alert data-testid="work-action-approval" className="block rounded-xl p-0">
+            <div data-testid="work-action-approval" data-state={status}>
                 <RecordWrite
                     connection={summary.name}
                     table={summary.table}
@@ -272,7 +326,7 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval } & D
                     check={summary.verification}
                     reason={reason}
                 />
-            </Alert>
+            </div>
         );
     }
     const result = item.result;
@@ -313,63 +367,44 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval } & D
             </Confirmation>
         );
     }
-    const StatusIcon = reason ? CircleAlert : status === 'success' ? CircleCheck : Icon;
+    const label = sqlite && status === 'success' ? t('sqliteCreated') : [t(status), title].join(' · ');
     return (
-        <Alert data-testid="work-action-approval" className={reason ? 'rounded-xl [&>svg]:text-destructive' : 'rounded-xl [&>svg]:text-primary'}>
-            <StatusIcon aria-hidden />
-            <AlertTitle className="line-clamp-none wrap-anywhere">
-                {sqlite && status === 'success' ? (
-                    t('sqliteCreated')
-                ) : (
-                    <>
-                        {t(status)} · {title}
-                    </>
-                )}
-            </AlertTitle>
-            <AlertDescription className="min-w-0 wrap-anywhere">
-                {reason && <p className="text-xs text-destructive">{t('reasons.' + reason)}</p>}
-                {result && target && (
-                    <>
-                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                            <Link
-                                prefetch={false}
-                                href={
-                                    result.table
-                                        ? buildExplorerObjectPath(target, { database: result.database, objectKind: 'table', name: result.table })
-                                        : buildExplorerDatabasePath(target, result.database)
-                                }
-                                className="inline-flex min-w-0 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
-                            >
-                                <span>
-                                    {result.name} / {result.database}
-                                    {result.table && ' / ' + result.table}
-                                </span>
-                                <ArrowUpRight aria-hidden className="size-3.5 shrink-0" />
-                            </Link>
-                            {result.table && <span className="text-xs tabular-nums">{t('verifiedRows', { count: result.rowCount })}</span>}
-                        </div>
-                        {result.renamed && <p className="text-xs">{t('sqliteRenamed')}</p>}
-                    </>
-                )}
-            </AlertDescription>
-        </Alert>
+        <WriteTrace status={status} title={label} testId="work-action-approval" expanded={result ? true : undefined}>
+            {reason || result ? (
+                <div className="min-w-0 space-y-1 text-xs wrap-anywhere">
+                    {reason && <p className="text-destructive">{t('reasons.' + reason)}</p>}
+                    {result && target && (
+                        <>
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                                <Link
+                                    prefetch={false}
+                                    href={
+                                        result.table
+                                            ? buildExplorerObjectPath(target, { database: result.database, objectKind: 'table', name: result.table })
+                                            : buildExplorerDatabasePath(target, result.database)
+                                    }
+                                    className="inline-flex min-w-0 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
+                                >
+                                    <span>
+                                        {result.name} / {result.database}
+                                        {result.table && ' / ' + result.table}
+                                    </span>
+                                    <ArrowUpRight aria-hidden className="size-3.5 shrink-0" />
+                                </Link>
+                                {result.table && <span className="text-xs tabular-nums">{t('verifiedRows', { count: result.rowCount })}</span>}
+                            </div>
+                            {result.renamed && <p className="text-xs">{t('sqliteRenamed')}</p>}
+                        </>
+                    )}
+                </div>
+            ) : null}
+        </WriteTrace>
     );
 }
 
 function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch } & Decision) {
-    const t = useTranslations('WorkWrites');
     const pending = batch.status === 'pending';
-    // Rejected and expired requests have no stored steps. The plugin identifier is not a database name.
-    if (!batch.steps.length) {
-        return (
-            <Alert data-testid="work-write-batch" className="rounded-xl text-muted-foreground">
-                <Clock3 aria-hidden />
-                <AlertTitle className="line-clamp-none wrap-anywhere">
-                    {t(batch.status)} · <bdi>{batch.connection}</bdi>
-                </AlertTitle>
-            </Alert>
-        );
-    }
+    if (!batch.steps.length || batch.status === 'rejected' || batch.status === 'expired') return <BatchTrace batch={batch} />;
     const step = batch.steps[0];
     if (step.kind === 'plugin' && batch.steps.length === 1) {
         const record = (
@@ -386,9 +421,9 @@ function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch } & Deci
         );
         if (!pending)
             return (
-                <Alert data-testid="work-write-batch" className="block rounded-xl p-0">
+                <div data-testid="work-write-batch" data-state={batch.status}>
                     {record}
-                </Alert>
+                </div>
             );
         return (
             <Confirmation approval={{ id: batch.id }} state="approval-requested" data-testid="work-write-batch" className="@container gap-0 rounded-xl p-0 shadow-xs">
@@ -400,63 +435,13 @@ function BatchCard({ batch, disabled, decide }: { batch: WorkWriteBatch } & Deci
             </Confirmation>
         );
     }
-    const affected = batch.steps.length === 1 && batch.status === 'success' ? batch.steps[0].affected : undefined;
-    const title = (
-        <span className="font-medium [overflow-wrap:anywhere]">
-            {t(batch.status)} · {batch.connection}
-            {batch.database && ' / ' + batch.database}
-            {affected !== undefined && <> · {t('affected', { count: affected })}</>}
-        </span>
-    );
-    const steps = batch.steps.map((step, i) => (
-        <details key={i} className="border-t py-2">
-            <summary className="cursor-pointer [overflow-wrap:anywhere]">
-                {i + 1}. {t('operations.' + step.kind)} {step.table}
-                <span className="ml-2 text-muted-foreground">
-                    {step.status
-                        ? t(step.status === 'running' && batch.status === 'unknown' ? 'unknown' : step.status)
-                        : pending
-                          ? step.estimate == null
-                              ? t('estimateUnknown')
-                              : t('estimate', { count: step.estimate })
-                          : t(batch.status === 'running' ? 'queued' : 'skipped')}
-                </span>
-                {step.affected !== undefined && <span> · {t('affected', { count: step.affected })}</span>}
-                {step.status === 'success' && step.affected === undefined && ['insert', 'update', 'delete'].includes(step.kind) && <span> · {t('estimateUnknown')}</span>}
-                {!!step.warnings && <span className="text-destructive"> · {t('warnings', { count: step.warnings })}</span>}
-                {step.reason && <span className="text-destructive"> · {t('reasons.' + step.reason)}</span>}
-            </summary>
-            <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
-                {step.sql}
-                {step.params.length ? '\n' + JSON.stringify(step.params) : ''}
-            </pre>
-        </details>
-    ));
-    if (pending) {
-        return (
-            <Confirmation approval={{ id: batch.id }} state="approval-requested" data-testid="work-write-batch" className="items-stretch">
-                <ConfirmationRequest>
-                    <ConfirmationTitle className="text-foreground">{title}</ConfirmationTitle>
-                    {steps}
-                    <p className="text-xs text-muted-foreground">{t('partial')}</p>
-                    <ConfirmationActions>
-                        <ConfirmationAction variant="outline" disabled={disabled} onClick={() => decide(false)}>
-                            {t('reject')}
-                        </ConfirmationAction>
-                        <ConfirmationAction disabled={disabled} onClick={() => decide(true)}>
-                            {t('approve', { count: batch.steps.length })}
-                        </ConfirmationAction>
-                    </ConfirmationActions>
-                </ConfirmationRequest>
-            </Confirmation>
-        );
-    }
+    if (!pending) return <BatchTrace batch={batch} />;
     return (
-        <Alert data-testid="work-write-batch">
-            <details className="col-start-2" open={['running', 'failed', 'unknown'].includes(batch.status)}>
-                <summary className="cursor-pointer">{title}</summary>
-                {steps}
-            </details>
-        </Alert>
+        <Confirmation approval={{ id: batch.id }} state="approval-requested" data-testid="work-write-batch" data-state="pending" className="rounded-xl gap-3">
+            <ConfirmationRequest>
+                <SqlReview batch={batch} />
+                <ApprovalFooter count={batch.steps.length} disabled={disabled} decide={decide} />
+            </ConfirmationRequest>
+        </Confirmation>
     );
 }

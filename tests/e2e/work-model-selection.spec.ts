@@ -151,14 +151,20 @@ test('the Work API rejects an unknown model before creating a conversation', asy
             ...('unavailable' in option ? ['unavailable'] : []),
         ]);
     const invalidEffort = await request.post('/api/chat', {
-        data: { chatId, analysisScope: { connectionIds: [] }, messages: [], workModelConfigId: null, workReasoningEffort: 'invalid' },
+        data: {
+            chatId,
+            analysisScope: { connectionIds: [] },
+            messages: [{ id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text: 'Check availability' }] }],
+            workModelConfigId: null,
+            workReasoningEffort: 'invalid',
+        },
     });
     expect(invalidEffort.status()).toBe(400);
     const response = await request.post('/api/chat', {
         data: {
             chatId,
             analysisScope: { connectionIds: [] },
-            messages: [],
+            messages: [{ id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text: 'Check availability' }] }],
             workModelConfigId: 'absent-' + chatId,
         },
     });
@@ -203,7 +209,7 @@ test('Work immediately shows the first message and follow-ups while waiting for 
         await expect(page.getByText(question, { exact: true })).toBeVisible();
         await expect(pending).toContainText('Working for');
         await expect(page.getByTestId('chat-analysis-process')).toHaveCount(1);
-        const spinner = await pending.locator('svg').elementHandle();
+        const spinner = await pending.locator('svg[role=status]').elementHandle();
         if (!index) availability.resolve();
         await expect.poll(() => requests).toBe(index + 1);
         await expect(input).toHaveText('');
@@ -228,9 +234,7 @@ test('Work keeps the most recent effort visible while earlier changes are saving
     const first = Promise.withResolvers<void>();
     const saved: string[] = [];
     await page.route('**/api/data-agent', route => route.fulfill({ json: { connections: [], models: [], sessions: [session] } }));
-    await page.route('**/api/data-agent?view=ai-models', route =>
-        route.fulfill({ json: { userId: 'viewer', organizationId: 'test-org', aiModelOptions: [model] } }),
-    );
+    await page.route('**/api/data-agent?view=ai-models', route => route.fulfill({ json: { userId: 'viewer', organizationId: 'test-org', aiModelOptions: [model] } }));
     await page.route('**/api/chat/session/slow-effort', async route => {
         if (route.request().method() !== 'PATCH') return route.fulfill({ json: { code: 0, data: { session, messages: [] } } });
         const level = route.request().postDataJSON().workReasoningEffort;

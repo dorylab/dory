@@ -24,6 +24,8 @@ type SqlStepKey =
 
 export { getChartResultFromPart } from '@/lib/agent-runs/chart-result';
 
+import { requestsReportChart } from '@/lib/chat-context/output-intent';
+
 export function didUserRequestChart(messages: UIMessage[], messageIndex: number): boolean {
     const previousUserMessage =
         messages
@@ -31,7 +33,12 @@ export function didUserRequestChart(messages: UIMessage[], messageIndex: number)
             .reverse()
             .find(msg => msg.role === 'user') ?? null;
 
-    return !!previousUserMessage?.parts?.some((part: any) => part?.type === 'text' && /visualization|chart/i.test(part?.text ?? ''));
+    return requestsReportChart(
+        previousUserMessage?.parts
+            .filter(part => part.type === 'text')
+            .map(part => part.text)
+            .join(' ') ?? '',
+    );
 }
 
 export function removeUnavailableImageMarkdown(text: string) {

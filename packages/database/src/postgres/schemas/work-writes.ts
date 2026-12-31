@@ -1,4 +1,4 @@
-import type { WorkActionApproval, WorkActionResult, WorkWriteMode, WorkWriteBatchStatus, WorkWriteStep } from '@dory/shared/types/work-write';
+import type { RejectedWriteSummary, WorkActionApproval, WorkActionResult, WorkWriteMode, WorkWriteBatchStatus, WorkWriteStep } from '@dory/shared/types/work-write';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import { boolean, jsonb, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
 import { chatSessions } from './chat';
@@ -21,6 +21,7 @@ export const workActionApprovals = pgTable(
         actionId: text('action_id').notNull(),
         fingerprint: text('fingerprint').notNull(),
         encryptedInput: text('encrypted_input'),
+        approvalOnly: boolean('approval_only').notNull().default(false),
         status: text('status').$type<WorkWriteBatchStatus>().notNull(),
         result: jsonb('result').$type<WorkActionResult>(),
         reason: text('reason').$type<NonNullable<WorkActionApproval['reason']>>(),
@@ -48,6 +49,7 @@ export const workWriteSessions = pgTable('work_write_sessions', {
     targets: jsonb('targets').$type<string[]>().notNull(),
     scope: jsonb('scope').$type<AnalysisScope>(),
     requestId: text('request_id'),
+    approvalOnlyRequestId: text('approval_only_request_id'),
     expanded: boolean('expanded').notNull().default(false),
 });
 
@@ -67,6 +69,8 @@ export const workWriteBatches = pgTable(
         connection: text('connection').notNull(),
         database: text('database_name').notNull(),
         steps: jsonb('steps').$type<WorkWriteStep[]>().notNull(),
+        rejectedSummary: jsonb('rejected_summary').$type<RejectedWriteSummary>(),
+        approvalOnly: boolean('approval_only').notNull().default(false),
         status: text('status').$type<WorkWriteBatchStatus>().notNull(),
         updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     },

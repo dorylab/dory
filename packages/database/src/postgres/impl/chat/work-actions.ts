@@ -1,8 +1,10 @@
 import { and, desc, eq, exists, inArray, isNull, not, notExists, sql } from 'drizzle-orm';
 import type { PostgresDBClient } from '@dory/shared';
-import type { WorkActionApproval, WorkActionResult } from '@dory/shared/types/work-write';
-import { chatMessages, chatSessions, workActionApprovals as approvals, workWriteSessions as sessions, works } from '@dory/database/postgres/schemas';
+import { applyApprovalReceipts, pendingApprovalRequestId } from '@dory/shared/utils/approval-completion';
+import type { WorkActionApproval, WorkActionResult, WorkWriteBatchStatus } from '@dory/shared/types/work-write';
+import { chatMessages, chatSessions, workActionApprovals as approvals, workWriteBatches as batches, workWriteSessions as sessions, works } from '@dory/database/postgres/schemas';
 import { historyOwner } from '../organization/history-access';
+import { lockWriteTurn, staleWriteReview } from './work-writes';
 
 type Owner = { organizationId: string; userId: string; sessionId: string };
 const owned = (o: Owner) => and(eq(approvals.sessionId, o.sessionId), eq(approvals.organizationId, o.organizationId), eq(approvals.userId, o.userId));
@@ -13,7 +15,7 @@ export class WorkActionRepository {
 
     // Scope is checked inside the claim statement as well as before execution.
     // A chat can have more than one Work after a project context is reset.
-    private current(owner: Owner) {
+    private current(owner: Omit<Owner, 'sessionId'> & { sessionId: string | typeof approvals.sessionId }) {
         return and(
             recent,
             exists(
@@ -26,7 +28,8 @@ export class WorkActionRepository {
                         and(
                             eq(sessions.organizationId, owner.organizationId),
                             eq(sessions.userId, owner.userId),
-                            eq(sessions.mode, 'ask'),
+                            sql`(${sessions.mode} = 'ask' or (${sessions.mode} = 'full' and ${approvals.approvalOnly}))`,
+                            sql`(${approvals.approvalOnly} = (${sessions.approvalOnlyRequestId} is not distinct from ${approvals.requestId}))`,
                             eq(sessions.requestId, approvals.requestId),
                             eq(works.workId, approvals.workId),
                             eq(works.organizationId, owner.organizationId),
@@ -59,9 +62,103 @@ export class WorkActionRepository {
         )!;
     }
 
-    async propose(value: typeof approvals.$inferInsert) {
-        const [row] = await this.db.insert(approvals).values(value).onConflictDoNothing().returning({ id: approvals.id });
-        return row;
+    // Project all outcomes for the requested turns, independent of the UI's 20-card
+    // window. This read neither claims proposals nor exposes input or SQL parameters.
+    async receipts(owner: Pick<Owner, 'organizationId' | 'userId'>, targets: { sessionId: string; requestId: string }[]) {
+        const rows: { sessionId: string; requestId: string; status: WorkWriteBatchStatus; partialWrite: boolean }[] = [];
+        const authorized = and(eq(chatSessions.organizationId, owner.organizationId), historyOwner(chatSessions, owner.userId));
+        const current = this.current({ ...owner, sessionId: approvals.sessionId });
+        for (let i = 0; i < targets.length; i += 256) {
+            const pairs = sql.join(
+                targets.slice(i, i + 256).map(({ sessionId, requestId }) => sql`(${sessionId}, ${requestId})`),
+                sql`, `,
+            );
+            const actions = this.db
+                .select({
+                    sessionId: approvals.sessionId,
+                    requestId: approvals.requestId,
+                    partialWrite: sql<boolean>`false`,
+                    status: sql<WorkWriteBatchStatus>`case
+                        when ${approvals.status} = 'pending' and not (${current}) then 'expired'
+                        when ${approvals.status} = 'running' and not (${recent}) then 'unknown'
+                        else ${approvals.status} end`,
+                })
+                .from(approvals)
+                .innerJoin(chatSessions, eq(chatSessions.id, approvals.sessionId))
+                .where(
+                    and(
+                        authorized,
+                        eq(approvals.organizationId, owner.organizationId),
+                        eq(approvals.userId, owner.userId),
+                        sql`(${approvals.sessionId}, ${approvals.requestId}) in (${pairs})`,
+                    ),
+                );
+            const writes = this.db
+                .select({
+                    sessionId: batches.sessionId,
+                    requestId: batches.requestId,
+                    // Keep a confirmed earlier statement visible to Work list/history without returning step details.
+                    partialWrite: sql<boolean>`case when ${batches.status} in ('failed','unknown','running')
+                        then jsonb_path_exists(${batches.steps}, '$[*] ? (@.status == "success" || @.affected > 0)')
+                        else false end`,
+                    status: sql<WorkWriteBatchStatus>`case
+                        when ${batches.status} = 'pending' and (${staleWriteReview} or ${batches.revision} <> ${sessions.revision} or ${batches.updatedAt} <= now() - interval '15 minutes') then 'expired'
+                        when ${batches.status} = 'running' and ${batches.updatedAt} <= now() - interval '15 minutes' then 'unknown'
+                        else ${batches.status} end`,
+                })
+                .from(batches)
+                .innerJoin(sessions, eq(sessions.sessionId, batches.sessionId))
+                .innerJoin(chatSessions, eq(chatSessions.id, batches.sessionId))
+                .where(
+                    and(
+                        authorized,
+                        eq(sessions.organizationId, owner.organizationId),
+                        eq(sessions.userId, owner.userId),
+                        sql`(${batches.sessionId}, ${batches.requestId}) in (${pairs})`,
+                    ),
+                );
+            // Different proposals often have the same status. Preserve their count.
+            rows.push(...(await actions.unionAll(writes)));
+        }
+        return rows;
+    }
+
+    /** Decorate previously loaded message or Work metadata only. Keep generation-time snapshots intact. */
+    async projectCompletions(owner: Pick<Owner, 'organizationId' | 'userId'>, turns: { sessionId: string; metadata: unknown }[]) {
+        const targets = turns.flatMap(({ sessionId, metadata }) => {
+            const requestId = pendingApprovalRequestId(metadata);
+            return requestId ? [{ sessionId, requestId }] : [];
+        });
+        const rows = await this.receipts(owner, targets);
+        const key = (sessionId: string, requestId: string) => JSON.stringify([sessionId, requestId]);
+        const byTurn = new Map<string, typeof rows>();
+        for (const row of rows) {
+            const id = key(row.sessionId, row.requestId);
+            const receipts = byTurn.get(id) ?? [];
+            receipts.push(row);
+            byTurn.set(id, receipts);
+        }
+        return <T>(sessionId: string, metadata: T) => {
+            const requestId = pendingApprovalRequestId(metadata);
+            return requestId ? applyApprovalReceipts(metadata, byTurn.get(key(sessionId, requestId)) ?? []) : metadata;
+        };
+    }
+
+    async propose(value: typeof approvals.$inferInsert, revision?: string) {
+        return this.db.transaction(async tx => {
+            let approvalOnly = false;
+            if (value.status === 'pending' || value.status === 'running') {
+                const grant = await lockWriteTurn(tx, { ...value, revision });
+                approvalOnly = grant.approvalOnly;
+                if (value.status === 'running' && (grant.mode !== 'full' || approvalOnly)) throw new Error('Manual approval required.');
+            }
+            const [row] = await tx
+                .insert(approvals)
+                .values({ ...value, approvalOnly })
+                .onConflictDoNothing()
+                .returning({ id: approvals.id });
+            return row;
+        });
     }
 
     async list(owner: Owner) {
@@ -80,6 +177,7 @@ export class WorkActionRepository {
                 updatedAt: approvals.updatedAt,
                 requestId: approvals.requestId,
                 actionId: approvals.actionId,
+                approvalOnly: approvals.approvalOnly,
                 status: approvals.status,
                 encryptedInput: approvals.encryptedInput,
                 result: approvals.result,

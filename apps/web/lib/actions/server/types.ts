@@ -23,6 +23,8 @@ export type WebActionServices = {
     knowledgeAccess?: KnowledgeAccess;
     agentEventId?: string;
     agentToolCallId?: string;
+    agentRetryOf?: string;
+    agentStepId?: number;
     agentActivitySource?: 'automatic' | 'tool';
     agentTurn?: { workId: string; requestId: string; responseMessageId: string };
     req?: NextRequest;

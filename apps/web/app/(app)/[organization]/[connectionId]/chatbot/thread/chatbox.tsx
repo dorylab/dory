@@ -31,12 +31,15 @@ import { DatabaseSchemaSelect } from '../components/database-schema-select';
 
 import { CopilotActionExecutor } from '../copilot/action-bridge';
 import type { CopilotEnvelopeV1 } from '../copilot/types/copilot-envelope';
-import { apiGetOrCreateCopilotSession } from '../core/api';
+import { createChatTransport, reconcileFinish, syncHistory } from '@/lib/chat-context/transport';
+import { useResumeDatabase, type RestartDatabase } from '@/components/work-documents/resume-database';
+import { apiFetchSessionDetail, apiGetOrCreateCopilotSession } from '../core/api';
 import MessageRenderer, { chatMessageRows } from './message-render';
 
 type ChatBotCompProps = {
     sessionId?: string | null;
     initialMessages: UIMessage[];
+    historyReady: boolean;
     onConversationActivity?: () => void;
     onSessionCreated?: (sessionId: string) => void;
     initialPrompt?: ChatSubmission | null;
@@ -47,35 +50,10 @@ type ChatBotCompProps = {
     onExecuteAction?: CopilotActionExecutor;
 };
 
-function isToolCallPart(part: any) {
-    if (!part || typeof part !== 'object') return false;
-    if (part.type === 'tool-call' || part.type === 'tool_call') return true;
-    return typeof part.type === 'string' && part.type.startsWith('tool-') && part.input && part.state === 'input-available';
-}
-
-function isToolPartWithKey(part: any) {
-    if (!part || typeof part !== 'object') return false;
-    if (part.type === 'tool-call' || part.type === 'tool_call' || part.type === 'tool-result' || part.type === 'tool_result' || part.type === 'tool-error') return true;
-    return typeof part.type === 'string' && part.type.startsWith('tool-');
-}
-
-function getToolPartKey(part: any, fallback: string) {
-    if (!part || typeof part !== 'object') return fallback;
-    if (typeof part.callId === 'string') return part.callId;
-    if (typeof part.toolCallId === 'string') return part.toolCallId;
-    return fallback;
-}
-
-type PersistedToolCallSnapshot = {
-    key: string;
-    messageId: string;
-    part: any;
-    firstSeenOrder: number;
-};
-
 const ChatBotComp = ({
     sessionId,
     initialMessages,
+    historyReady,
     onConversationActivity,
     onSessionCreated,
     initialPrompt = null,
@@ -113,100 +91,34 @@ const ChatBotComp = ({
     const chatStateId = mode === 'copilot' ? `copilot:${tabId}` : (sessionId ?? 'global');
 
     const { confirm: confirmAi, needsSetup, handleError, canManage, consentRequired } = useAiAvailability();
-    const { messages, sendMessage, status, error, setMessages, stop } = useChat({
+    const pendingResume = useRef<string | undefined>(undefined);
+    const { handle: chooseDatabase, dialog: databaseDialog } = useResumeDatabase();
+    const { messages, sendMessage, status, error, setMessages, stop, clearError } = useChat({
+        transport: createChatTransport(),
+        messages: initialMessages,
+        onFinish: event => {
+            if (sessionId) void reconcileFinish(event, setMessages, () => apiFetchSessionDetail(sessionId));
+        },
         id: chatStateId,
         onError: cause => {
             sendFailed.current = true;
             const id = pendingMessageId.current;
+            if (id && chooseDatabase(cause, pendingResume.current)) {
+                setMessages(previous => discardRejectedChatTurn(previous, id));
+                queueMicrotask(clearError);
+                return;
+            }
             if (handleError(cause) && id) setMessages(previous => discardRejectedChatTurn(previous, id));
         },
     });
 
     const busy = status === 'submitted' || status === 'streaming';
     const reports = useChatReports(params.organization, sessionId ?? null, busy);
-    const appliedInitialRef = useRef<string | null>(null);
-    const sessionRef = useRef<string>(chatStateId);
     const activityRef = useRef(false);
     const submitInFlightRef = useRef(false);
-    const [persistedToolCalls, setPersistedToolCalls] = useState<PersistedToolCallSnapshot[]>([]);
-
-    const renderedMessages = useMemo(() => {
-        return (messages as UIMessage[]).map(message => {
-            if (message.role !== 'assistant' || !Array.isArray((message as any).parts)) {
-                return message;
-            }
-
-            const currentToolCallKeys = new Set(
-                (message.parts ?? []).map((part: any, index: number) => (isToolPartWithKey(part) ? getToolPartKey(part, `${message.id}:live:${index}`) : null)).filter(Boolean),
-            );
-
-            const persistedParts = persistedToolCalls
-                .filter(snapshot => snapshot.messageId === String(message.id) && !currentToolCallKeys.has(snapshot.key))
-                .sort((a, b) => a.firstSeenOrder - b.firstSeenOrder)
-                .map(snapshot => snapshot.part);
-
-            if (persistedParts.length === 0) {
-                return message;
-            }
-
-            return {
-                ...message,
-                parts: [...persistedParts, ...(message.parts ?? [])],
-            };
-        });
-    }, [messages, persistedToolCalls]);
-
     useEffect(() => {
-        if (sessionRef.current !== chatStateId) {
-            sessionRef.current = chatStateId;
-            appliedInitialRef.current = null;
-            setPersistedToolCalls([]);
-        }
-
-        const key = initialMessages.map(message => message.id).join('|');
-        if (appliedInitialRef.current !== key) {
-            setMessages(initialMessages);
-            appliedInitialRef.current = key;
-        }
-    }, [chatStateId, initialMessages, setMessages]);
-
-    useEffect(() => {
-        setPersistedToolCalls(previous => {
-            const next = [...previous];
-            const existingKeys = new Set(previous.map(snapshot => snapshot.key));
-            let changed = false;
-
-            (messages as UIMessage[]).forEach(message => {
-                (message.parts ?? []).forEach((part: any, index: number) => {
-                    if (!isToolCallPart(part)) {
-                        return;
-                    }
-
-                    const key = getToolPartKey(part, `${message.id}:seen:${index}`);
-                    if (existingKeys.has(key)) {
-                        return;
-                    }
-
-                    next.push({
-                        key,
-                        messageId: String(message.id),
-                        part,
-                        firstSeenOrder: next.length,
-                    });
-                    existingKeys.add(key);
-                    changed = true;
-                });
-            });
-
-            const liveMessageIds = new Set((messages as UIMessage[]).map(message => String(message.id)));
-            const filtered = next.filter(snapshot => liveMessageIds.has(snapshot.messageId));
-            if (filtered.length !== next.length) {
-                changed = true;
-            }
-
-            return changed ? filtered : previous;
-        });
-    }, [messages]);
+        if (historyReady && !busy && initialMessages.length) setMessages(previous => syncHistory(previous, initialMessages));
+    }, [historyReady, initialMessages, setMessages, busy]);
 
     useEffect(() => {
         if (status === 'submitted' || status === 'streaming') {
@@ -311,31 +223,34 @@ const ChatBotComp = ({
     const resolvedActiveDatabase = activeDatabase || currentConnection?.connection?.database || null;
     const resolvedActiveSchema = sidebarConfig.supportsSchemas ? activeSchema || (resolvedActiveDatabase ? (sidebarConfig.defaultSchemaName ?? null) : null) : null;
 
+    const scopeConnection = copilotEnvelope?.meta?.connectionId ?? params.connectionId ?? currentConnection?.connection?.id;
+    const requestContext = useMemo(() => {
+        const editor = mode === 'copilot' ? copilotEnvelope : null;
+        return {
+            webSearch,
+            database: (editor?.surface === 'sql' ? editor.context.baseline.database : editor?.context.database) ?? resolvedActiveDatabase,
+            activeSchema: editor ? (editor.surface === 'table' ? (editor.context.table.schema ?? null) : null) : resolvedActiveSchema,
+            table: editor ? (editor.surface === 'table' ? (editor.context.table.name ?? null) : null) : selectedTable || null,
+            connectionId: scopeConnection ?? null,
+            connectionType: currentConnection?.connection?.type ?? null,
+            mode,
+            tabId: editor?.meta?.tabId ?? null,
+            copilotEnvelope: editor,
+        };
+    }, [webSearch, mode, copilotEnvelope, resolvedActiveDatabase, resolvedActiveSchema, selectedTable, scopeConnection, currentConnection?.connection?.type]);
+
     const submitPrompt = useCallback(
         async (message: ChatSubmission, { confirmed = false } = {}) => {
             const hasText = Boolean(message.text);
             const hasAttachments = Boolean(message.files?.length);
-            if (!(hasText || hasAttachments) || editingReport) return false;
+            if (!historyReady || !(hasText || hasAttachments) || editingReport) return false;
             if (submitInFlightRef.current || status === 'submitted' || status === 'streaming') return false;
             submitInFlightRef.current = true;
             sendFailed.current = false;
 
             try {
                 if (!confirmed && !(await confirmAi())) return false;
-                const tabId = mode === 'copilot' ? (copilotEnvelope?.meta?.tabId ?? null) : null;
-                if (mode === 'copilot' && !tabId) return false;
-                const connectionId = copilotEnvelope?.meta?.connectionId ?? params?.connectionId ?? currentConnection?.connection?.id ?? null;
-
-                const databaseForContext =
-                    mode === 'copilot'
-                        ? copilotEnvelope?.surface === 'sql'
-                            ? (copilotEnvelope.context.baseline.database ?? resolvedActiveDatabase)
-                            : (copilotEnvelope?.context?.database ?? resolvedActiveDatabase)
-                        : resolvedActiveDatabase;
-                const schemaForContext = mode === 'copilot' ? (copilotEnvelope?.surface === 'table' ? (copilotEnvelope.context.table.schema ?? null) : null) : resolvedActiveSchema;
-
-                const tableForContext = mode === 'copilot' ? (copilotEnvelope?.surface === 'table' ? (copilotEnvelope.context.table.name ?? null) : null) : selectedTable || null;
-
+                if (mode === 'copilot' && !requestContext.tabId) return false;
                 let chatIdForRequest = sessionId ?? null;
                 if (mode === 'copilot' && !chatIdForRequest) {
                     try {
@@ -355,23 +270,16 @@ const ChatBotComp = ({
                 posthog.capture('chat_message_sent', {
                     mode,
                     has_attachments: Boolean(message.files?.length),
-                    has_table_context: Boolean(tableForContext),
-                    connection_id: connectionId,
+                    has_table_context: Boolean(requestContext.table),
+                    connection_id: requestContext.connectionId,
                 });
 
                 const requestOptions = {
                     body: {
-                        webSearch,
-                        database: databaseForContext,
-                        activeSchema: schemaForContext,
-                        table: tableForContext,
-                        connectionId,
-                        connectionType: currentConnection?.connection?.type ?? null,
-                        mode,
-                        tabId,
-                        copilotEnvelope,
+                        ...requestContext,
                         chatId: chatIdForRequest,
                         writeChoice: message.writeChoice,
+                        retryWriteRequestId: message.retryWriteRequestId,
                         references: message.references,
                         mentionSpans: message.mentionSpans,
                         outputIntent: message.outputIntent,
@@ -402,28 +310,12 @@ const ChatBotComp = ({
                 submitInFlightRef.current = false;
             }
         },
-        [
-            editingReport,
-            confirmAi,
-            status,
-            mode,
-            copilotEnvelope,
-            params?.connectionId,
-            currentConnection,
-            resolvedActiveDatabase,
-            resolvedActiveSchema,
-            selectedTable,
-            sessionId,
-            onSessionCreated,
-            t,
-            webSearch,
-            sendMessage,
-            messages,
-        ],
+        [editingReport, historyReady, confirmAi, status, mode, copilotEnvelope, requestContext, sessionId, onSessionCreated, t, sendMessage, messages],
     );
 
     useEffect(() => {
-        if (!initialPrompt || busy || lastInitialPrompt.current === initialPrompt || (initialPrompt.id && initialPrompt.id === lastInitialPrompt.current?.id)) return;
+        if (!historyReady || !initialPrompt || busy || lastInitialPrompt.current === initialPrompt || (initialPrompt.id && initialPrompt.id === lastInitialPrompt.current?.id))
+            return;
         lastInitialPrompt.current = initialPrompt;
         onInitialPromptConsumed?.();
         // The welcome composer already checked before uploading files and creating a session.
@@ -432,30 +324,39 @@ const ChatBotComp = ({
             if (mode === 'global') setFailedInitialDraft(initialPrompt);
             else setInput(current => current || initialPrompt.text);
         });
-    }, [initialPrompt, mode, onInitialPromptConsumed, busy, submitPrompt]);
+    }, [historyReady, initialPrompt, mode, onInitialPromptConsumed, busy, submitPrompt]);
 
     const reportT = useTranslations('WorkDocuments');
-    const scopeConnection = params.connectionId ?? currentConnection?.connection?.id;
-    const continueChat = async (text: string, target: { resumeMessageId: string } | { documentId: string }) => {
-        if (busy || submitInFlightRef.current) return;
+    const continueChat = async (text: string, target: { resumeMessageId: string; restartDatabase?: RestartDatabase } | { documentId: string }) => {
+        if (!historyReady || !sessionId || busy || submitInFlightRef.current) return;
         submitInFlightRef.current = true;
         try {
             if (!(await confirmAi())) return;
+            pendingResume.current = 'resumeMessageId' in target ? target.resumeMessageId : undefined;
             pendingMessageId.current = crypto.randomUUID();
             await sendMessage(
                 { id: pendingMessageId.current, role: 'user', parts: [{ type: 'text', text }] },
-                { body: { chatId: sessionId, connectionId: scopeConnection, database: resolvedActiveDatabase, ...target } },
+                {
+                    body: {
+                        ...requestContext,
+                        chatId: sessionId,
+                        ...('restartDatabase' in target && target.restartDatabase ? { database: target.restartDatabase.database, activeSchema: null, table: null } : {}),
+                        ...target,
+                    },
+                },
             );
         } finally {
+            pendingResume.current = undefined;
             pendingMessageId.current = null;
             submitInFlightRef.current = false;
         }
     };
     const composerScope = {
         connectionIds: scopeConnection ? [scopeConnection] : [],
-        databasesByConnection: scopeConnection && resolvedActiveDatabase ? { [scopeConnection]: resolvedActiveDatabase } : {},
+        databasesByConnection: scopeConnection && requestContext.database ? { [scopeConnection]: requestContext.database } : {},
     };
-    const writes = useWorkWrites(sessionId ?? null, composerScope, busy, renderedMessages, mode === 'global');
+    const writes = useWorkWrites(sessionId ?? null, composerScope, busy, messages, mode === 'global');
+    const renderedMessages = writes.messages;
     const runIds = [
         ...new Set(
             messages.flatMap(message => {
@@ -467,11 +368,17 @@ const ChatBotComp = ({
 
     return (
         <div className="relative flex h-full w-full flex-col p-4">
+            {databaseDialog(
+                messages,
+                (resumeMessageId, restartDatabase, question) => void continueChat(question || reportT('ContinueUnfinished'), { resumeMessageId, restartDatabase }),
+            )}
             <Conversation className="min-h-0 flex-1" contextRef={handleStickToBottomContextRef}>
                 <ConversationContent className="mx-auto w-full max-w-5xl gap-2 px-2 pb-6 pt-2 lg:px-4 lg:pt-4">
-                    {chatMessageRows(renderedMessages, busy).map(({ key, message, thread }, messageIndex) => (
+                    {chatMessageRows(renderedMessages, busy).map(({ key, message, thread, tools }, messageIndex) => (
                         <div key={key}>
                             <MessageRenderer
+                                approval={writes.approvalFor(message.id)}
+                                tools={tools}
                                 sessionId={sessionId}
                                 onChartUpdated={(toolCallId, entry) =>
                                     setMessages(previous =>
@@ -507,7 +414,6 @@ const ChatBotComp = ({
                                 }}
                                 onContinue={messageId => void continueChat(reportT('ContinueUnfinished'), { resumeMessageId: messageId })}
                             />
-                            {writes.cardsFor(message.id)}
                             {mode === 'global' && messageIndex < renderedMessages.length && (
                                 <AgentMessageReports
                                     message={message}
@@ -570,7 +476,7 @@ const ChatBotComp = ({
                         chatId={sessionId}
                         runIds={runIds}
                         busy={busy}
-                        disabled={editingReport}
+                        disabled={!historyReady || editingReport}
                     >
                         <div className="px-3 pt-2">
                             <DatabaseSchemaSelect onDatabaseChange={() => setSelectedTable('')} onSchemaChange={() => setSelectedTable('')} />
@@ -592,7 +498,7 @@ const ChatBotComp = ({
                         </PromptInputBody>
 
                         <PromptInputFooter className="justify-end">
-                            <PromptInputSubmit status={busy ? status : 'ready'} onStop={() => void stop()} disabled={!busy && !input.trim()} />
+                            <PromptInputSubmit status={busy ? status : 'ready'} onStop={() => void stop()} disabled={!busy && (!historyReady || !input.trim())} />
                         </PromptInputFooter>
                     </PromptInput>
                 )}

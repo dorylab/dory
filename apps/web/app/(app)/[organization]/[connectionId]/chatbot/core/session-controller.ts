@@ -11,14 +11,7 @@ import { useAtomValue } from 'jotai';
 
 import type { ChatSessionItem, ChatMode } from './types';
 import { normalizeSessionsForDisplay } from './utils';
-import {
-    apiCreateSession,
-    apiDeleteSession,
-    apiFetchCopilotSession,
-    apiFetchSessionDetail,
-    apiFetchSessions,
-    apiRenameSession,
-} from './api';
+import { apiCreateSession, apiDeleteSession, apiFetchCopilotSession, apiFetchSessionDetail, apiFetchSessions, apiRenameSession } from './api';
 import type { CopilotEnvelopeV1 } from '../copilot/types/copilot-envelope';
 import { activeDatabaseAtom, activeSchemaAtom, currentConnectionAtom } from '@/shared/stores/app.store';
 import { getSidebarConfig } from '../../../components/sql-console-sidebar/sidebar-config';
@@ -34,22 +27,21 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
     const currentConnection = useAtomValue(currentConnectionAtom);
     const sidebarConfig = useMemo(() => getSidebarConfig(currentConnection?.connection?.type), [currentConnection?.connection?.type]);
     const resolvedActiveDatabase = activeDatabase || currentConnection?.connection?.database || null;
-    const resolvedActiveSchema =
-        sidebarConfig.supportsSchemas
-            ? activeSchema || (resolvedActiveDatabase ? (sidebarConfig.defaultSchemaName ?? null) : null)
-            : null;
+    const resolvedActiveSchema = sidebarConfig.supportsSchemas ? activeSchema || (resolvedActiveDatabase ? (sidebarConfig.defaultSchemaName ?? null) : null) : null;
 
     const [sessions, setSessions] = useState<ChatSessionItem[]>([]);
     const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
     const selectedSessionRef = useRef<string | null>(null);
-    const lastCopilotTabIdRef = useRef<string | null>(null);
+    const [loadedTabId, setLoadedTabId] = useState<string | null>(null);
     const copilotSessionRequestSeqRef = useRef(0);
     const sessionsRequestSeqRef = useRef(0);
     const sessionDetailRequestSeqRef = useRef(0);
     const creatingSessionRef = useRef(false);
     const skipNextDetailFetchSessionRef = useRef<string | null>(null);
 
-    const [initialMessages, setInitialMessages] = useState<UIMessage[]>([]);
+    const [loaded, setLoaded] = useState<{ sessionId: string; messages: UIMessage[] } | null>(null);
+    const sameTab = mode !== 'copilot' || loadedTabId === copilotTabId;
+    const historyReady = sameTab && (!selectedSessionId || loaded?.sessionId === selectedSessionId);
     const [loadingSessions, setLoadingSessions] = useState(mode !== 'copilot');
     const [loadingMessages, setLoadingMessages] = useState(false);
 
@@ -84,7 +76,7 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
                 const currentPreferred = preferredId ?? selectedSessionRef.current;
                 if (list.length === 0) {
                     setSelectedSessionId(null);
-                    setInitialMessages([]);
+                    setLoaded(null);
                     return;
                 }
 
@@ -119,13 +111,13 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
                         return prev.map(item => (item.id === detail.session.id ? detail.session : item));
                     });
                 }
-                setInitialMessages(messages);
+                setLoaded({ sessionId, messages });
             } catch (e: any) {
                 if (requestSeq !== sessionDetailRequestSeqRef.current) return;
 
                 console.error('[chat] fetch session detail failed', e);
                 toast.error(e?.message || t('Errors.FetchSessionDetail'));
-                setInitialMessages([]);
+                setLoaded(null);
             } finally {
                 if (requestSeq === sessionDetailRequestSeqRef.current) {
                     setLoadingMessages(false);
@@ -139,20 +131,18 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
         if (mode !== 'copilot') return;
         if (!copilotTabId) {
             copilotSessionRequestSeqRef.current += 1;
-            lastCopilotTabIdRef.current = null;
+            setLoadedTabId(null);
             setSessions([]);
             setSelectedSessionId(null);
-            setInitialMessages([]);
+            setLoaded(null);
             setLoadingSessions(false);
             return;
         }
 
-        if (lastCopilotTabIdRef.current !== copilotTabId) {
-            lastCopilotTabIdRef.current = copilotTabId;
-            setSessions([]);
-            setSelectedSessionId(null);
-            setInitialMessages([]);
-        }
+        setLoadedTabId(copilotTabId);
+        setSessions([]);
+        setSelectedSessionId(null);
+        setLoaded(null);
 
         const requestSeq = ++copilotSessionRequestSeqRef.current;
         setLoadingSessions(true);
@@ -167,7 +157,7 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
             if (!session) {
                 setSessions([]);
                 setSelectedSessionId(null);
-                setInitialMessages([]);
+                setLoaded(null);
                 return;
             }
 
@@ -180,7 +170,7 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
             toast.error(e?.message || t('Errors.FetchCopilotSession'));
             setSessions([]);
             setSelectedSessionId(null);
-            setInitialMessages([]);
+            setLoaded(null);
         } finally {
             if (requestSeq === copilotSessionRequestSeqRef.current) {
                 setLoadingSessions(false);
@@ -197,7 +187,7 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
             setLoadingMessages(false);
             setSessions([]);
             setSelectedSessionId(null);
-            setInitialMessages([]);
+            setLoaded(null);
             return;
         }
 
@@ -210,7 +200,7 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
 
     useEffect(() => {
         if (!selectedSessionId) {
-            setInitialMessages([]);
+            setLoaded(null);
             return;
         }
         if (!enabled) {
@@ -218,7 +208,7 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
         }
         if (skipNextDetailFetchSessionRef.current === selectedSessionId) {
             skipNextDetailFetchSessionRef.current = null;
-            setInitialMessages([]);
+            setLoaded({ sessionId: selectedSessionId, messages: [] });
             return;
         }
         fetchSessionDetail(selectedSessionId).catch(() => undefined);
@@ -245,7 +235,7 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
                 posthog.capture('chat_session_created', { session_id: created.id });
                 skipNextDetailFetchSessionRef.current = created.id;
                 setSelectedSessionId(created.id);
-                setInitialMessages([]);
+                setLoaded({ sessionId: created.id, messages: [] });
                 setSessions(prev => {
                     const exists = prev.some(item => item.id === created.id);
                     return exists ? prev : [created, ...prev];
@@ -359,7 +349,7 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
 
             if (selectedSessionId === sessionId) {
                 setSelectedSessionId(null);
-                setInitialMessages([]);
+                setLoaded(null);
             }
 
             toast.success(t('Sessions.DeleteSuccess'));
@@ -382,7 +372,7 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
             return;
         }
         setSelectedSessionId(null);
-        setInitialMessages([]);
+        setLoaded(null);
     }, [mode, t]);
 
     const handleRefreshSessions = useCallback(() => {
@@ -402,7 +392,8 @@ export function useChatSessions(params: { mode: ChatMode; copilotEnvelope?: Copi
         sessions,
         sessionsForDisplay,
         selectedSessionId,
-        initialMessages,
+        initialMessages: historyReady && selectedSessionId && loaded ? loaded.messages : [],
+        historyReady: historyReady && !(mode === 'copilot' && loadingSessions),
 
         // loading
         loadingSessions,

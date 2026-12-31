@@ -1,7 +1,8 @@
-import { and, desc, eq, gte, inArray, lt, lte, sql, type SQLWrapper } from 'drizzle-orm';
+import { diagnosticErrorCode, safeUsageJson } from '@dory/shared/utils/ai-diagnostics';
+import { and, desc, eq, gte, lt, lte, sql, type SQLWrapper } from 'drizzle-orm';
 
 import { getClient } from '@dory/database/postgres/client';
-import { aiUsageEvents, aiUsageTraces, user } from '@dory/database/postgres/schemas';
+import { aiUsageEvents, user } from '@dory/database/postgres/schemas';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import type {
     AiUsageEventsParams,
@@ -41,9 +42,9 @@ const parseDate = (value?: string | null) => {
 export class PostgresAiUsageRepository implements AiUsageRepository {
     private db!: PostgresDBClient;
 
-    async init() {
+    async init(db?: PostgresDBClient) {
         try {
-            this.db = (await getClient()) as PostgresDBClient;
+            this.db = db ?? ((await getClient()) as PostgresDBClient);
             if (!this.db) {
                 throw new DatabaseError(translateDatabase('Database.Errors.ConnectionFailed'), 500);
             }
@@ -220,7 +221,6 @@ export class PostgresAiUsageRepository implements AiUsageRepository {
 
         const rawLimit = params.limit ?? 50;
         const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 50;
-        const includeTrace = Boolean(params.includeTrace);
 
         const rows = await this.db
             .select({
@@ -235,16 +235,8 @@ export class PostgresAiUsageRepository implements AiUsageRepository {
 
         const hasMore = rows.length > limit;
         const slice = hasMore ? rows.slice(0, limit) : rows;
-        const requestIds = slice.map(row => row.event.requestId);
-
-        let traceMap = new Map<string, typeof aiUsageTraces.$inferSelect>();
-        if (includeTrace && requestIds.length > 0) {
-            const traces = await this.db.select().from(aiUsageTraces).where(inArray(aiUsageTraces.requestId, requestIds));
-            traceMap = new Map(traces.map(item => [item.requestId, item]));
-        }
 
         const items = slice.map(row => {
-            const trace = includeTrace ? traceMap.get(row.event.requestId) : undefined;
             const event = row.event;
             return {
                 id: event.id,
@@ -258,8 +250,8 @@ export class PostgresAiUsageRepository implements AiUsageRepository {
                 promptVersion: event.promptVersion,
                 algoVersion: event.algoVersion,
                 status: event.status,
-                errorCode: event.errorCode,
-                errorMessage: event.errorMessage,
+                errorCode: diagnosticErrorCode(event.errorCode),
+                errorMessage: null,
                 gateway: event.gateway,
                 provider: event.provider,
                 costMicros: event.costMicros,
@@ -272,17 +264,8 @@ export class PostgresAiUsageRepository implements AiUsageRepository {
                 totalTokens: event.totalTokens,
                 latencyMs: event.latencyMs,
                 fromCache: event.fromCache,
-                usageJson: event.usageJson,
-                trace: trace
-                    ? {
-                          inputText: trace.inputText,
-                          outputText: trace.outputText,
-                          inputJson: trace.inputJson,
-                          outputJson: trace.outputJson,
-                          redacted: trace.redacted,
-                          expiresAt: trace.expiresAt.toISOString(),
-                      }
-                    : null,
+                usageJson: safeUsageJson(event.usageJson),
+                trace: null,
             };
         });
 
@@ -309,8 +292,8 @@ export class PostgresAiUsageRepository implements AiUsageRepository {
             promptVersion: input.promptVersion ?? null,
             algoVersion: input.algoVersion ?? null,
             status: input.status ?? 'ok',
-            errorCode: input.errorCode ?? null,
-            errorMessage: input.errorMessage ?? null,
+            errorCode: diagnosticErrorCode(input.errorCode),
+            errorMessage: null,
             gateway: input.gateway ?? null,
             provider: input.provider ?? null,
             costMicros: input.costMicros ?? null,
@@ -321,7 +304,7 @@ export class PostgresAiUsageRepository implements AiUsageRepository {
             reasoningTokens: input.reasoningTokens ?? null,
             cachedInputTokens: input.cachedInputTokens ?? null,
             totalTokens: input.totalTokens ?? null,
-            usageJson: input.usageJson ?? null,
+            usageJson: safeUsageJson(input.usageJson),
             latencyMs: input.latencyMs ?? null,
             fromCache: input.fromCache ?? false,
         };
@@ -338,30 +321,8 @@ export class PostgresAiUsageRepository implements AiUsageRepository {
             });
     }
 
-    async writeTrace(input: AiUsageWriteTraceInput): Promise<void> {
+    async writeTrace(_input: AiUsageWriteTraceInput): Promise<void> {
+        // Kept for older callers. Diagnostics live on the metering event only.
         this.assertInited();
-
-        const setValues = {
-            organizationId: input.organizationId ?? null,
-            userId: input.userId ?? null,
-            feature: input.feature ?? null,
-            model: input.model ?? null,
-            inputText: input.inputText ?? null,
-            outputText: input.outputText ?? null,
-            inputJson: input.inputJson ?? null,
-            outputJson: input.outputJson ?? null,
-            redacted: input.redacted ?? true,
-        };
-
-        await this.db
-            .insert(aiUsageTraces)
-            .values({
-                requestId: input.requestId,
-                ...setValues,
-            })
-            .onConflictDoUpdate({
-                target: aiUsageTraces.requestId,
-                set: setValues,
-            });
     }
 }

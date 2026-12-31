@@ -1,7 +1,15 @@
 import { ColumnInput, SchemaTag, SchemaTagResponse } from '@dory/shared';
+import { z } from 'zod';
+import { columnExplanationSchema } from './schema-explanations';
 import { uniqueTags } from './clean-json';
 export { buildColumnTaggingPrompt } from '@/lib/ai/prompts/tasks/schema.tag';
 import { generateColumnInsightColumns, localizeSchemaTag, resolveColumnInsightLocale } from '@/lib/schema/column-insights';
+
+export const schemaTagSchema = z.object({
+    columns: z.array(
+        columnExplanationSchema.extend({ semanticTags: z.array(z.string().trim().min(1)), semanticSummary: columnExplanationSchema.shape.semanticSummary.optional() }),
+    ),
+});
 
 export function heuristicTagging(columns: ColumnInput[], locale?: string | null): SchemaTag[] {
     return generateColumnInsightColumns(columns, locale);

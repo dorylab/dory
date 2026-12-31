@@ -6,7 +6,7 @@ type Turn = { organizationId: string; userId: string; workId: string; requestId:
 // A Findings save can outlive the mode selected at the start of a turn.
 export async function assertWorkFindingsWrite(db: DBService, owner: { organizationId: string; userId: string; sessionId: string }, requestId: string) {
     const session = await db.chat.writes.session(owner);
-    if (!session || session.mode === 'read' || session.requestId !== requestId) throw new Error('Work write access changed.');
+    if (!session || session.mode === 'read' || session.requestId !== requestId || session.approvalOnlyRequestId === requestId) throw new Error('Work write access changed.');
 }
 
 type Grant = Turn & { secret: string; access: WorkWriteTurn };

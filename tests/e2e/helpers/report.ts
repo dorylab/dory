@@ -5,9 +5,13 @@ export async function chooseReportMode(page: Page, mode: 'View' | 'Edit' | 'Sour
     const toolbar = page.getByTestId('report-toolbar');
     const button = toolbar.getByRole('button', { name: mode, exact: true });
     const compact = toolbar.getByRole('button', { name: 'Report mode', exact: true });
-    await button.or(compact).first().click();
-    const option = page.getByRole('menuitemradio', { name: mode, exact: true });
-    if (await option.isVisible()) await option.click();
+    await button.or(compact).first().waitFor({ state: 'visible' });
+    if (await compact.isVisible()) {
+        await compact.click();
+        await page.getByRole('menuitemradio', { name: mode, exact: true }).click();
+    } else {
+        await button.click();
+    }
 }
 
 export async function replaceReportSource(page: Page, body: string) {

@@ -31,9 +31,13 @@ export async function migratePgliteDB() {
     try {
         await runPgliteMigrations(db);
     } catch (err) {
-        // Rebuilding from a partial recovery snapshot would discard knowledge memberships.
-        // Either knowledge migration must fail closed so a retry can use the original data.
-        const protectedMigrations = migrations.filter(m => m.sql.some(statement => /CREATE TABLE (saved_query_collections|knowledge_source_versions)\b/.test(statement)));
+        // A recovery snapshot cannot preserve memberships and write approvals
+        // or finish purging usage traces. Keep the original DB for a retry.
+        const protectedMigrations = migrations.filter(m =>
+            m.sql.some(statement =>
+                /CREATE TABLE (saved_query_collections|knowledge_source_versions)\b|CREATE FUNCTION dory_ai_trace_privacy\b|ADD COLUMN "approval_only_request_id"/.test(statement),
+            ),
+        );
         const failedQuery = err instanceof Error && 'query' in err ? err.query : null;
         if (typeof failedQuery === 'string' && protectedMigrations.some(m => m.sql.some(statement => statement.trim() === failedQuery.trim()))) throw err;
         console.warn(translateDatabase('Database.Errors.PgliteMigrationFailed'), {

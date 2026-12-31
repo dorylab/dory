@@ -11,68 +11,8 @@ import { readWorkspace } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
 import { rethrowAiSetupError, assertDesktopAnalysisConnection, type AiActionContext } from './shared';
 
-const column = z.string().min(1);
-const measure = z.object({ column, aggregation: z.enum(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']) });
-const actionParams = z
-    .discriminatedUnion('type', [
-        z.object({ type: z.literal('filter'), params: z.object({ column, operator: z.enum(['>', '<', '=', '>=', '<=']), value: z.union([z.string(), z.number()]) }) }),
-        z.object({
-            type: z.literal('group'),
-            params: z.object({ dimensions: z.array(column).min(1), measure: measure.optional(), limit: z.number().int().positive().optional() }),
-        }),
-        z.object({ type: z.literal('trend'), params: z.object({ timeColumn: column, measure: measure.optional(), limit: z.number().int().positive().optional() }) }),
-        z.object({ type: z.literal('distribution'), params: z.object({ column }) }),
-    ])
-    .and(z.object({ title: z.string().min(1) }));
-type InsightAction = z.infer<typeof actionParams>;
-
-const resultInsightsResponseSchema = z.object({
-    followupQuestion: z.string().trim().max(500).nullable().optional(),
-    usedKnowledgeRefs: z.array(z.string()).optional(),
-    analysisState: z.enum(['invalid', 'weak', 'good', 'actionable']).optional(),
-    quickSummary: z
-        .object({
-            title: z.string(),
-            subtitle: z.string().optional(),
-        })
-        .optional(),
-    primaryInsight: z.string().optional(),
-    limitations: z.array(z.string()).max(5).optional(),
-    items: z
-        .array(
-            z.object({
-                id: z.string().optional(),
-                title: z.string().optional(),
-                summary: z.string().optional(),
-                primaryAction: actionParams.optional().catch(undefined),
-                actions: z.array(actionParams).max(3).optional().catch(undefined),
-                level: z.enum(['primary', 'secondary', 'info']).optional(),
-            }),
-        )
-        .max(5)
-        .optional(),
-    insights: z
-        .array(
-            z.union([
-                z.string(),
-                z
-                    .object({
-                        title: z.string().optional(),
-                        summary: z.string().optional(),
-                        description: z.string().optional(),
-                        insight: z.string().optional(),
-                    })
-                    .passthrough(),
-            ]),
-        )
-        .max(5)
-        .optional(),
-    reasoning: z
-        .object({
-            priorities: z.array(z.string()),
-        })
-        .optional(),
-});
+import { resultInsightsResponseSchema, type InsightAction } from '@/lib/ai/core/result-insights';
+import { parseJsonFromModelText } from '@/lib/ai/core/clean-json';
 
 type ResultInsightText = string | { title?: string; summary?: string; description?: string; insight?: string };
 type ResultInsightItem = {
@@ -111,7 +51,6 @@ async function runResultInsightsAction(ctx: AiActionContext, payload: Record<str
         if (revision === knownRevision) return { unchanged: true, revision };
         const locale = normalizeLocale(ctx.locale ?? (typeof payload.locale === 'string' ? payload.locale : null));
         const { generateWorkspaceAnalysisText } = await import('@/lib/ai/workspace-analysis');
-        const { parseJsonFromModelText } = await import('@/lib/copilot/action/server/llm-json');
         const text = await generateWorkspaceAnalysisText({
             prompt: buildResultInsightsPrompt({ payload: requestFacts, locale }) + workbenchKnowledgePrompt(evidence, 'insight'),
             organizationId: ctx.organizationId,
@@ -167,9 +106,10 @@ async function runResultInsightsAction(ctx: AiActionContext, payload: Record<str
             autoRunPolicy: 'confirm_required',
         };
     } catch (error) {
+        ctx.services.req?.signal?.throwIfAborted();
         rethrowAiSetupError(error);
         if (error instanceof ActionError) throw error;
-        console.error('[action/ai.resultInsights] failed:', error);
+        console.error('[action/ai.resultInsights] failed.');
         return null;
     }
 }

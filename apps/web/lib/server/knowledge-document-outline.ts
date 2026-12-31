@@ -1,4 +1,5 @@
 import { NoObjectGeneratedError } from 'ai';
+import { InvalidModelJsonError } from '@/lib/ai/core/clean-json';
 import type { DocumentTopic } from '@dory/shared/types/knowledge-document-draft';
 
 import { documentDraftFailureKeys, DocumentDraftValidationError, renderDraft, type Reference, type TableFacts } from './knowledge-document-draft';
@@ -27,6 +28,7 @@ export async function generateValidatedDocumentDraft(input: {
     references: Reference[];
     label: (key: string) => string;
     generate: GenerateOutline;
+    allowCorrection?: boolean;
     progress: (phase: 'organizing' | 'validating') => Promise<void>;
 }): Promise<DocumentTopic[]> {
     const base = {
@@ -64,17 +66,16 @@ export async function generateValidatedDocumentDraft(input: {
             return renderDraft(result.text, input.source, input.tables, input.references, input.label);
         } catch (error) {
             if (error instanceof DocumentDraftValidationError) failure = error;
-            else if (NoObjectGeneratedError.isInstance(error)) {
-                previousDraft = error.text?.slice(0, 16000);
-                failure =
-                    error.finishReason === 'length'
-                        ? new DocumentDraftValidationError('truncated_output', 'The JSON response was truncated. Return a complete, compact outline covering every selected table.')
-                        : new DocumentDraftValidationError(
-                              'invalid_json',
-                              'Return a single valid JSON object with a topics array. Do not append extra JSON objects or explanatory text.',
-                          );
+            else if (NoObjectGeneratedError.isInstance(error) || error instanceof InvalidModelJsonError) {
+                previousDraft = NoObjectGeneratedError.isInstance(error) ? error.text?.slice(0, 16000) : undefined;
+                failure = (NoObjectGeneratedError.isInstance(error) ? error.finishReason === 'length' : error.truncated)
+                    ? new DocumentDraftValidationError('truncated_output', 'The JSON response was truncated. Return a complete, compact outline covering every selected table.')
+                    : new DocumentDraftValidationError(
+                          'invalid_json',
+                          'Return a single valid JSON object with a topics array. Do not append extra JSON objects or explanatory text.',
+                      );
             } else throw error;
-            if (attempt) throw new DocumentDraftValidationError(failure.code, input.label(documentDraftFailureKeys[failure.code]));
+            if (attempt || input.allowCorrection === false) throw new DocumentDraftValidationError(failure.code, input.label(documentDraftFailureKeys[failure.code]));
         }
     }
     throw new Error(input.label('InvalidDraft'));

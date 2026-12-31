@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { isAiQuotaExceededError } from '@/lib/ai/usage-quota';
 import { usedKnowledgeCitations, workbenchKnowledgePrompt, type WorkbenchEvidence } from '@/lib/server/workbench-knowledge';
-import { runLLMJson } from './llm-json';
+import { isAiSetupError, runLLMJson } from './llm-json';
 
 import { toActionContext } from './to-action-context';
 import { hydrateActionContext } from './hydrate-action-context';
@@ -69,7 +69,7 @@ export async function runQuickActionServer(
 
 async function reviewPreservedSql(ctx: ActionContext, result: ActionResult, intent: ActionIntent): Promise<ActionResult> {
     const evidence = ctx.knowledge ?? [];
-    if (!evidence.length) return result;
+    if (result.failed || result.needsClarification || !evidence.length) return result;
     const checkEquivalence = intent === 'optimize-performance' && ctx.sql.trim() !== result.fixedSql.trim();
     const locale = ctx.locale ?? routing.defaultLocale;
     const originalResult: ActionResult = {
@@ -103,7 +103,8 @@ async function reviewPreservedSql(ctx: ActionContext, result: ActionResult, inte
         const document = evidence.find(source => source.citation.ref.includes('/sources/') && linkedRefs.includes(source.citation.ref));
         return document ? appendPolicyExcerpt(reviewed, document, locale) : reviewed;
     } catch (error) {
-        if (isAiQuotaExceededError(error)) throw error;
+        ctx.req?.signal.throwIfAborted();
+        if (isAiQuotaExceededError(error) || isAiSetupError(error)) throw error;
         console.warn(
             '[copilot] SQL knowledge review unavailable',
             error instanceof z.ZodError ? error.issues.map(issue => ({ path: issue.path, code: issue.code })) : error instanceof Error ? error.name : 'Error',

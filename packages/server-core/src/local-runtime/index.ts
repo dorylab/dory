@@ -1,5 +1,5 @@
-import fs from 'node:fs';
-import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { claimRuntimeLock, probeCompatibleRuntime, runtimeProtocol, runtimeSecretHeader, usagePrivacyVersion } from '@dory/shared/utils/local-runtime';
+import { readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
@@ -12,10 +12,10 @@ import type { BootstrapDoryRuntimeOptions, BootstrappedDoryRuntime } from '../ru
 import { resolveDoryStorageProfile, type DoryStorageProfile, type ResolveDoryStorageProfileOptions } from '../storage';
 import { createDoryMcpToken, getFirstActiveDoryMcpToken, listDoryMcpTokens, revokeDoryMcpToken } from '../tokens';
 
-export const DORY_LOCAL_RUNTIME_PROTOCOL_VERSION = 1;
+export const DORY_LOCAL_RUNTIME_PROTOCOL_VERSION = runtimeProtocol;
 export const DORY_LOCAL_RUNTIME_STATE_FILE = 'local-runtime.json';
 export const DORY_LOCAL_RUNTIME_LOCK_FILE = 'local-runtime.lock';
-export const DORY_LOCAL_RUNTIME_SECRET_HEADER = 'x-dory-runtime-secret';
+export const DORY_LOCAL_RUNTIME_SECRET_HEADER = runtimeSecretHeader;
 
 export type DoryLocalRuntimeState = {
     version: 1;
@@ -154,55 +154,7 @@ export async function readDoryLocalRuntimeState(input: ResolveDoryStorageProfile
 }
 
 export async function probeDoryLocalRuntime(state: DoryLocalRuntimeState): Promise<boolean> {
-    for (const pathName of ['/health', '/api/health']) {
-        try {
-            const response = await fetch(`${state.baseUrl}${pathName}`, {
-                headers: {
-                    [DORY_LOCAL_RUNTIME_SECRET_HEADER]: state.secret,
-                },
-            });
-            if (!response.ok) continue;
-            const payload = (await response.json()) as { ok?: unknown; protocolVersion?: unknown };
-            if (payload.ok === true && payload.protocolVersion === DORY_LOCAL_RUNTIME_PROTOCOL_VERSION) return true;
-        } catch {
-            // Try the next health path.
-        }
-    }
-    return false;
-}
-
-function isProcessAlive(pid: number) {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-async function acquireRuntimeLock(profile: DoryStorageProfile, paths: DoryLocalRuntimePaths) {
-    await mkdir(profile.userDataDir, { recursive: true, mode: 0o700 });
-
-    try {
-        const handle = await open(paths.lockPath, 'wx', 0o600);
-        await handle.writeFile(JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }));
-        return async () => {
-            await handle.close().catch(() => undefined);
-            await rm(paths.lockPath, { force: true }).catch(() => undefined);
-        };
-    } catch (error) {
-        const state = await readDoryLocalRuntimeState({ profile: profile.profile, userDataDir: profile.userDataDir, pglitePath: profile.pglitePath, databaseUrl: profile.databaseUrl });
-        if (state && isProcessAlive(state.pid) && (await probeDoryLocalRuntime(state))) {
-            throw new Error(`Dory Local Runtime is already running at ${state.baseUrl}.`);
-        }
-        await rm(paths.lockPath, { force: true }).catch(() => undefined);
-        const handle = await open(paths.lockPath, 'wx', 0o600);
-        await handle.writeFile(JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString(), staleRecovered: true }));
-        return async () => {
-            await handle.close().catch(() => undefined);
-            await rm(paths.lockPath, { force: true }).catch(() => undefined);
-        };
-    }
+    return probeCompatibleRuntime(state, ['/health', '/api/health']);
 }
 
 async function choosePort(host: string, preferred?: number) {
@@ -242,6 +194,7 @@ async function handleRuntimeApi(req: Request, ctx: RuntimeHttpContext): Promise<
         return json(200, {
             ok: true,
             protocolVersion: DORY_LOCAL_RUNTIME_PROTOCOL_VERSION,
+            aiUsagePrivacy: usagePrivacyVersion,
             pid: process.pid,
             baseUrl: ctx.baseUrl,
             identity: ctx.runtime.identity,
@@ -358,16 +311,23 @@ export async function startDoryLocalRuntimeServer(options: StartDoryLocalRuntime
     }
 
     const paths = resolveDoryLocalRuntimePaths(options);
-    const releaseLock = await acquireRuntimeLock(profile, paths);
     const port = await choosePort(host, options.port);
     const baseUrl = options.origin?.replace(/\/$/, '') ?? `http://${host}:${port}`;
     const secret = options.secret ?? randomBytes(32).toString('base64url');
 
-    process.env.DORY_LOCAL_RUNTIME_OWNER = '1';
     const { bootstrapDoryRuntime, shutdownDoryRuntime } = await import('../runtime');
+    const releaseLock = claimRuntimeLock(paths);
+    process.env.DORY_LOCAL_RUNTIME_OWNER = '1';
+    const shutdown = async () => {
+        await shutdownDoryRuntime();
+        releaseLock();
+    };
     const runtime = await bootstrapDoryRuntime({
         ...options,
         direct: true,
+    }).catch(async error => {
+        await shutdown();
+        throw error;
     });
 
     const allowedOrigins = [baseUrl, ...(options.allowedOrigins ?? [])];
@@ -378,14 +338,6 @@ export async function startDoryLocalRuntimeServer(options: StartDoryLocalRuntime
             await writeResponse(outgoing, await handleLocalRuntimeRequest(request, { runtime, secret, baseUrl }, allowedOrigins).catch(localRuntimeErrorResponse));
         })().catch(async error => {
             await writeResponse(outgoing, json(500, { ok: false, error: error instanceof Error ? error.message : String(error) }));
-        });
-    });
-
-    await new Promise<void>((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(port, host, () => {
-            server.off('error', reject);
-            resolve();
         });
     });
 
@@ -401,15 +353,24 @@ export async function startDoryLocalRuntimeServer(options: StartDoryLocalRuntime
         pglitePath: profile.pglitePath,
         startedAt: new Date().toISOString(),
     };
-    await writeFile(paths.statePath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-    options.onReady?.(state);
-
     const close = async () => {
-        await new Promise<void>(resolve => server.close(() => resolve()));
-        await rm(paths.statePath, { force: true }).catch(() => undefined);
-        await shutdownDoryRuntime().catch(() => undefined);
-        await releaseLock();
+        if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
+        await shutdown();
     };
+    try {
+        await new Promise<void>((resolve, reject) => {
+            server.once('error', reject);
+            server.listen(port, host, () => {
+                server.off('error', reject);
+                resolve();
+            });
+        });
+        await writeFile(paths.statePath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+        options.onReady?.(state);
+    } catch (error) {
+        await close();
+        throw error;
+    }
 
     process.once('SIGINT', () => void close().finally(() => process.exit(0)));
     process.once('SIGTERM', () => void close().finally(() => process.exit(0)));

@@ -7,7 +7,7 @@ import type { Editor } from '@tiptap/core';
 import { useParams } from 'next/navigation';
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
-import { ArrowUp, AtSign, FileText, Folder, Paperclip, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, AtSign, FileText, Folder, Paperclip, Plus, ShieldCheck, Square, X } from 'lucide-react';
 
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Loader } from '@/components/ai-elements/loader';
@@ -82,7 +82,7 @@ export function AgentComposer({
     const sqlHandoffId = restoreDraft?.sqlHandoffId;
     const preview = useSqlHandoffPreview(chatId, sqlHandoffId);
     const handoffInvalid = Boolean(sqlHandoffId && (!preview.data || preview.error || preview.isFetching));
-    const dirty = Boolean(sqlHandoffId || text.trim() || references.length || files.length || report || reading);
+    const dirty = Boolean(writes.retry || sqlHandoffId || text.trim() || references.length || files.length || report || reading);
     useEffect(() => {
         if (!onDraftChange || !dirty) return;
         onDraftChange(true);
@@ -210,6 +210,7 @@ export function AgentComposer({
             disabled ||
             !ready ||
             reading ||
+            writes.loading ||
             writes.pending ||
             upload.isPending ||
             (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)
@@ -261,6 +262,21 @@ export function AgentComposer({
     // Keep the draft and retry ID intact until the server accepts the turn.
     const showPendingDraft = submitting && Boolean(onPreparing);
     const locked = disabled || reading || submitting || writes.pending;
+    if (writes.retry) {
+        return (
+            <EditWriteRequest
+                key={writes.retry.key + writes.retry.requestId}
+                retry={writes.retry}
+                disabled={locked || busy || !ready || writes.loading}
+                onSend={async draft => {
+                    if (!(await onBeforeSubmit())) return false;
+                    return onSubmit({ ...draft, writeChoice: writes.choice });
+                }}
+            >
+                {children}
+            </EditWriteRequest>
+        );
+    }
     return (
         <form
             onSubmit={event => {
@@ -427,11 +443,113 @@ export function AgentComposer({
                         size="icon"
                         className="size-7 rounded-full"
                         aria-label={t('Send')}
-                        disabled={handoffInvalid || invalidReferences || locked || !ready || (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)}
+                        disabled={
+                            handoffInvalid ||
+                            invalidReferences ||
+                            locked ||
+                            writes.loading ||
+                            !ready ||
+                            (!text.trim() && !files.length && !references.length && !report && !sqlHandoffId)
+                        }
                     >
                         {reading || submitting ? <Loader aria-hidden /> : <ArrowUp className="size-4" />}
                     </Button>
                 )}
+            </div>
+        </form>
+    );
+}
+
+// Keep the normal draft (including attachments, mentions and SQL handoff) in
+// AgentComposer. A retry is text-only and can never fall through to normal send.
+function EditWriteRequest({
+    retry,
+    disabled,
+    onSend,
+    children,
+}: {
+    retry: NonNullable<ReturnType<typeof useWorkWrites>['composer']['retry']>;
+    disabled: boolean;
+    onSend: (draft: ChatSubmission) => Promise<boolean | void>;
+    children?: ReactNode;
+}) {
+    const t = useTranslations('WorkWrites.Trace');
+    const chat = useTranslations('ChatComposer');
+    const errorText = useTranslations('Api.Chat.Errors');
+    const [text, setText] = useState(retry.text);
+    const [sending, setSending] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const lock = useRef(false);
+    const attempt = useRef<string | null>(null);
+    const input = useRef<HTMLTextAreaElement>(null);
+    useEffect(() => {
+        input.current?.focus();
+    }, []);
+    const allowed = !disabled && retry.allowed && !!text.trim() && !sending;
+    async function send() {
+        if (!allowed || lock.current) return;
+        lock.current = true;
+        setSending(true);
+        setFailed(false);
+        attempt.current ??= crypto.randomUUID();
+        try {
+            const sent = await onSend({ id: attempt.current, text, files: [], outputIntent: 'answer', retryWriteRequestId: retry.requestId });
+            if (sent !== false) retry.cancel();
+        } catch {
+            setFailed(true);
+        } finally {
+            lock.current = false;
+            setSending(false);
+        }
+    }
+    return (
+        <form
+            className="rounded-2xl border bg-background p-3 shadow-sm focus-within:border-ring dark:bg-muted"
+            data-testid="agent-composer"
+            onSubmit={event => {
+                event.preventDefault();
+                void send();
+            }}
+        >
+            {children}
+            <div className="flex items-center gap-2 pb-2 text-xs font-medium text-muted-foreground">
+                <ShieldCheck aria-hidden className="size-4" />
+                {t('once')}
+            </div>
+            <textarea
+                ref={input}
+                aria-label={t('edit')}
+                className="field-sizing-content min-h-16 max-h-52 w-full resize-none bg-transparent text-sm leading-6 outline-none"
+                value={text}
+                disabled={sending}
+                onChange={event => {
+                    attempt.current = null;
+                    setText(event.target.value);
+                }}
+                onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        if (!event.repeat) void send();
+                    }
+                }}
+            />
+            {!retry.allowed && !sending && (
+                <p className="text-xs text-destructive" role="alert">
+                    {errorText('WriteRetryUnavailable')}
+                </p>
+            )}
+            {failed && (
+                <p className="text-xs text-destructive" role="alert">
+                    {chat('SendFailed')}
+                </p>
+            )}
+            <div className="flex items-center justify-end gap-2">
+                <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={retry.cancel}>
+                    {t('cancel')}
+                </Button>
+                <Button type="submit" size="icon" className="size-7 rounded-full" disabled={!allowed} aria-label={chat('Send')}>
+                    {sending ? <Loader aria-hidden /> : <ArrowUp className="size-4" />}
+                </Button>
             </div>
         </form>
     );

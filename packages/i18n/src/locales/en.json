@@ -35,6 +35,30 @@
         }
     },
     "WorkWrites": {
+        "Trace": {
+            "approveRun": "Approve & Run",
+            "statements": "{count, plural, one {# statement} other {# statements}}",
+            "insert": "Insert into {table}",
+            "update": "Update {table}",
+            "delete": "Delete from {table}",
+            "insertSuccess": "Inserted {count, plural, one {# row} other {# rows}} into {table}",
+            "updateSuccess": "Updated {count, plural, one {# row} other {# rows}} in {table}",
+            "deleteSuccess": "Deleted {count, plural, one {# row} other {# rows}} from {table}",
+            "insertFailed": "Failed to insert into {table}",
+            "updateFailed": "Failed to update {table}",
+            "deleteFailed": "Failed to delete from {table}",
+            "insertRejected": "Rejected insert into {table}",
+            "updateRejected": "Rejected update to {table}",
+            "deleteRejected": "Rejected deletion from {table}",
+            "partialSuccess": "Partially completed",
+            "unknown": "Write outcome unknown",
+            "viewSql": "View SQL",
+            "hideSql": "Hide SQL",
+            "edit": "Edit original request",
+            "once": "Approval required for this request only",
+            "cancel": "Cancel editing",
+            "expires": "Approval expires in 15 minutes."
+        },
         "why": "Why?",
         "workspaceActions": "Full access skips approval for permitted workspace actions. Database writes still require a verified writable target.",
         "studioChange": "Data source change",
@@ -3620,7 +3644,11 @@
             }
         },
         "Chat": {
+            "ApprovalSubmitted": "The change was submitted for approval. It had not run at submission. Review the Work card for its current status.",
             "Errors": {
+                "WriteRetryUnavailable": "This request can no longer be edited for approval. Check write permissions and the data source.",
+                "ApprovalNotSubmitted": "Dory could not verify an approval request for this turn. Check the data source, write permissions, and actual data before resubmitting.",
+                "TextToolCall": "The model returned a tool call as text. Dory did not run that call. Review the completed steps before continuing.",
                 "Gateway": {
                     "quota": "The gateway quota is exhausted.",
                     "access-denied": "Check the gateway credentials and model access.",
@@ -6104,10 +6132,12 @@
                 "SearchFiles": "Searched files {count} times"
             },
             "ToolErrors": {
+                "InvalidQuery": "Check the SQL syntax and the table and column names in the selected database.",
                 "ACCESS_DENIED": "The selected resource is unavailable or access is denied. Select an accessible source.",
                 "SOURCE_UNAVAILABLE": "The original source must be read again or uploaded.",
                 "EVIDENCE_REQUIRED": "Select the relevant query result or query the original source.",
                 "REPORT_CONFLICT": "Read the latest report and reconcile the requested changes.",
+                "DATABASE_REQUIRED": "No database was selected for the query. Specify the database or use fully qualified table names.",
                 "INVALID_FIELDS": "Correct the chart fields or numeric values.",
                 "EMPTY_RESULT": "The query returned no data to chart.",
                 "TRANSIENT": "Check the current state before retrying the temporary failure.",
@@ -6126,17 +6156,27 @@
                 "details": "View unfinished steps",
                 "viewReport": "View report",
                 "continue": "Continue unfinished steps",
+                "historyOmitted": "Some older tool records could not be verified and were excluded from this analysis.",
                 "reasons": {
                     "ACCESS_DENIED": "The selected resource is unavailable or access is denied. Select an accessible source.",
                     "SOURCE_UNAVAILABLE": "The original source must be read again or uploaded.",
                     "EVIDENCE_REQUIRED": "Select the relevant query result or query the original source.",
                     "REPORT_CONFLICT": "Read the latest report and reconcile the requested changes.",
+                    "DATABASE_REQUIRED": "No database was selected for the query. Specify the database or use fully qualified table names.",
                     "INVALID_FIELDS": "Correct the chart fields or numeric values.",
                     "EMPTY_RESULT": "The query returned no data to chart.",
                     "TRANSIENT": "Check the current state before retrying the temporary failure.",
                     "TOOL_FAILED": "Some steps failed. Completed results are preserved.",
                     "REPORT_NOT_SAVED": "The report change requested in this turn has not been saved.",
                     "CHART_NOT_CREATED": "The requested chart has not been created.",
+                    "RESPONSE_TRUNCATED": "The model reached its output limit.",
+                    "CONTENT_FILTERED": "The provider filtered this response.",
+                    "TEXT_TOOL_CALL": "The model returned text instead of a tool call. No action ran for that text.",
+                    "APPROVAL_NOT_SUBMITTED": "No approval request was confirmed. Check the data before resubmitting.",
+                    "APPROVAL_REJECTED": "The requested change was rejected.",
+                    "APPROVAL_EXPIRED": "The approval expired. Review the change again.",
+                    "APPROVAL_PENDING": "This turn requested approval. Check the Work card for the current status.",
+                    "WRITE_UNCONFIRMED": "Check the write status in Work before taking further action.",
                     "EXECUTION_INTERRUPTED": "Execution stopped with unfinished steps."
                 }
             },
@@ -6316,6 +6356,18 @@
             "Description": "SQL query audit records for this team."
         },
         "Ai": {
+            "Capabilities": {
+                "Notice": "Uses synthetic data for up to 5 model calls. Provider charges may apply.",
+                "Connectivity": "Connection",
+                "Text": "Text",
+                "Stream": "Streaming",
+                "Tools": "Tool round trip",
+                "Structured": "Structured output",
+                "Passed": "Passed",
+                "Failed": "Failed",
+                "Unknown": "Unverified",
+                "Partial": "Some capabilities are unverified or failed. You can still save this configuration."
+            },
             "Retrieval": {
                 "Title": "Retrieval models",
                 "Hint": "Use the same endpoint and API key for all models here. Leave dimensions blank to use the model’s default size.",
@@ -7397,6 +7449,13 @@
                 "result": "{count, plural, one {# Result} other {# Results}}"
             },
             "ChartNotReady": "The chart is still loading or has no saved data to export."
+        },
+        "RestartDatabase": {
+            "Title": "Choose a database",
+            "Description": "We could not verify the original database. Select one to analyze the original question again without reusing earlier results or write approvals.",
+            "Empty": "No accessible databases were found. Check your permissions and connection.",
+            "Cancel": "Cancel",
+            "Restart": "Start new analysis"
         },
         "ContinueUnfinished": "Continue unfinished steps",
         "Export": "Export",

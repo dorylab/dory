@@ -17,8 +17,14 @@ const aiOutcomeSchema = z.object({
     analysisState: z.enum(['invalid', 'weak', 'good', 'actionable']).optional(),
     summary: aiTextSchema.pipe(z.string().min(1)),
     headline: aiTextSchema.pipe(z.string().min(1)),
-    limitations: z.array(aiTextSchema.pipe(z.string().min(1))).max(5).optional(),
-    keyFindings: z.array(aiTextSchema.pipe(z.string().min(1))).min(1).max(5),
+    limitations: z
+        .array(aiTextSchema.pipe(z.string().min(1)))
+        .max(5)
+        .optional(),
+    keyFindings: z
+        .array(aiTextSchema.pipe(z.string().min(1)))
+        .min(1)
+        .max(5),
     recordHighlights: z
         .array(
             z.object({
@@ -33,7 +39,10 @@ const aiOutcomeSchema = z.object({
             z.object({
                 id: aiTextSchema.pipe(z.string().min(1)),
                 title: aiTextSchema.pipe(z.string().min(1)),
-                items: z.array(aiTextSchema.pipe(z.string().min(1))).min(1).max(5),
+                items: z
+                    .array(aiTextSchema.pipe(z.string().min(1)))
+                    .min(1)
+                    .max(5),
             }),
         )
         .max(4),
@@ -165,18 +174,22 @@ export async function enhanceAnalysisSummaryWithAi(params: {
     fallback: AnalysisSummaryCore;
 }): Promise<AnalysisSummaryCore> {
     try {
-        const evidence = await loadWorkbenchKnowledge({ ...params, access: params.knowledgeAccess }, [params.suggestion.title, params.sql, ...params.columns.map(c => c.name)].join(' '));
+        const evidence = await loadWorkbenchKnowledge(
+            { ...params, access: params.knowledgeAccess },
+            [params.suggestion.title, params.sql, ...params.columns.map(c => c.name)].join(' '),
+        );
         const result = await runLLMJson({
-            prompt: buildPrompt({
-                locale: params.locale,
-                sql: params.sql,
-                suggestion: params.suggestion,
-                context: params.context,
-                columns: params.columns,
-                rows: params.rows,
-                rowCount: params.rowCount,
-                ruleSummary: params.fallback,
-            }) + workbenchKnowledgePrompt(evidence, 'insight'),
+            prompt:
+                buildPrompt({
+                    locale: params.locale,
+                    sql: params.sql,
+                    suggestion: params.suggestion,
+                    context: params.context,
+                    columns: params.columns,
+                    rows: params.rows,
+                    rowCount: params.rowCount,
+                    ruleSummary: params.fallback,
+                }) + workbenchKnowledgePrompt(evidence, 'insight'),
             schema: aiOutcomeSchema,
             temperature: 0.2,
             maxRetries: 1,
@@ -189,8 +202,9 @@ export async function enhanceAnalysisSummaryWithAi(params: {
         });
 
         return { ...normalizeAiOutcome(result, params.fallback), knowledgeCitations: usedKnowledgeCitations(evidence, result.usedKnowledgeRefs) };
-    } catch (error) {
-        console.error('[analysis] AI summary enhancement failed; using rule summary.', error);
+    } catch {
+        params.req?.signal.throwIfAborted();
+        console.error('[analysis] AI summary enhancement failed. Using rule summary.');
         return params.fallback;
     }
 }

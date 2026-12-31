@@ -135,8 +135,32 @@ test('Work saves reports in Read only and gates database and project changes by 
         expect(observed[2]).toContain('count (invalid_type)');
         expect(observed[3]).toContain('pending');
         expect(await list()).toHaveLength(0);
+        const chatId = new URL(page.url()).searchParams.get('chat');
+        expect(chatId).toBeTruthy();
+        const headerStatus = page.getByTestId('work-header').getByRole('status');
+        const completion = page.getByRole('log').getByTestId('chat-completion');
+        const pending = completion.filter({ hasText: 'This turn requested approval.' });
+        // The corrected input supersedes the failed preflight, but the write still needs an actual receipt.
+        await expect(pending).toHaveCount(0);
+        const earlierCompletions = await completion.count();
+        const expectDecision = async (status: 'completed' | 'aborted') => {
+            const approved = status === 'completed';
+            await expect(headerStatus).toHaveText(approved ? /^Completed\b/ : /^Stopped\b/);
+            await expect(pending).toHaveCount(0);
+            await expect(completion).toHaveCount(earlierCompletions);
+            await expect(completion.filter({ hasText: 'Turn stopped' })).toHaveCount(0);
+            await expect(completion.getByRole('button', { name: 'Continue unfinished steps' })).toHaveCount(0);
+            const { data } = await (await page.request.get('/api/chat/session/' + chatId)).json();
+            expect(data.messages.at(-1)).toMatchObject({
+                role: 'assistant',
+                metadata: { responseStatus: status, completion: { status, canContinue: false, unfinished: expect.not.arrayContaining(['APPROVAL_PENDING']) } },
+            });
+            const { works } = await (await page.request.get('/api/data-agent')).json();
+            expect(works).toContainEqual(expect.objectContaining({ id: chatId, status: approved ? 'completed' : 'stopped' }));
+        };
         await page.getByTestId('approve-work-action').click();
         await expect(card).toContainText('Verified rows · 10');
+        await expectDecision('completed');
         await expect.poll(async () => (await list()).length).toBe(1);
         const [connection] = await list();
         expect(connection.name).toBe(name);
@@ -146,6 +170,7 @@ test('Work saves reports in Read only and gates database and project changes by 
         expect(await check.json()).toMatchObject({ ok: true, data: { results: [[{ total: 10 }]] } });
         await page.reload();
         await expect(card).toContainText('Verified rows · 10');
+        await expectDecision('completed');
         await expect(card.getByRole('link')).toHaveAttribute('href', new RegExp('/' + connection.id + '/explorer'));
         await expect(page.getByTestId('approve-work-action')).toHaveCount(0);
         await expect(picker).toContainText('High');
@@ -153,19 +178,39 @@ test('Work saves reports in Read only and gates database and project changes by 
         await page.getByRole('button', { name: 'Reset to model default' }).click();
         await expect(picker).toContainText('Default');
         await page.keyboard.press('Escape');
-        await page.reload();
-        await expect(picker).toContainText('Default');
-        efforts.length = 0;
-        nextName = 'Decline ' + randomUUID().slice(0, 8);
-        await composer.getByRole('textbox').fill('再创建一个新的 SQLite 连接，写入10条样例数据');
+        const releaseStatus = Promise.withResolvers<void>();
+        await page.route('**/api/chat/work-writes', async route => {
+            if (route.request().postDataJSON().action === 'status') await releaseStatus.promise;
+            await route.continue();
+        });
+        try {
+            await page.reload();
+            await expect(picker).toContainText('Default');
+            efforts.length = 0;
+            nextName = 'Decline ' + randomUUID().slice(0, 8);
+            await composer.getByRole('textbox').fill('再创建一个新的 SQLite 连接，写入10条样例数据');
+            await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+        } finally {
+            releaseStatus.resolve();
+        }
+        await expect(permissions).toContainText('Ask before writing');
+        await page.unroute('**/api/chat/work-writes');
         await composer.getByRole('button', { name: 'Send', exact: true }).click();
         await expect(card.filter({ hasText: nextName })).toBeVisible();
         await expect(card.first()).toContainText('Verified rows · 10');
         await expect(card.last()).toContainText(nextName);
         expect(efforts.length).toBeGreaterThan(0);
         expect(efforts.every(value => value === undefined)).toBeTruthy();
+        await expect(pending).toHaveCount(0);
+        const callsBeforeRejection = calls.length;
         await page.getByTestId('reject-work-action').click();
         await expect(card.filter({ hasText: 'Rejected' })).toBeVisible();
+        await expectDecision('aborted');
+        await page.reload();
+        await expect(card.first()).toContainText('Verified rows · 10');
+        await expect(card.last()).toContainText('Rejected');
+        await expectDecision('aborted');
+        expect(calls).toHaveLength(callsBeforeRejection);
         expect(await list()).toHaveLength(1);
 
         await permissions.click();

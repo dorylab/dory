@@ -240,3 +240,95 @@ test('special Cloudflare SDK errors and plain text bodies retain their upstream 
     assert.equal(modelErrorResponse(new AiGatewayDoesNotExist('Unknown gateway')).headers.get('x-dory-model-error-code'), '2001');
     assert.equal(await modelErrorResponse({ statusCode: 400, responseBody: 'Missing tool description', message: 'Bad Request' }).text(), 'Missing tool description');
 });
+
+test('direct and desktop calls use the same SDK retry budget and only transient failures are replayed', async t => {
+    const { generateText } = await import('@/lib/ai/gateway');
+    const { getChatModelForProviderConfig } = await import('../../lib/ai/model/providers');
+    const direct = getChatModelForProviderConfig({ providerKey: 'openai-compatible', modelName: 'synthetic', baseURL: 'https://direct.invalid/v1' });
+    const usage = { inputTokens: { total: 3, noCache: 3, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
+    for (const target of [model, direct]) {
+        for (const scenario of ['recover', 'limited', 'quota', 'forbidden'] as const) {
+            let calls = 0;
+            const request = t.mock.method(globalThis, 'fetch', async () => {
+                calls++;
+                if (scenario === 'recover' && calls === 2) {
+                    return target === model
+                        ? Response.json({ content: [{ type: 'text', text: 'OK' }], finishReason: { unified: 'stop', raw: 'stop' }, warnings: [], usage })
+                        : Response.json({
+                              choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }],
+                              usage: { prompt_tokens: 3, completion_tokens: 1 },
+                          });
+                }
+                const code = scenario === 'quota' ? 'insufficient_quota' : scenario === 'forbidden' ? 'forbidden' : 'rate_limit';
+                const status = scenario === 'forbidden' ? 403 : 429;
+                return Response.json({ error: { code, message: code } }, { status, headers: { 'retry-after': '0' } });
+            });
+            const events: import('@/lib/ai/gateway').AiUsageRecord[] = [];
+            const result = generateText({
+                model: target,
+                prompt: 'Synthetic request',
+                meter: {
+                    onWrite(record) {
+                        events.push(record);
+                    },
+                },
+            });
+            if (scenario === 'recover') {
+                const answer = await result;
+                assert.equal(answer.text, 'OK');
+                assert.equal(answer.totalUsage.totalTokens, 4);
+                assert.equal(events[0].usage?.totalTokens, 4);
+            } else await assert.rejects(result);
+            assert.equal(events.length, 1);
+            assert.equal(calls, scenario === 'recover' ? 2 : scenario === 'limited' ? 3 : 1, target.provider + ' ' + scenario);
+            request.mock.restore();
+        }
+    }
+});
+
+test('legacy forbidden, guest and SSE failures after output are never replayed', async t => {
+    const { generateText, streamText } = await import('ai');
+    const forbidden = t.mock.method(globalThis, 'fetch', async () => new Response('Forbidden', { status: 500, headers: { 'retry-after': '0' } }));
+    await assert.rejects(generateText({ model, prompt: 'Synthetic' }), /Forbidden/);
+    assert.equal(forbidden.mock.callCount(), 1);
+    forbidden.mock.restore();
+
+    let guestPosts = 0;
+    const guestProxy = createDoryCloudProxyLanguageModel({
+        ...options,
+        guestAuth: {
+            signal: new AbortController().signal,
+            async post() {
+                guestPosts++;
+                return new Response('Rate limited', { status: 429, headers: { 'retry-after': '0' } });
+            },
+        },
+    });
+    await assert.rejects(generateText({ model: guestProxy, prompt: 'Synthetic' }));
+    assert.equal(guestPosts, 1);
+
+    const sse = t.mock.method(globalThis, 'fetch', async () => {
+        const parts = [
+            { type: 'text-start', id: 'a' },
+            { type: 'text-delta', id: 'a', delta: 'partial' },
+            { type: 'error', error: { statusCode: 429, message: 'Rate limited', retryAfter: '0' } },
+        ];
+        return new Response(parts.map(part => 'data: ' + JSON.stringify(part) + '\r\n\r\n').join(''));
+    });
+    const stream = streamText({ model, prompt: 'Synthetic', onError: () => {} });
+    const events = await Array.fromAsync(stream.fullStream);
+    assert.ok(events.some(event => event.type === 'text-delta' && event.text === 'partial'));
+    assert.ok(events.some(event => event.type === 'error'));
+    assert.equal(sse.mock.callCount(), 1);
+});
+
+test('an abort during proxy backoff prevents any subsequent request', async t => {
+    const { generateText } = await import('ai');
+    const controller = new AbortController();
+    const request = t.mock.method(globalThis, 'fetch', async () => {
+        setTimeout(() => controller.abort(), 5);
+        return new Response('Rate limited', { status: 429, headers: { 'retry-after': '1' } });
+    });
+    await assert.rejects(generateText({ model, prompt: 'Synthetic', abortSignal: controller.signal }), { name: 'AbortError' });
+    assert.equal(request.mock.callCount(), 1);
+});

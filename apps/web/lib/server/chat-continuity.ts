@@ -13,7 +13,8 @@ export async function chatContinuity(
     const messages = await db.chat.listMessages({ ...owner, sessionId: owner.chatId });
     const attachments: unknown[] = [];
     const seen = new Set<string>();
-    for (const message of [...messages].reverse()) {
+    const start = messages.findLastIndex(message => message.role === 'user' && message.metadata?.analysisRestart === true);
+    for (const message of messages.slice(Math.max(0, start)).reverse()) {
         if (owner.projectContextId && message.metadata?.projectContextId !== owner.projectContextId) continue;
         for (const part of message.parts) {
             if (part.type !== 'file' || attachments.length >= 20) continue;

@@ -77,7 +77,6 @@ export async function getTableSummary(options: GetTableSummaryOptions) {
         let currentRaw = parsedPayload.raw;
         while (depth < 3 && typeof currentRaw === 'string') {
             const nested = parseTableSummaryResponse(currentRaw);
-            if (!nested.parsed) break;
 
             parsedPayload = nested.parsed;
             cleanedRaw = nested.cleaned;
@@ -88,6 +87,7 @@ export async function getTableSummary(options: GetTableSummaryOptions) {
         }
     }
 
+    if (!parsedPayload.summary.trim()) throw new Error('No table summary was generated.');
     const normalizedResult = normalizeTableSummary({
         payload: parsedPayload,
         columns: colList,

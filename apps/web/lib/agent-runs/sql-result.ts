@@ -46,6 +46,23 @@ export function isSqlToolPart(value: unknown): boolean {
     );
 }
 
+// Resolve a preview by its actual result-set index. Older batches without an
+// explicit mapping cannot safely be associated with an arbitrary artifact.
+export function previewArtifact(output: Record<string, unknown>) {
+    if (typeof output.artifactId === 'string') return output.artifactId;
+    const artifacts = Array.isArray(output.artifactIds) ? output.artifactIds : Array.isArray(output.artifacts) ? output.artifacts.map(item => record(item).artifactId) : [];
+    const sets = Array.isArray(output.resultSetIds) ? output.resultSetIds : [];
+    const previewIndex = output.previewSetIndex ?? output.setIndex;
+    const index =
+        sets.length && typeof previewIndex === 'number'
+            ? sets.findIndex(item => record(item).setIndex === previewIndex && (!output.sessionId || record(item).sessionId === output.sessionId))
+            : artifacts.length === 1 && sets.length <= 1
+              ? 0
+              : -1;
+    if ((sets.length && sets.length !== artifacts.length) || typeof artifacts[index] !== 'string') return undefined;
+    return artifacts[index] as string;
+}
+
 /** Read both the chat SQL envelope and the persisted multi-connection tool output. */
 export function getSqlResultFromPart(value: unknown, fallbackMessage = ''): SqlResultPart | null {
     const part = record(value);
@@ -62,9 +79,12 @@ export function getSqlResultFromPart(value: unknown, fallbackMessage = ''): SqlR
     const input = record(part.input ?? part.args);
     const error = record(candidate.error);
     const manual = record(candidate.manualExecution);
+    const artifactId = previewArtifact(candidate);
+    const preview = candidate.previewRows ?? candidate.result ?? candidate.rows;
     return {
         type: 'sql-result',
         ok: failed ? false : savedQuery || attachmentQuery || plugin ? candidate.ok !== false : candidate.ok === true,
+        ...(artifactId ? { artifactId } : {}),
         sql: plugin ? '' : String(candidate.sql ?? input.sql ?? ''),
         ...(plugin
             ? {
@@ -98,7 +118,7 @@ export function getSqlResultFromPart(value: unknown, fallbackMessage = ''): SqlR
             candidate.limited ||
             candidate.hasMore ||
             plugin?.scope === 'partial' ||
-            (plugin && typeof candidate.rowCount === 'number' && Array.isArray(candidate.rows) && candidate.rowCount > candidate.rows.length),
+            (typeof candidate.rowCount === 'number' && Array.isArray(preview) && candidate.rowCount > preview.length),
         ),
         durationMs: typeof candidate.durationMs === 'number' ? candidate.durationMs : typeof candidate.executionTimeMs === 'number' ? candidate.executionTimeMs : undefined,
         error: candidate.ok === false && candidate.error ? { message: String(error.message ?? fallbackMessage) } : undefined,

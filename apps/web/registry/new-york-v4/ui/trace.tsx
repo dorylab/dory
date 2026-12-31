@@ -85,7 +85,7 @@ function TraceCollapsibleContent({ className, children, ...props }: React.Compon
     return (
         <CollapsibleContent
             data-slot="trace-collapsible-content"
-            className={cn('min-w-0 overflow-hidden duration-200 data-open:animate-collapsible-down data-closed:animate-collapsible-up', className)}
+            className={cn('min-w-0 overflow-hidden motion-safe:data-open:animate-collapsible-down motion-safe:data-closed:animate-collapsible-up', className)}
             {...props}
         >
             <div

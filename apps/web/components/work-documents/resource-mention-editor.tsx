@@ -366,7 +366,7 @@ export function ResourceMentionEditor(props: Props) {
                     align="start"
                     sideOffset={8}
                     collisionPadding={12}
-                    className="flex w-[440px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl p-0"
+                    className="flex w-[440px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl p-0 transition-opacity"
                     style={{ maxHeight: 'var(--available-height)' }}
                     initialFocus={false}
                     finalFocus={false}

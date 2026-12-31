@@ -14,6 +14,8 @@ type RecordedSqlResult = {
     executionTimeMs: number;
     sessionId: string;
     artifacts: Array<{ artifactId: string }>;
+    previewSetIndex?: number;
+    resultSetIds?: Array<{ sessionId: string; setIndex: number }>;
     work: { workId: string };
     workspaceUrl: string;
 };
@@ -55,6 +57,8 @@ export function createSqlRunnerTool({ defaultDatabase, locale, executeSql }: Cre
                     workId: result.work.workId,
                     sessionId: result.sessionId,
                     ...(result.appliedKnowledge ? { appliedKnowledge: result.appliedKnowledge } : {}),
+                    previewSetIndex: result.previewSetIndex,
+                    resultSetIds: result.resultSetIds,
                     artifactIds: result.artifacts.map(artifact => artifact.artifactId),
                     workspaceUrl: result.workspaceUrl,
                 } satisfies SqlResultOk;
@@ -86,6 +90,8 @@ export type SqlResultOk = SqlResultBase & {
     workId: string;
     sessionId: string;
     artifactIds: string[];
+    previewSetIndex?: number;
+    resultSetIds?: Array<{ sessionId: string; setIndex: number }>;
     workspaceUrl: string;
 };
 

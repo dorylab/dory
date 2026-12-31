@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { ChatLink } from '@/components/work-documents/chat-link';
 import { buttonVariants } from '@/registry/new-york-v4/ui/button';
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { ChevronRight, Database, Wrench } from 'lucide-react';
+import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceLine, TraceTitle } from '@/registry/new-york-v4/ui/trace';
+import { visibleTraceActivity } from './trace-activity';
 import { useTranslations } from 'next-intl';
 import type { ChatCheckpoints } from '@dory/shared/types/chat-checkpoints';
 import type { ChatProgressEntry } from '@dory/shared/types/chat-progress';
 import { buildChatTimeline, chatTurnDuration, formatChatDuration, resolveChatTimeline, type ChatTimelineItem } from '@/lib/agent-runs/chat-timeline';
-import { canonicalChatToolName, chatToolActivityState, type ChatToolActivity } from '@/lib/agent-runs/chat-tool-activity';
+import { canonicalChatToolName } from '@/lib/agent-runs/chat-tool-activity';
 import { type AgentRunEventLike, type AgentRunWorkLike } from '@/lib/agent-runs/summary';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import type { SqlResultBodyProps } from '@/components/@dory/ui/ai/sql-result/type';
@@ -17,7 +18,7 @@ import { WorkAnswerMarkdown } from '@/components/work-documents/work-answer-mark
 import { workRequest } from '@/lib/work-documents/client';
 import { AppliedKnowledgeList } from '@/components/knowledge-citations';
 import { appliedFromEvents } from '@/lib/agent-runs/applied-knowledge';
-import { ChatToolActivityList, getChatToolActivityTitle, type ChatMessageToolRow } from './chat-tool-activity';
+import { ChatToolActivityList, type ChatMessageToolRow } from './chat-tool-activity';
 
 type Activity = {
     work: AgentRunWorkLike;
@@ -50,105 +51,49 @@ export function ChatAnalysisProcess({
 }) {
     const t = useTranslations('AgentRuns');
     const timelineId = useId();
-    const [open, setOpen] = useState(!ended);
+    // Follow the stream until the user makes an explicit choice for this turn.
+    const [selectedOpen, setOpen] = useState<boolean>();
+    const open = selectedOpen ?? !ended;
     const [mountedAt] = useState(Date.now);
     const [now, setNow] = useState(mountedAt);
-    const previous = useRef<string | null>(null);
     const start = typeof startedAt === 'number' && Number.isFinite(startedAt) ? Math.min(startedAt, mountedAt) : mountedAt;
     const duration = formatChatDuration(ended ? durationMs : Math.max(0, now - start));
-    const phase = !ended ? 'running' : failed ? 'failed' : 'completed';
     useEffect(() => {
         if (ended) return;
         const timer = setInterval(() => setNow(Date.now()), 1000);
         return () => clearInterval(timer);
     }, [ended]);
-    useEffect(() => {
-        if (previous.current !== null && previous.current !== phase) setOpen(phase === 'running');
-        previous.current = phase;
-    }, [phase]);
     return (
         <>
-            <details className="group/analysis my-3 text-sm" open={open} data-testid="chat-analysis-process">
-                <summary
-                    data-testid={!ended ? 'work-response-pending' : undefined}
-                    onClick={event => {
-                        event.preventDefault();
-                        setOpen(value => !value);
-                    }}
-                    aria-controls={renderTimeline ? timelineId : undefined}
-                    className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
-                >
-                    {phase === 'running' ? <DelayedLoader variant="inline" /> : <ChevronRight className="size-4 transition-transform group-open/analysis:rotate-90" />}
-                    {!ended
-                        ? activityLabel
-                            ? `${activityLabel} · ${duration ?? '<1s'}`
-                            : t('Chat.WorkingFor', { duration: duration ?? '<1s' })
-                        : duration
-                          ? t('Chat.WorkedFor', { duration })
-                          : t(failed ? 'Chat.Process' : 'Chat.ProcessCompleted')}
-                </summary>
-                {!renderTimeline && <div className="mt-3 space-y-3">{children}</div>}
-            </details>
+            <Trace className="my-3">
+                <TraceCollapsible open={open} onOpenChange={setOpen} data-testid="chat-analysis-process">
+                    <TraceCollapsibleTrigger data-testid={!ended ? 'work-response-pending' : undefined} {...(renderTimeline ? { 'aria-controls': timelineId } : {})}>
+                        <TraceLine status={ended ? undefined : 'running'}>
+                            {!ended && <DelayedLoader variant="inline" />}
+                            <TraceTitle className="tabular-nums">
+                                {!ended
+                                    ? activityLabel
+                                        ? `${activityLabel} · ${duration ?? '<1s'}`
+                                        : t('Chat.WorkingFor', { duration: duration ?? '<1s' })
+                                    : duration
+                                      ? t('Chat.WorkedFor', { duration })
+                                      : t(failed ? 'Chat.Process' : 'Chat.ProcessCompleted')}
+                            </TraceTitle>
+                        </TraceLine>
+                    </TraceCollapsibleTrigger>
+                    {!renderTimeline && (
+                        <TraceCollapsibleContent keepMounted>
+                            <div className="space-y-3">{children}</div>
+                        </TraceCollapsibleContent>
+                    )}
+                </TraceCollapsible>
+            </Trace>
             {renderTimeline && (
                 <div id={timelineId} className="space-y-3" data-testid="chat-response-timeline">
                     {renderTimeline(open)}
                 </div>
             )}
         </>
-    );
-}
-
-function ToolGroup({ activities, ended, ...props }: Actions & { activities: ChatToolActivity<ChatMessageToolRow>[]; ended: boolean; workId?: string }) {
-    const t = useTranslations('AgentRuns');
-    const running = !ended && activities.some(row => ['input-available', 'input-streaming'].includes(chatToolActivityState(row, row.message?.state)));
-    const [expanded, setExpanded] = useState(!ended);
-    useEffect(() => {
-        if (ended) setExpanded(false);
-    }, [ended]);
-    const categoryKeys = {
-        read_asset: 'ReadKnowledge',
-        search_assets: 'SearchKnowledge',
-        semantic_model_context: 'ReadKnowledge',
-        knowledge_rules_loaded: 'ReadKnowledge',
-        exploreSchema: 'ExploreSchema',
-        getSchemaGraph: 'ExploreSchema',
-        sqlRunner: 'QueryData',
-        readArtifact: 'ReadResults',
-        listConnections: 'ListSources',
-        chartBuilder: 'BuildCharts',
-        queryAttachment: 'QueryData',
-        dory_query_attachment: 'QueryData',
-        readAttachment: 'ReadFiles',
-        dory_read_attachment: 'ReadFiles',
-        searchAttachment: 'SearchFiles',
-        dory_search_attachment: 'SearchFiles',
-    } as const;
-    const groups = new Map<string, { category?: (typeof categoryKeys)[keyof typeof categoryKeys]; count: number }>();
-    for (const activity of activities) {
-        const category = categoryKeys[activity.toolName as keyof typeof categoryKeys];
-        const key = category ?? getChatToolActivityTitle(activity, t);
-        const prior = groups.get(key);
-        groups.set(key, { category, count: (prior?.count ?? 0) + 1 });
-    }
-    const titles = [...groups].map(([title, { category, count }]) => (category ? t(`Chat.Groups.${category}`, { count }) : `${title} × ${count}`)).join(' · ');
-    const ActivityIcon = activities.every(activity => ['exploreSchema', 'getSchemaGraph', 'sqlRunner', 'listConnections'].includes(activity.toolName)) ? Database : Wrench;
-    return (
-        <div>
-            <details open={expanded} data-testid="chat-tool-group" className="group/actions text-sm">
-                <summary
-                    onClick={event => {
-                        event.preventDefault();
-                        setExpanded(value => !value);
-                    }}
-                    className="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
-                >
-                    {running ? <DelayedLoader variant="inline" className="size-3.5 shrink-0" /> : <ActivityIcon className="size-3.5 shrink-0" />}
-                    <span>{titles}</span>
-                    <ChevronRight className="size-3.5 shrink-0 transition-transform group-open/actions:rotate-90" />
-                </summary>
-                <div className="mt-2">{(expanded || ended) && <ChatToolActivityList activities={activities} tools={[]} ended={ended} {...props} />}</div>
-            </details>
-        </div>
     );
 }
 
@@ -165,12 +110,12 @@ export function ChatTimeline({
         <>
             {groups.map(group => (
                 <div key={group.id} data-timeline-id={group.id} hidden={collapsed && !(group.kind === 'content' && group.persistent)}>
-                    {group.kind === 'content' ? group.content : <ToolGroup activities={group.activities} ended={ended} {...actions} />}
+                    {group.kind === 'content' ? group.content : <ChatToolActivityList tools={[]} activities={group.activities} ended={ended} {...actions} />}
                 </div>
             ))}
             {unplaced.length > 0 && (
                 <div hidden={collapsed}>
-                    <ToolGroup activities={unplaced} ended={ended} {...actions} />
+                    <ChatToolActivityList tools={[]} activities={unplaced} ended={ended} {...actions} />
                 </div>
             )}
         </>
@@ -184,6 +129,7 @@ export function ChatRunActivity({
     timeline,
     answer,
     renderFinalText,
+    approvalIds = [],
     inlineResults = false,
     failed = false,
     responseError,
@@ -199,6 +145,7 @@ export function ChatRunActivity({
     timeline: ChatTimelineItem[];
     answer: ReactNode;
     renderFinalText: (text: string) => ReactNode;
+    approvalIds?: string[];
     inlineResults?: boolean;
     failed?: boolean;
     responseError?: string;
@@ -264,15 +211,19 @@ export function ChatRunActivity({
                     event.toolName === 'knowledge_rules_loaded',
             )
           : events;
-    const { items, tools: rows, fromMessages } = resolveChatTimeline(timeline, tools, localItems, localTools);
-    const mappedEvents = fromMessages
+    const { items: resolvedItems, tools: resolvedRows, fromMessages } = resolveChatTimeline(timeline, tools, localItems, localTools);
+    const resolvedEvents = fromMessages
         ? visibleEvents
         : visibleEvents.map(event => {
               const entry = progress.find(entry => entry.eventId === event.eventId && entry.kind === 'tool');
               return entry ? { ...event, inputSummary: { ...event.inputSummary, toolCallId: entry.id } } : event;
           });
+    const { items, rows, events: mappedEvents } = visibleTraceActivity(resolvedItems, resolvedRows, resolvedEvents, approvalIds, data?.checkpoints);
     const count = buildChatTimeline(items, rows, mappedEvents).count;
-    const hasProcess = items.length > 0 || count > 0;
+    const hasProcess = count > 0 || items.some(item => item.kind === 'content' && !item.persistent && item.content != null);
+    const renderTimeline = (expanded: boolean) => (
+        <ChatTimeline items={items} tools={rows} events={mappedEvents} ended={ended} collapsed={!expanded} workId={workId} {...actions} />
+    );
     return (
         <>
             {(streaming || hasProcess) && (
@@ -290,16 +241,13 @@ export function ChatRunActivity({
                     failed={interrupted}
                     durationMs={run ? chatTurnDuration(durationMs, turn, run.requestId) : durationMs}
                     startedAt={turn && turn.requestId === requestId && turn.startedAt ? Date.parse(turn.startedAt) : undefined}
-                    renderTimeline={
-                        inlineResults
-                            ? expanded => <ChatTimeline items={items} tools={rows} events={mappedEvents} ended={ended} collapsed={!expanded} workId={workId} {...actions} />
-                            : undefined
-                    }
+                    renderTimeline={inlineResults ? renderTimeline : undefined}
                 >
                     {isError && <p className="text-destructive">{t('Chat.LoadFailed')}</p>}
-                    <ChatTimeline items={items} tools={rows} events={mappedEvents} ended={ended} workId={workId} {...actions} />
+                    {renderTimeline(true)}
                 </ChatAnalysisProcess>
             )}
+            {!streaming && !hasProcess && inlineResults && items.length > 0 && renderTimeline(false)}
             {showLinks && ended && data && hasProcess && (
                 <div className="mb-3 flex flex-wrap gap-2">
                     <ChatLink href={data.runHref} className={buttonVariants({ variant: 'outline', size: 'sm' })}>

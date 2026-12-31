@@ -171,3 +171,50 @@ test('a failed writeback upgrade keeps the original workspace and retries a sing
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+test('a failed privacy upgrade leaves the workspace intact and retries the purge on restart', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'dory-privacy-upgrade-'));
+    const previousPath = process.env.PGLITE_DB_PATH;
+    const dataDir = path.join(directory, 'database');
+    process.env.PGLITE_DB_PATH = dataDir;
+    try {
+        const upgrade = migrations.findIndex(m => m.sql.some(statement => statement.includes('CREATE FUNCTION dory_ai_trace_privacy')));
+        assert.ok(upgrade > 0);
+        const legacy = await PGlite.create(dataDir);
+        try {
+            await legacy.exec('CREATE SCHEMA drizzle; CREATE TABLE drizzle.drizzle_migrations (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint);');
+            for (const migration of migrations.slice(0, upgrade)) {
+                await legacy.exec(migration.sql.join('\n'));
+                await legacy.query('INSERT INTO drizzle.drizzle_migrations (hash, created_at) VALUES ($1, $2)', [migration.hash, migration.folderMillis]);
+            }
+            await legacy.exec(`
+                INSERT INTO ai_usage_traces(id,request_id,input_text) VALUES ('trace','request','private');
+                INSERT INTO ai_usage_events(id,request_id,total_tokens,error_message) VALUES ('event','request',42,'private');
+                CREATE FUNCTION fail_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'interrupt'; END; $$;
+                CREATE TRIGGER fail_cleanup BEFORE UPDATE ON ai_usage_events FOR EACH ROW EXECUTE FUNCTION fail_cleanup();
+            `);
+        } finally {
+            await legacy.close();
+        }
+        await assert.rejects(migratePgliteDB(), /UPDATE ai_usage_events/);
+        assert.equal(
+            (await readdir(directory)).some(name => name.includes('.broken-')),
+            false,
+        );
+        const db = await getPgliteClient();
+        assert.equal((await db.execute(sql`SELECT input_text FROM ai_usage_traces`)).rows[0]?.input_text, 'private');
+        await db.execute(sql`DROP TRIGGER fail_cleanup ON ai_usage_events`);
+        await resetPgliteClient();
+        await migratePgliteDB();
+        await migratePgliteDB();
+        const upgraded = await getPgliteClient();
+        assert.deepEqual((await upgraded.execute(sql`SELECT total_tokens, error_message, input_text FROM ai_usage_events JOIN ai_usage_traces USING (request_id)`)).rows, [
+            { total_tokens: 42, error_message: null, input_text: null },
+        ]);
+    } finally {
+        await resetPgliteClient();
+        if (previousPath === undefined) delete process.env.PGLITE_DB_PATH;
+        else process.env.PGLITE_DB_PATH = previousPath;
+        await rm(directory, { recursive: true, force: true });
+    }
+});

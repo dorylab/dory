@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-import { generateText } from '@/lib/ai/gateway';
+import { generateStructuredJson } from '@/lib/ai/structured-output';
 import { resolveAiLanguageModel } from '@/lib/ai/execution/resolver';
 import { compileSystemPrompt } from '@/lib/ai/model/compile-system';
-import { parseSavedQueryMetadata, savedQueryMetadataSchema } from '@/lib/ai/saved-query-metadata';
+import { savedQueryMetadataSchema } from '@/lib/ai/saved-query-metadata';
 import { defineWebAction } from '../../define-web-action';
 import { readWorkspace } from '../../policies';
 import type { AiActionContext } from './shared';
@@ -24,7 +24,10 @@ async function runSavedQueryMetadataAction(ctx: AiActionContext, input: SavedQue
         organizationId: ctx.organizationId,
         req: ctx.services.req,
     });
-    const { text } = await generateText({
+    return generateStructuredJson({
+        schema: savedQueryMetadataSchema,
+        strictText: true,
+        abortSignal: ctx.services.req?.signal,
         model,
         instructions:
             compileSystemPrompt(preset.system) ??
@@ -51,8 +54,6 @@ async function runSavedQueryMetadataAction(ctx: AiActionContext, input: SavedQue
             gateway,
         },
     });
-
-    return parseSavedQueryMetadata(text);
 }
 
 export const aiSavedQueryMetadataAction = defineWebAction({

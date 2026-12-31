@@ -1,6 +1,8 @@
-import { CircleAlert, CircleCheck, Clock3, Database, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Clock3, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { WorkVerification, WorkWriteBatchStatus } from '@dory/shared/types/work-write';
+import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger } from '@/registry/new-york-v4/ui/trace';
+import { WriteTrace } from './write-trace';
 import { cn } from '@dory/web-utils';
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -56,10 +58,10 @@ export function RecordInputs({ raw, table }: { raw: string; table: string }) {
                             </dl>
                         )}
                     </div>
-                    <details>
-                        <summary className="w-fit cursor-pointer text-xs text-muted-foreground hover:text-foreground">{t('viewPayload')}</summary>
-                        {original}
-                    </details>
+                    <TraceCollapsible>
+                        <TraceCollapsibleTrigger className="text-xs">{t('viewPayload')}</TraceCollapsibleTrigger>
+                        <TraceCollapsibleContent>{original}</TraceCollapsibleContent>
+                    </TraceCollapsible>
                 </>
             ) : (
                 original
@@ -89,38 +91,29 @@ export function RecordWrite({
 }) {
     const t = useTranslations('WorkWrites');
     const label = operation === 'insert' || operation === 'update' || operation === 'delete' ? t('operations.' + operation) : operation.replaceAll('_', ' ') || t('studioChange');
-    const pending = status === 'pending';
-    const error = status === 'failed' || status === 'unknown' || !!reason;
-    const Status = error ? CircleAlert : status === 'success' ? CircleCheck : Clock3;
-    const warning = check?.status === 'mismatch' || check?.status === 'inconclusive';
-    const Review = warning ? ShieldAlert : check?.status === 'checking' ? Clock3 : ShieldCheck;
-    return (
-        <>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                    <Database aria-hidden className="size-4" />
-                </span>
-                <div className="min-w-0 flex-1 space-y-0.5 wrap-anywhere">
-                    <div className="flex flex-wrap items-baseline gap-x-2 text-[15px] font-semibold">
-                        <span>{label}</span>
-                        {table && <bdi className="font-mono text-sm">{table}</bdi>}
-                    </div>
-                    <bdi className="block text-xs text-muted-foreground">{connection}</bdi>
+    const title = [label, table].filter(Boolean).join(' ');
+    if (status === 'pending')
+        return (
+            <div className="min-w-0 px-4 py-3">
+                <div className="flex items-center gap-2 font-medium wrap-anywhere">
+                    <Clock3 aria-hidden className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    {title}
                 </div>
-                <div className="flex max-w-full flex-col items-end gap-1 text-end">
-                    <span className={cn('flex items-center gap-1.5 text-[13px] font-medium', error ? 'text-destructive' : 'text-primary')}>
-                        <Status aria-hidden className="size-3.5" />
-                        {t(pending ? 'awaitingApproval' : status)}
-                    </span>
-                    {(affected !== undefined || pending) && (
-                        <span className="text-xs text-muted-foreground tabular-nums">{affected !== undefined ? t('rowImpact', { count: affected }) : t('estimateUnknown')}</span>
-                    )}
+                <div className="ml-6 text-xs text-muted-foreground wrap-anywhere">
+                    {connection} · {t('estimateUnknown')}
                 </div>
             </div>
-            {reason && <p className="px-4 pb-3 text-sm text-destructive">{t('reasons.' + reason)}</p>}
-            {!!warnings && <p className="px-4 pb-3 text-sm text-destructive">{t('warnings', { count: warnings })}</p>}
+        );
+    const warning = check?.status === 'mismatch' || check?.status === 'inconclusive';
+    const Review = warning ? ShieldAlert : check?.status === 'checking' ? Clock3 : ShieldCheck;
+    const outcome = [t(status), title, affected !== undefined ? t('rowImpact', { count: affected }) : null].filter(Boolean).join(' · ');
+    return (
+        <WriteTrace status={status} title={outcome} expanded={warning || check?.status === 'checking' || !!warnings || undefined}>
+            <div className="text-xs text-muted-foreground wrap-anywhere">{connection}</div>
+            {reason && <p className="text-sm text-destructive">{t('reasons.' + reason)}</p>}
+            {!!warnings && <p className="text-sm text-destructive">{t('warnings', { count: warnings })}</p>}
             {check && (
-                <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-b-xl border-t bg-muted/25 px-4 py-2.5 text-xs leading-5">
+                <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1  text-xs leading-5">
                     <div className={cn('flex items-start gap-2 text-[13px]', warning && 'text-destructive')}>
                         <Review aria-hidden className={cn('mt-0.5 size-4 shrink-0', !warning && 'text-primary')} />
                         {t(check.status === 'matched' && operation === 'delete' ? 'verifiedDelete' : `verification.${check.status}`)}
@@ -132,6 +125,6 @@ export function RecordWrite({
                     )}
                 </div>
             )}
-        </>
+        </WriteTrace>
     );
 }

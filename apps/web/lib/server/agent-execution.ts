@@ -9,6 +9,7 @@ import {
     actionScopesForActor,
     DEFAULT_ACTION_PROJECTION_BY_ACTOR,
     hasActionScope,
+    missingActionScopes,
     toActionError,
 } from '@dory/actions';
 import { getAgentActionPolicy } from '@/lib/actions/server/agent-policy';
@@ -50,7 +51,7 @@ import { applyAnalysisDatabase } from '@/lib/work-documents/analysis-scope';
 import { workDraftSchema, workPatchSchema } from '@/lib/work-documents/schema';
 
 import { attachmentQuerySchema, queryChatAttachments } from './chat-attachment-data';
-import { chatActionFailed, chatActionFingerprint, chatCheckpoints, isCheckpointControl, publishProgressSchema } from './chat-checkpoints';
+import { chatActionFailed, chatActionId, chatCheckpoints, isCheckpointControl, publishProgressSchema } from './chat-checkpoints';
 
 const DEFAULT_APPEND_SEPARATOR = '\n\n';
 const MAX_SHORT_WORK_TITLE_LENGTH = 64;
@@ -175,13 +176,17 @@ const analyzeDatabaseChangesInputSchema = z
     })
     .merge(workResolutionInputSchema);
 
+const queryKnowledge = {
+    usedKnowledgeRefs,
+    knowledgeNotUsedReason: z.string().trim().max(400).optional().describe('When no versioned definition read this turn applies, pass usedKnowledgeRefs: [] and explain why here.'),
+};
 const readonlySqlInputSchema = z
     .object({
         connectionId: z.string().min(1),
         sql: z.string().min(1),
-        usedKnowledgeRefs,
+        ...queryKnowledge,
         reason: z.string().optional(),
-        workspaceMode: z.enum(['none', 'create_tab', 'append_to_tab', 'replace_tab']).default('none'),
+        workspaceMode: z.enum(['none', 'create_tab', 'append_to_tab', 'replace_tab']).default('create_tab'),
         targetTabId: z.string().min(1).optional(),
         tabName: z.string().min(1).optional(),
         appendSeparator: z.string().optional(),
@@ -404,6 +409,8 @@ const readonlySqlOutputSchema = z
         rowCount: z.number().optional(),
         truncated: z.boolean().optional(),
         executionTimeMs: z.number().optional(),
+        previewSetIndex: z.number().int().nonnegative().optional(),
+        resultSetIds: z.array(z.object({ sessionId: z.string(), setIndex: z.number().int().nonnegative() })).optional(),
         artifacts: z
             .array(
                 z.object({
@@ -1018,9 +1025,8 @@ async function applySqlWorkspaceAction(
     };
 }
 
-const pluginKnowledge = { usedKnowledgeRefs, knowledgeNotUsedReason: z.string().trim().min(1).max(400).optional() };
-const pluginToolInput = pluginReadInput.extend(pluginKnowledge);
-const lanceToolInput = lanceInput.extend(pluginKnowledge);
+const pluginToolInput = pluginReadInput.extend(queryKnowledge);
+const lanceToolInput = lanceInput.extend(queryKnowledge);
 
 async function runPluginFacade(
     ctx: ActionContext<WebActionServices>,
@@ -1048,6 +1054,8 @@ async function runPluginFacade(
 
 async function runReadonlySqlFacade(ctx: ActionContext<WebActionServices>, rawInput: unknown, work: ResolvedMcpWork) {
     const input = readonlySqlInputSchema.parse(rawInput);
+    if ((input.workspaceMode === 'replace_tab' || input.workspaceMode === 'append_to_tab') && !input.targetTabId?.trim())
+        throw new McpFacadeError('INVALID_INPUT', 'Provide targetTabId when appending or replacing a SQL tab.');
     const checked = await checkKnowledgeClaims(ctx.services.db, {
         organizationId: ctx.organizationId,
         userId: ctx.userId,
@@ -1066,11 +1074,10 @@ async function runReadonlySqlFacade(ctx: ActionContext<WebActionServices>, rawIn
         agentRunId: work.workId,
     });
     const firstSet = firstResultSet(output);
-    const workspaceMode = input.workspaceMode && input.workspaceMode !== 'none' ? input.workspaceMode : input.targetTabId ? 'replace_tab' : 'create_tab';
     const workspaceAction = await applySqlWorkspaceAction(ctx, {
         connectionId: input.connectionId,
         sql: input.sql,
-        workspaceMode,
+        workspaceMode: input.workspaceMode,
         targetTabId: input.targetTabId,
         tabName: input.tabName,
         appendSeparator: input.appendSeparator,
@@ -1108,6 +1115,7 @@ async function runReadonlySqlFacade(ctx: ActionContext<WebActionServices>, rawIn
             executionTimeMs: firstSet.executionTimeMs,
             tabId,
             sessionId: output.session.sessionId,
+            previewSetIndex: output.queryResultSets[0]?.setIndex,
             resultSetIds: output.queryResultSets.map(set => ({ sessionId: set.sessionId, setIndex: set.setIndex })),
             artifacts: savedArtifacts,
             ...(appliedKnowledge.length ? { appliedKnowledge } : {}),
@@ -2167,9 +2175,29 @@ export function structuredMcpFacadeError(error: unknown) {
     };
 }
 
-export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowledgeUse?: boolean }): McpFacadeTool[] {
-    // The tool set belongs to a single Work request. Never loop when a provider keeps omitting the optional field.
-    let prompted = false;
+// Only execution uses the current turn's verified reads. History and standalone MCP inputs remain compatible.
+async function missingKnowledgeDecision(ctx: ActionContext<WebActionServices>, name: string, input: Record<string, unknown>) {
+    const { agentTurn, knowledgeAccess, db } = ctx.services;
+    if (!agentTurn || !knowledgeAccess || typeof input.connectionId !== 'string') return;
+    if (
+        name !== 'dory_run_readonly_sql' &&
+        !(name === 'dory_plugin_source' && isPluginDataRead(input.operation, input.method)) &&
+        !(name === 'dory_lancedb' && ['query', 'search', 'compare_search'].includes(String(input.operation)))
+    )
+        return;
+    if (Array.isArray(input.usedKnowledgeRefs) && (input.usedKnowledgeRefs.length || getString(input.knowledgeNotUsedReason)?.trim())) return;
+    const prompt = await knowledgeDecisionPrompt(db, {
+        tool: name,
+        organizationId: ctx.organizationId,
+        userId: ctx.userId,
+        connectionId: input.connectionId,
+        knowledgeAccess,
+        turn: agentTurn,
+    });
+    if (prompt) return { ...prompt, error: { code: 'INVALID_INPUT', message: prompt.message, retryable: true } };
+}
+
+export function getAgentExecutionTools(locale?: Locale): McpFacadeTool[] {
     const tools: McpFacadeTool[] = [
         ...webActionRegistry
             .list()
@@ -2566,7 +2594,12 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
             ) {
                 throw new McpFacadeError('FORBIDDEN', 'Analysis and workspace write access required.', { status: 403 });
             }
-            const input = toRecord(rawInput);
+            const input = { ...toRecord(rawInput) };
+            if (ctx.actor.type === 'mcp' && 'retryOf' in input) {
+                ctx = { ...ctx, services: { ...ctx.services, agentRetryOf: getString(input.retryOf) ?? undefined } };
+                delete input.retryOf;
+            }
+            let databaseError: unknown;
             // dory_finish_work also transports report-only calls, which have their own permission and target checks.
             const reportOnly = Boolean(input.report) && (toRecord(input.report).read === true || (Array.isArray(input.findings) && input.findings.length === 0));
             // Preserve legacy offset/limit text reads before schema defaults are applied.
@@ -2606,6 +2639,10 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                     const transport = definition.name === 'dory_read' || definition.name === 'dory_write';
                     const scope = transport ? workActionScope(current) : (current.metadata?.analysisScope as AnalysisScope | undefined);
                     if (definition.name === 'dory_write' && input.operation === 'run') {
+                        // Never expose a prior receipt to an actor whose token cannot submit this action.
+                        const action = webActionRegistry.get(input.actionId as ActionId);
+                        if (action && missingActionScopes(action, ctx.actor.type, ctx.actor.scopes).length)
+                            throw new McpFacadeError('SCOPE_MISSING', 'Required action scope is missing.', { status: 403 });
                         if (toRecord(current.metadata?.chatTurn).workspaceActions !== true)
                             throw new McpFacadeError('FORBIDDEN', 'Management actions require an ordinary Work conversation.', { status: 403 });
                         if (!ctx.services.workGrant) throw new McpFacadeError('FORBIDDEN', 'This Work conversation is read-only.', { status: 403 });
@@ -2649,35 +2686,22 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                             currentConnectionId: requested,
                             actor: transport ? ctx.actor : { ...ctx.actor, metadata: { ...ctx.actor.metadata, allowedConnectionIds: allowed } },
                         };
-                        Object.assign(input, applyAnalysisDatabase(scope, definition.name, input));
+                    }
+                    // The persisted turn is authoritative for SDK and bound MCP. Resolve before fingerprinting.
+                    try {
+                        Object.assign(
+                            input,
+                            applyAnalysisDatabase(scope, definition.name, input, {
+                                connectionId: current.connectionId,
+                                database: getString(toRecord(current.metadata?.chatTurn).database),
+                            }),
+                        );
+                    } catch (error) {
+                        // Reserve this validation failure too, so a corrected database has an operation to retry.
+                        databaseError = error;
                     }
                     if ((current.metadata?.chatTurn as { summarySaved?: boolean } | undefined)?.summarySaved && definition.name !== 'dory_finish_work') {
                         throw new McpFacadeError('TURN_FINALIZED', 'The analysis is already finalized. Start a new turn for additional work.');
-                    }
-                    if (
-                        options?.promptKnowledgeUse &&
-                        !prompted &&
-                        ctx.services.agentTurn &&
-                        (definition.name === 'dory_run_readonly_sql' ||
-                            (definition.name === 'dory_plugin_source' && isPluginDataRead(input.operation, input.method)) ||
-                            (definition.name === 'dory_lancedb' && ['query', 'search', 'compare_search'].includes(String(input.operation)))) &&
-                        (input.usedKnowledgeRefs === undefined ||
-                            (Array.isArray(input.usedKnowledgeRefs) && !input.usedKnowledgeRefs.length && !getString(input.knowledgeNotUsedReason))) &&
-                        typeof input.connectionId === 'string'
-                    ) {
-                        const prompt = await knowledgeDecisionPrompt(ctx.services.db, {
-                            tool: definition.name,
-                            organizationId: ctx.organizationId,
-                            userId: ctx.userId,
-                            connectionId: input.connectionId,
-                            knowledgeAccess,
-                            turn: ctx.services.agentTurn,
-                        });
-                        // Parallel tool calls can finish validation in either order.
-                        if (prompt && !prompted) {
-                            prompted = true;
-                            return prompt;
-                        }
                     }
                     ctx = { ...ctx, requestId, services: { ...ctx.services, agentTurn: { workId, requestId, responseMessageId: `msg_${requestId}` } } };
                 }
@@ -2693,12 +2717,13 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                 if ((definition.name === 'dory_read' || definition.name === 'dory_write') && input.operation !== 'run') {
                     return definition.execute(ctx, { ...input, workId: bound.workId, requestId: bound.requestId });
                 }
-                const eventId = ctx.services.agentToolCallId
-                    ? `action_${chatActionFingerprint([bound.workId, bound.requestId, ctx.services.agentToolCallId]).slice(0, 32)}`
-                    : newEntityId();
+                const eventId = ctx.services.agentToolCallId ? chatActionId(bound.workId, bound.requestId, ctx.services.agentToolCallId) : newEntityId();
                 const checkpoint = chatCheckpoints(ctx.services.db, { organizationId: ctx.organizationId, userId: ctx.userId, ...bound });
                 const admission =
-                    ctx.services.agentActivitySource === 'automatic' ? null : await checkpoint.reserve(eventId, definition.name, getString(input.actionId) ?? undefined, input);
+                    ctx.services.agentActivitySource === 'automatic'
+                        ? null
+                        : await checkpoint.reserve(eventId, definition.name, input, ctx.services.agentToolCallId, ctx.services.agentRetryOf, ctx.services.agentStepId);
+                if (!admission && definition.name === 'dory_write') throw new McpFacadeError('FORBIDDEN', 'An active Work checkpoint is required for changes.', { status: 403 });
                 if (isCheckpointControl(admission)) return admission;
                 if (admission?.duplicate) return admission.output;
                 const summaryAttempt =
@@ -2730,9 +2755,15 @@ export function getAgentExecutionTools(locale?: Locale, options?: { promptKnowle
                 ctx = { ...ctx, services: { ...ctx.services, agentEventId: eventId } };
                 try {
                     await ctx.services.db.works.recordEvent({ ...event, status: 'running' });
+                    if (databaseError) throw databaseError;
                     const boundInput = { ...input, workId: bound.workId, requestId: bound.requestId };
                     const validated = definition.name === 'dory_finish_work' ? boundInput : definition.inputSchema.parse(boundInput);
-                    const output = await definition.execute(ctx, validated);
+                    // Reserve every rejected attempt, including parallel calls, before prompting for a correction.
+                    const missing = admission && (await missingKnowledgeDecision(ctx, definition.name, toRecord(validated)));
+                    if (missing) {
+                        await ctx.services.db.works.recordEvent({ ...event, status: 'error', errorMessage: missing.message, durationMs: performance.now() - startedAt });
+                    }
+                    const output = missing ?? (await definition.execute(ctx, validated));
                     if (admission) await checkpoint.settle(eventId, output, chatActionFailed(output, definition.name), definition.name);
                     if (summaryAttempt) await ctx.services.db.works.endChatSummarySave({ ...summaryOwner, output: { ...toRecord(output), activityEventId: eventId } });
                     return { ...toRecord(output), activityEventId: eventId };

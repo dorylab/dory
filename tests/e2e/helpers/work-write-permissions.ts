@@ -107,7 +107,8 @@ export async function exerciseWorkWritePermissions(page: Page) {
                                             kind: 'insert',
                                             table: 'customers',
                                             sql: 'INSERT INTO customers VALUES (?)',
-                                            params: [12],
+                                            params: approved ? [] : [12],
+                                            paramLabels: ['id'],
                                             estimate: 100,
                                             ...(approved ? { status: 'success', affected: 100 } : {}),
                                         },
@@ -121,12 +122,18 @@ export async function exerciseWorkWritePermissions(page: Page) {
                 const card = page.getByRole('log').getByTestId('work-write-batch');
                 await expect(composer.getByTestId('work-write-batch')).toHaveCount(0);
                 await expect(card).toContainText('Estimated rows · 100');
-                await card.getByText(/Insert customers/).click();
-                await expect(card.locator('pre')).toContainText('[12]');
-                await card.getByRole('button', { name: /Approve/ }).click();
-                await expect(card).toContainText('Completed');
-                await card.locator('summary').first().click();
-                await expect(card).toContainText('Affected rows · 100');
+                await expect(card).toContainText('Insert into customers');
+                await expect(card).toContainText('id = 12');
+                await expect(card.getByTestId('trace-sql')).toBeVisible();
+                await card.getByRole('button', { name: 'Approve & Run' }).click();
+                const summary = card.getByRole('button', { name: 'Inserted 100 rows into customers' });
+                await expect(summary).toHaveAttribute('aria-expanded', 'false');
+                await expect(card.getByTestId('trace-sql')).not.toBeVisible();
+                await expect(card).not.toContainText('Affected rows');
+                await summary.press('Enter');
+                await expect(card.getByTestId('trace-sql')).toContainText('INSERT INTO customers VALUES (?)');
+                await expect(card.locator('details')).toHaveCount(0);
+                await expect(card).not.toContainText('id = 12');
                 await page.unroute('**/api/chat/work-writes');
             }
         }
@@ -135,7 +142,15 @@ export async function exerciseWorkWritePermissions(page: Page) {
         await status(id, { action: 'mode', choice: { mode: 'read' }, revision: full.revision });
         expect((await status(id)).mode).toBe('read');
     } finally {
-        if (connectionId) await page.request.post('/api/actions/execute', { data: { actionId: 'connection.delete', input: { connectionId } } });
-        rmSync(dir, { recursive: true, force: true });
+        try {
+            if (connectionId) {
+                const removed = await page.request.post('/api/actions/execute', {
+                    data: { actionId: 'connection.delete', confirmationToken: 'connection.delete', input: { id: connectionId } },
+                });
+                expect((await removed.json()).ok).toBe(true);
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     }
 }

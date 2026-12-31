@@ -1,4 +1,5 @@
 import { historyOwner } from '../organization/history-access';
+import { WorkActionRepository } from './work-actions';
 import type { PostgresDBClient } from '@dory/shared';
 import type { WorkVisual } from '@dory/shared/types/work-document';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -97,6 +98,14 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
                     : and(eq(chatMessages.organizationId, owner.organizationId), eq(chatMessages.role, 'assistant'), inArray(chatMessages.sessionId, chatIds)),
             ),
     ]);
+    if (!projectReferences) {
+        const turns = runs.flatMap(run => {
+            const sessionId = run.metadata?.chatId ?? (run.externalSessionId?.startsWith('chat:') ? run.externalSessionId.slice(5) : null);
+            return typeof sessionId === 'string' && run.metadata?.chatTurn ? [{ sessionId, metadata: run.metadata.chatTurn, run }] : [];
+        });
+        const project = await new WorkActionRepository(db).projectCompletions(owner, turns);
+        for (const { run, sessionId, metadata } of turns) run.metadata = { ...run.metadata, chatTurn: project(sessionId, metadata) };
+    }
     const runIds = runs.map(run => run.id);
     const linkedArtifacts = runIds.length
         ? await db

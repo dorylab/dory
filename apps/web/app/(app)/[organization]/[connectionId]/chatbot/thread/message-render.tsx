@@ -20,7 +20,10 @@ import { AssistantFallbackCard } from '@/components/@dory/ui/ai/assistant-fallba
 import { ChartResultCard, ChartResultPart } from '@/components/@dory/ui/ai/charts-result';
 import { ChatChart } from '@/components/@dory/ui/ai/charts-result/chat-chart';
 import { SaveResultDefinition } from '@/components/knowledge/save-result-definition';
-import { SqlResultBody, SqlStatementBlock } from '@/components/@dory/ui/ai/sql-result';
+import { ChatToolError } from '@/components/agent-runs/chat-tool-error';
+import { TraceSql } from '@/components/agent-runs/trace-sql';
+import { explainsCompletion, isApprovalNotice, type VisibleApproval } from '@/lib/chat-context/approval-display';
+import { SqlResultBody } from '@/components/@dory/ui/ai/sql-result';
 import { SqlResultManualExecutionMode, SqlResultPart } from '@/components/@dory/ui/ai/sql-result/type';
 import { buildAutoChartFromSql } from '@/components/@dory/ui/ai/utils/auto-charts';
 import { ChatCompletionCard } from '@/components/agent-runs/chat-completion';
@@ -66,18 +69,21 @@ import {
 export function chatMessageRows(messages: UIMessage[], busy: boolean) {
     const last = messages.at(-1);
     const thread: UIMessage[] = busy && last?.role === 'user' ? [...messages, { id: `reply:${last.id}`, role: 'assistant', parts: [] }] : messages;
+    const tools = buildToolCompatibilityIndex(thread);
     return thread.map((message, index) => {
         const previous = thread[index - 1];
         const key = message.role === 'assistant' && previous?.role === 'user' ? `reply:${previous.id}` : `message:${message.id}`;
-        return { key, message, thread };
+        return { key, message, thread, tools };
     });
 }
 
 type MessageRendererProps = {
+    tools?: ReturnType<typeof buildToolCompatibilityIndex>;
     sessionId?: string | null;
     onChartUpdated?: (toolCallId: string, entry: ChartOverride) => void;
     message: UIMessage;
     userAttachment?: ReactNode;
+    approval?: { items: VisibleApproval[]; total: number; content: ReactNode };
     messageIndex: number;
     messages: UIMessage[];
     status: string;
@@ -95,8 +101,10 @@ type MessageRendererProps = {
 };
 
 const MessageRenderer = ({
+    tools,
     message,
     userAttachment,
+    approval,
     sessionId,
     onChartUpdated,
     messageIndex,
@@ -123,10 +131,14 @@ const MessageRenderer = ({
               requestId?: string;
               summarySave?: { status: string; error?: string };
               responseStatus?: string;
+              approvalFailure?: boolean;
+              historyOmitted?: boolean;
               analysisDurationMs?: number;
           }
         | undefined;
     const completion = getChatCompletion(message);
+    const covered = !!(completion && approval && explainsCompletion(completion, approval.items, approval.total, metadata?.approvalFailure));
+    const hideNotice = !!approval && isApprovalNotice(message);
     const assistantMessage = message.role === 'assistant';
     const isLatestAssistant = assistantMessage && messageIndex === messages.length - 1;
     const isStreaming = status === 'streaming' || status === 'submitted';
@@ -156,7 +168,7 @@ const MessageRenderer = ({
     const hasMessageTools = message.parts.some(part => isTypedToolPart(part) || isLegacyToolCallPart(part) || isLegacyToolResultPart(part));
     const renderedLegacyResultIds = new Set<string>();
     let didRenderSources = false;
-    const { toolResultById, toolCallLocationById } = buildToolCompatibilityIndex(messages);
+    const { toolResultById, toolCallLocationById } = tools ?? buildToolCompatibilityIndex(messages);
     const typedToolPreferredIndexById = buildTypedToolPreferredIndex((message.parts ?? []) as any[]);
     const inlineCharts = new Map<string, ChartResultPart>();
     const chartByPartIndex = new Map<number, { id: string; result: ChartResultPart }>();
@@ -267,7 +279,7 @@ const MessageRenderer = ({
         if (standaloneSql) {
             return (
                 <div key={key} className="py-1.5">
-                    <SqlStatementBlock sql={standaloneSql} onCopy={onCopySql} />
+                    <TraceSql sql={standaloneSql} />
                 </div>
             );
         }
@@ -399,8 +411,13 @@ const MessageRenderer = ({
                 part,
                 key,
                 fallbackInput: inferToolArgsFromResult(part),
-                inputContent: sqlResult.sql ? <SqlStatementBlock sql={sqlResult.sql} onCopy={onCopySql} /> : undefined,
-                resultContent: renderSqlResultBody(sqlResult, `${key}-result`),
+                inputContent: sqlResult.sql ? <TraceSql sql={sqlResult.sql} /> : undefined,
+                resultContent:
+                    !sqlResult.ok && !sqlResult.manualExecution?.required && !sqlResult.error && getToolErrorText(part) ? (
+                        <ChatToolError toolName={toolName ?? 'sqlRunner'} error={getToolErrorText(part)} />
+                    ) : (
+                        renderSqlResultBody(sqlResult, `${key}-result`)
+                    ),
             });
         }
         const chart = chartByPartIndex.get(index);
@@ -541,6 +558,7 @@ const MessageRenderer = ({
             );
     }
     (message.parts ?? []).forEach((part, index) => {
+        if (hideNotice && part.type === 'text') return;
         if (inlineMentions && part.type === 'text') {
             if (!renderedInlineMentions) contentItems.push(<div key="inline-mentions">{inlineMentions}</div>);
             renderedInlineMentions = true;
@@ -584,7 +602,15 @@ const MessageRenderer = ({
         if (sources) contentItems.unshift(sources);
     }
 
-    if ((!isLatestAssistant || !isStreaming) && didUserRequestChart(messages, messageIndex) && chartResults.length === 0 && sqlResults.length > 0) {
+    if (
+        (!isLatestAssistant || !isStreaming) &&
+        !completion?.unfinished.includes('CHART_NOT_CREATED') &&
+        didUserRequestChart(messages, messageIndex) &&
+        chartResults.length === 0 &&
+        sqlResults.length === 1 &&
+        sqlResults[0].artifactId &&
+        !sqlResults[0].truncated
+    ) {
         const autoChart = buildAutoChartFromSql(sqlResults[0]);
         if (autoChart) {
             contentItems.push(
@@ -602,6 +628,7 @@ const MessageRenderer = ({
     if (
         assistantMessage &&
         !completion &&
+        !approval &&
         (getReportSaveError(message) || getAssistantResponseError(message) || (contentItems.length === 0 && timeline.length === 0)) &&
         (!isLatestAssistant || !isStreaming)
     ) {
@@ -616,7 +643,15 @@ const MessageRenderer = ({
         );
     }
 
-    if (assistantMessage && completion && (!isLatestAssistant || !isStreaming)) {
+    if (assistantMessage && metadata?.historyOmitted) {
+        contentItems.push(
+            <p key="history-warning" className="text-xs text-muted-foreground">
+                {runsT('Chat.Completion.historyOmitted')}
+            </p>,
+        );
+    }
+    if (approval) contentItems.push(approval.content);
+    if (assistantMessage && completion && !covered && (!isLatestAssistant || !isStreaming)) {
         contentItems.push(
             <ChatCompletionCard
                 key={`${message.id}-completion`}
@@ -657,11 +692,12 @@ const MessageRenderer = ({
                                 answer={contentItems}
                                 renderFinalText={text => renderTextPart(text, `${message.id}-final-progress`)}
                                 inlineResults={hasInlineCharts}
-                                hasCompletion={Boolean(completion)}
+                                approvalIds={approval?.items.map(item => item.id)}
+                                hasCompletion={Boolean(completion || approval)}
                                 responseError={getAssistantResponseError(message)}
                                 failed={
                                     completion
-                                        ? completion.status !== 'completed'
+                                        ? !covered && completion.status !== 'completed'
                                         : Boolean(getAssistantResponseError(message)) ||
                                           (isLatestAssistant && status === 'error') ||
                                           metadata?.summarySave?.status === 'failed' ||

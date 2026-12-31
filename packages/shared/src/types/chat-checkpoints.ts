@@ -6,7 +6,48 @@ export type ChatStage = (typeof CHAT_STAGES)[number];
 export const MAX_PROGRESS_PUBLICATIONS = 16;
 export const MAX_ISSUE_RETRIES = 2;
 export const MAX_TURN_RETRIES = 4;
-export type CheckpointAction = {
+export function isChatWriteTool(name: string) {
+    return ['dory_write', 'workWrite', 'pluginWrite', 'workImport', 'dory_work_write', 'dory_plugin_write'].includes(name);
+}
+
+export type WriteOutcome = 'preflight' | 'pending' | 'unknown' | 'failed' | 'success';
+
+/** Only an explicit pre-submit rejection may be repaired. Never guess from error text. */
+export function chatWriteOutcome(name: string, result: unknown, invalidInput = false): WriteOutcome | undefined {
+    if (!isChatWriteTool(name)) return;
+    const raw = (result ?? {}) as Record<string, unknown>;
+    const value = (raw.actionId === 'query.change' && raw.data ? raw.data : raw) as Record<string, unknown>;
+    const error = (value.error ?? value) as Record<string, unknown>;
+    if (
+        invalidInput ||
+        (name === 'dory_write' &&
+            error.code === 'ACTION_INPUT_INVALID' &&
+            error.retryable !== false &&
+            (error.details as { retryable?: boolean } | undefined)?.retryable !== false) ||
+        (value.status === 'denied' && value.retryable === true)
+    )
+        return 'preflight';
+    const status = value.status === 'duplicate' ? value.originalStatus : value.status;
+    if (status === 'pending') return 'pending';
+    if (['denied', 'unsupported', 'rejected', 'expired', 'failed'].includes(String(status))) return 'failed';
+    if (value.status === 'success' || (value.ok === true && value.status == null)) return 'success';
+    return 'unknown';
+}
+
+type ActionIdentity = {
+    toolCallId?: string;
+    stepId?: number;
+    retryOf?: string;
+    operationTool?: string;
+    // Hashed identifiers only. A correction may supply a missing field but cannot switch targets.
+    target?: Record<string, string>;
+};
+
+export type CheckpointAction = ActionIdentity & {
+    operationId?: string;
+    inspectionOf?: string;
+    writeOutcome?: WriteOutcome;
+    receiptId?: string;
     id: string;
     toolName: string;
     state: 'running' | 'completed' | 'failed';
@@ -32,8 +73,8 @@ export type ChatCheckpoints = {
 };
 export type CheckpointCommand =
     | { kind: 'inspect' }
-    | { kind: 'reserve'; id: string; toolName: string; stage: ChatStage; fingerprint?: string }
-    | { kind: 'settle'; id: string; failed: boolean; result: string; failure?: ChatToolFailure }
+    | (ActionIdentity & { kind: 'reserve'; id: string; toolName: string; stage: ChatStage; fingerprint?: string })
+    | { kind: 'settle'; id: string; failed: boolean; result: string; failure?: ChatToolFailure; writeOutcome?: WriteOutcome; receiptId?: string }
     | { kind: 'publish'; checkpointId: unknown; text: unknown; nextStage: unknown };
 
 export function initialChatCheckpoints(): ChatCheckpoints {
@@ -76,10 +117,17 @@ export type CheckpointResult = ReturnType<typeof checkpointView> & {
 export function applyCheckpointCommand(state: ChatCheckpoints, requestId: string, command: CheckpointCommand): CheckpointResult {
     const view = () => checkpointView(state, requestId);
     const stop = (reason: string): CheckpointResult => ({ control: 'answer_required', reason, ...view() });
+    const receipt = (prior: CheckpointAction): CheckpointResult => ({
+        duplicate: true,
+        output: { status: 'duplicate', id: prior.receiptId, originalStatus: prior.writeOutcome ?? 'unknown', instruction: 'Check the existing Work receipt. Do not resubmit.' },
+        ...view(),
+    });
     if (command.kind === 'inspect') return view();
     if (command.kind === 'settle') {
         const action = state.actions.find(item => item.id === command.id);
-        if (action) {
+        if (action?.state === 'running') {
+            action.writeOutcome = command.writeOutcome;
+            action.receiptId = command.receiptId;
             action.state = command.failed ? 'failed' : 'completed';
             action.result = command.result.slice(0, 6000);
             action.failure = command.failure;
@@ -95,6 +143,7 @@ export function applyCheckpointCommand(state: ChatCheckpoints, requestId: string
     if (command.kind === 'reserve') {
         if (state.stopped) return stop('Execution budget exhausted. Answer with verified results and unfinished steps.');
         const prior = state.actions.find(item => item.id === command.id);
+        if (prior && isChatWriteTool(prior.toolName)) return receipt(prior);
         if (prior)
             return {
                 duplicate: true,
@@ -111,24 +160,58 @@ export function applyCheckpointCommand(state: ChatCheckpoints, requestId: string
             state.stopped = true;
             return stop('Execution budget exhausted. Preserve completed work.');
         }
-        const failed = [...state.actions].reverse().find(item => item.toolName === command.toolName && item.state !== 'running');
-        if (failed?.state === 'failed' && failed.failure) {
-            if (!failed.failure.retryable) return stop(failed.failure.recovery);
-            if (failed.fingerprint && failed.fingerprint === command.fingerprint && failed.epoch === (state.evidenceEpoch ?? 0))
-                return stop('The same call already failed without any source, input or external-state change. Follow its recovery action first.');
-            const issue = `${command.toolName}:${failed.failure.code}`;
+        const tool = command.operationTool ?? command.toolName;
+        const sameTool = (item: CheckpointAction) => (item.operationTool ?? item.toolName) === tool;
+        if (isChatWriteTool(command.toolName)) {
+            const blocked = state.actions.find(
+                item =>
+                    isChatWriteTool(item.toolName) &&
+                    (item.state === 'running' ||
+                        (command.stepId !== undefined && command.stepId === item.stepId) ||
+                        (item.state === 'failed' && item.writeOutcome !== 'preflight') ||
+                        (item.state === 'completed' && sameTool(item) && command.fingerprint && item.fingerprint === command.fingerprint)),
+            );
+            if (blocked) {
+                if (blocked.state !== 'running' && sameTool(blocked) && command.fingerprint && blocked.fingerprint === command.fingerprint) return receipt(blocked);
+                return stop('A write is in progress, pending approval or unresolved. Check its receipt. Do not submit another write.');
+            }
+        }
+        // A repeated identical failure is unsafe even if the client omitted its retry link.
+        const identical = command.fingerprint && [...state.actions].reverse().find(item => sameTool(item) && item.fingerprint === command.fingerprint);
+        if (identical && identical.state === 'failed' && !state.actions.some(item => item.inspectionOf === identical.id && item.state === 'completed'))
+            return stop('The same call already failed without any source, input or external-state change. Follow its recovery action first.');
+        const source = command.retryOf && state.actions.find(item => item.id === command.retryOf || item.toolCallId === command.retryOf);
+        // Inspections in prepareStep share the recovery context, but are separate operations.
+        const repairDraft = source && source.toolName === 'createWorkReport' && tool === 'updateWorkReport';
+        const failed = source && (sameTool(source) || repairDraft) ? source : undefined;
+        if (command.retryOf && !failed && isChatWriteTool(command.toolName)) return stop('A write retry must refer to its original failed operation.');
+        if (failed) {
+            if (failed.state !== 'failed' || state.actions.some(item => item.retryOf === failed.id)) return stop('This retry has already been handled.');
+            if (failed.failure && !failed.failure.retryable) return stop(failed.failure.recovery);
+            if (Object.entries(failed.target ?? {}).some(([key, value]) => value !== command.target?.[key]))
+                return stop('A retry cannot switch its target. Preserve the same source and requested operation.');
+            const issue = failed.operationId ?? failed.id;
             state.issueAttempts ??= {};
             if ((state.issueAttempts[issue] ?? 0) >= MAX_ISSUE_RETRIES) return stop('Recovery limit reached for this issue. Explain the unfinished step and preserve results.');
-            state.issueAttempts[issue] = (state.issueAttempts[issue] ?? 0) + 1;
-        }
-        // Successful inspection/query steps prepare a repair; they are not retries.
-        // Count actual retries here, while every action still consumes maxActions.
-        if (failed?.state === 'failed') {
             if ((state.recoveryActions ?? 0) >= MAX_TURN_RETRIES) return stop('Turn recovery limit reached. Explain unfinished work.');
+            state.issueAttempts[issue] = (state.issueAttempts[issue] ?? 0) + 1;
             state.recoveryActions = (state.recoveryActions ?? 0) + 1;
         }
         state.stage = command.stage;
-        state.actions.push({ id: command.id, toolName: command.toolName, state: 'running', fingerprint: command.fingerprint, epoch: state.evidenceEpoch ?? 0 });
+        state.actions.push({
+            id: command.id,
+            toolName: command.toolName,
+            toolCallId: command.toolCallId,
+            stepId: command.stepId,
+            operationTool: command.operationTool,
+            target: command.target,
+            operationId: failed?.operationId ?? failed?.id ?? command.id,
+            retryOf: failed?.id,
+            inspectionOf: source && !failed && source.state === 'failed' ? source.id : undefined,
+            state: 'running',
+            fingerprint: command.fingerprint,
+            epoch: state.evidenceEpoch ?? 0,
+        });
         state.entries.push({ id: command.id, eventId: command.id, sequence: state.entries.length, revision: 0, kind: 'tool', toolName: command.toolName, state: 'running' });
         return { accepted: true, ...view() };
     }

@@ -4,8 +4,10 @@ import { getRuntimeForServer } from '@dory/shared/runtime';
 import { ROOT_CONTEXT, SpanStatusCode } from '@opentelemetry/api';
 import { wrapLanguageModel } from 'ai';
 import { after } from 'next/server';
-import { traceInput, traceOutput } from './langfuse-content';
+import { diagnosticCount, diagnosticError, diagnosticLabel, isDiagnosticTool, safeAiDiagnostics } from '@dory/shared/utils/ai-diagnostics';
 import type { AiExecutionSource } from './model/execution-policy';
+
+const hostedFeatures = new Set(['chat', 'action', 'explain', 'summarize', 'embedding', 'title', 'column_tagging', 'schema_explanation', 'table_summary', 'result_insights']);
 
 export type TraceIdentity = { userId?: string | null; sessionId?: string | null };
 
@@ -34,13 +36,7 @@ async function createTracing() {
 
 let tracing: ReturnType<typeof createTracing> | undefined;
 
-async function startGeneration(
-    model: LanguageModelV4,
-    feature: string,
-    streaming: boolean,
-    identity: TraceIdentity,
-    { abortSignal: signal, headers, prompt }: LanguageModelV4CallOptions,
-) {
+async function startGeneration(model: LanguageModelV4, role: string, streaming: boolean, identity: TraceIdentity, { abortSignal: signal, headers }: LanguageModelV4CallOptions) {
     // Low-level proxy requests may override credentials in per-call headers.
     if (headers && Object.keys(headers).some(key => /authorization|api[-_]?key|token|cookie|secret/i.test(key))) return;
     try {
@@ -48,38 +44,41 @@ async function startGeneration(
         if (process.env.VERCEL) {
             after(() => processor.forceFlush().catch(() => console.warn('[langfuse] Trace export failed')));
         }
-        const capture = process.env.LANGFUSE_CAPTURE_CONTENT !== 'false';
-        const input = capture ? traceInput(prompt) : undefined;
-        const output = capture ? traceOutput() : undefined;
+        // The low-level Desktop proxy receives the requested role over HTTP.
+        const feature = hostedFeatures.has(role) ? role : 'other';
+        const toolNames = new Set<string>();
+        function record(part: { type: string; toolName?: string }) {
+            if (part.type === 'tool-call' && part.toolName && isDiagnosticTool(part.toolName)) toolNames.add(part.toolName);
+        }
         const span = tracer.startSpan(
             feature,
             {
                 attributes: {
                     'langfuse.trace.name': feature,
-                    'user.id': identity.userId ?? undefined,
-                    'session.id': identity.sessionId ?? undefined,
-                    'langfuse.trace.input': input,
-                    'langfuse.observation.input': input,
+                    'user.id': diagnosticLabel(identity.userId),
+                    'session.id': diagnosticLabel(identity.sessionId),
                     'langfuse.observation.type': 'generation',
-                    'langfuse.observation.model.name': model.modelId,
-                    'langfuse.observation.metadata.provider': model.provider,
+                    'langfuse.observation.model.name': diagnosticLabel(model.modelId),
+                    'langfuse.observation.metadata.provider': diagnosticLabel(model.provider),
                     'langfuse.observation.metadata.streaming': streaming,
                 },
             },
             ROOT_CONTEXT,
         );
         const abort = () => end('cancelled');
-        function end(status: 'success' | 'error' | 'cancelled', usage?: LanguageModelV4Usage) {
+        function end(status: 'success' | 'error' | 'cancelled', usage?: LanguageModelV4Usage, finishReason?: string, error?: unknown) {
             if (!span.isRecording()) return;
             signal?.removeEventListener('abort', abort);
             span.setAttribute('langfuse.observation.metadata.status', status);
-            if (output) {
-                const content = output.serialize();
-                span.setAttribute('langfuse.trace.output', content);
-                span.setAttribute('langfuse.observation.output', content);
+            const diagnostics = safeAiDiagnostics({ toolNames: Array.from(toolNames), finishReason });
+            if (diagnostics.toolNames) span.setAttribute('langfuse.observation.metadata.toolNames', diagnostics.toolNames.join(','));
+            if (diagnostics.finishReason) span.setAttribute('langfuse.observation.metadata.finishReason', diagnostics.finishReason);
+            if (usage) {
+                const counts = { input: diagnosticCount(usage.inputTokens?.total), output: diagnosticCount(usage.outputTokens?.total) };
+                span.setAttribute('langfuse.observation.usage_details', JSON.stringify(counts));
             }
-            if (usage) span.setAttribute('langfuse.observation.usage_details', JSON.stringify({ input: usage.inputTokens?.total, output: usage.outputTokens?.total }));
             if (status === 'error') {
+                span.setAttribute('langfuse.observation.metadata.errorCode', diagnosticError(error));
                 span.setAttribute('langfuse.observation.level', 'ERROR');
                 span.setStatus({ code: SpanStatusCode.ERROR });
             }
@@ -87,7 +86,7 @@ async function startGeneration(
         }
         if (signal?.aborted) abort();
         else signal?.addEventListener('abort', abort, { once: true });
-        return { end, output };
+        return { end, record };
     } catch {
         console.warn('[langfuse] Tracing initialization failed');
         return undefined;
@@ -108,11 +107,11 @@ export function withHostedAiTracing(model: LanguageModelV4, source: AiExecutionS
                 const trace = await startGeneration(model, feature, false, identity, params);
                 try {
                     const result = await doGenerate();
-                    if (trace?.output) result.content.forEach(trace.output.record);
-                    trace?.end(result.finishReason.unified === 'error' ? 'error' : 'success', result.usage);
+                    if (trace) result.content.forEach(trace.record);
+                    trace?.end(result.finishReason.unified === 'error' ? 'error' : 'success', result.usage, result.finishReason.unified);
                     return result;
                 } catch (error) {
-                    trace?.end('error');
+                    trace?.end('error', undefined, undefined, error);
                     throw error;
                 }
             },
@@ -121,7 +120,7 @@ export function withHostedAiTracing(model: LanguageModelV4, source: AiExecutionS
                 try {
                     const result = await doStream();
                     if (!trace) return result;
-                    const { end, output } = trace;
+                    const { end, record } = trace;
                     const reader = result.stream.getReader();
                     const stream = new ReadableStream<LanguageModelV4StreamPart>({
                         async pull(controller) {
@@ -132,12 +131,12 @@ export function withHostedAiTracing(model: LanguageModelV4, source: AiExecutionS
                                     controller.close();
                                     return;
                                 }
-                                output?.record(value);
-                                if (value.type === 'finish') end(value.finishReason.unified === 'error' ? 'error' : 'success', value.usage);
-                                if (value.type === 'error') end('error');
+                                record(value);
+                                if (value.type === 'finish') end(value.finishReason.unified === 'error' ? 'error' : 'success', value.usage, value.finishReason.unified);
+                                if (value.type === 'error') end('error', undefined, undefined, value.error);
                                 controller.enqueue(value);
                             } catch (error) {
-                                end('error');
+                                end('error', undefined, undefined, error);
                                 controller.error(error);
                             }
                         },
@@ -148,7 +147,7 @@ export function withHostedAiTracing(model: LanguageModelV4, source: AiExecutionS
                     });
                     return { ...result, stream };
                 } catch (error) {
-                    trace?.end('error');
+                    trace?.end('error', undefined, undefined, error);
                     throw error;
                 }
             },

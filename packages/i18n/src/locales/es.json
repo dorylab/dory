@@ -35,6 +35,30 @@
         }
     },
     "WorkWrites": {
+        "Trace": {
+            "approveRun": "Aprobar y ejecutar",
+            "statements": "{count, plural, one {# sentencia} other {# sentencias}}",
+            "insert": "Insertar en {table}",
+            "update": "Actualizar {table}",
+            "delete": "Eliminar de {table}",
+            "insertSuccess": "{count, plural, one {Se insertó # fila} other {Se insertaron # filas}} en {table}",
+            "updateSuccess": "{count, plural, one {Se actualizó # fila} other {Se actualizaron # filas}} en {table}",
+            "deleteSuccess": "{count, plural, one {Se eliminó # fila} other {Se eliminaron # filas}} de {table}",
+            "insertFailed": "Error al insertar en {table}",
+            "updateFailed": "Error al actualizar {table}",
+            "deleteFailed": "Error al eliminar de {table}",
+            "insertRejected": "Inserción en {table} rechazada",
+            "updateRejected": "Actualización de {table} rechazada",
+            "deleteRejected": "Eliminación de {table} rechazada",
+            "partialSuccess": "Ejecución parcial",
+            "unknown": "Resultado de escritura desconocido",
+            "viewSql": "Ver SQL",
+            "hideSql": "Ocultar SQL",
+            "edit": "Editar solicitud original",
+            "once": "Solo esta solicitud requiere aprobación",
+            "cancel": "Cancelar edición",
+            "expires": "La aprobación caduca en 15 minutos."
+        },
         "why": "¿Por qué?",
         "workspaceActions": "El acceso completo permite ejecutar acciones autorizadas del espacio de trabajo sin confirmación. Para escribir en una base de datos se requieren permisos verificados.",
         "studioChange": "Cambio en la fuente de datos",
@@ -3619,7 +3643,11 @@
             }
         },
         "Chat": {
+            "ApprovalSubmitted": "Se solicitó la aprobación del cambio. Aún no se había ejecutado al enviar la solicitud. Consulta su estado en la tarjeta de Work.",
             "Errors": {
+                "WriteRetryUnavailable": "Ya no puedes reenviar esta solicitud. Comprueba los permisos de escritura y la fuente de datos.",
+                "ApprovalNotSubmitted": "Dory no pudo confirmar una solicitud de aprobación en este turno. Revisa la fuente, los permisos de escritura y los datos antes de volver a enviarla.",
+                "TextToolCall": "El modelo devolvió una llamada a una herramienta como texto. Dory no ejecutó esa llamada. Revisa los pasos completados antes de continuar.",
                 "Gateway": {
                     "quota": "Se ha agotado la cuota de la pasarela.",
                     "access-denied": "Revisa las credenciales de la pasarela y el acceso al modelo.",
@@ -6096,10 +6124,12 @@
                 "SearchFiles": "Archivos buscados {count} veces"
             },
             "ToolErrors": {
+                "InvalidQuery": "Revisa la sintaxis SQL y los nombres de las tablas y columnas de la base de datos seleccionada.",
                 "ACCESS_DENIED": "El recurso no está disponible o no tienes acceso. Selecciona una fuente accesible.",
                 "SOURCE_UNAVAILABLE": "Es necesario volver a leer o cargar la fuente original.",
                 "EVIDENCE_REQUIRED": "Selecciona el resultado correspondiente o consulta la fuente original.",
                 "REPORT_CONFLICT": "Lee el informe más reciente e integra los cambios solicitados.",
+                "DATABASE_REQUIRED": "La consulta no tiene una base de datos seleccionada. Indica la base de datos o usa nombres de tabla completos.",
                 "INVALID_FIELDS": "Corrige los campos del gráfico o los valores numéricos.",
                 "EMPTY_RESULT": "La consulta no devolvió datos para el gráfico.",
                 "TRANSIENT": "Comprueba el estado actual antes de reintentar el fallo temporal.",
@@ -6118,17 +6148,27 @@
                 "details": "Ver pasos pendientes",
                 "viewReport": "Ver informe",
                 "continue": "Continuar pasos pendientes",
+                "historyOmitted": "Algunos registros anteriores no se pudieron verificar y se excluyeron del análisis.",
                 "reasons": {
                     "ACCESS_DENIED": "El recurso no está disponible o no tienes acceso. Selecciona una fuente accesible.",
                     "SOURCE_UNAVAILABLE": "Es necesario volver a leer o cargar la fuente original.",
                     "EVIDENCE_REQUIRED": "Selecciona el resultado correspondiente o consulta la fuente original.",
                     "REPORT_CONFLICT": "Lee el informe más reciente e integra los cambios solicitados.",
+                    "DATABASE_REQUIRED": "La consulta no tiene una base de datos seleccionada. Indica la base de datos o usa nombres de tabla completos.",
                     "INVALID_FIELDS": "Corrige los campos del gráfico o los valores numéricos.",
                     "EMPTY_RESULT": "La consulta no devolvió datos para el gráfico.",
                     "TRANSIENT": "Comprueba el estado actual antes de reintentar el fallo temporal.",
                     "TOOL_FAILED": "Algunos pasos fallaron. Los resultados completados se conservan.",
                     "REPORT_NOT_SAVED": "El cambio solicitado en este turno no se ha guardado.",
                     "CHART_NOT_CREATED": "El gráfico solicitado no se ha creado.",
+                    "RESPONSE_TRUNCATED": "Se alcanzó el límite de salida del modelo.",
+                    "CONTENT_FILTERED": "El proveedor filtró la respuesta.",
+                    "TEXT_TOOL_CALL": "El modelo devolvió texto en lugar de llamar a una herramienta. Ese texto no se ejecutó.",
+                    "APPROVAL_NOT_SUBMITTED": "No se confirmó la solicitud de aprobación. Revisa los datos antes de volver a enviarla.",
+                    "APPROVAL_REJECTED": "Se rechazó el cambio.",
+                    "APPROVAL_EXPIRED": "La solicitud de aprobación caducó. Revisa el cambio de nuevo.",
+                    "APPROVAL_PENDING": "Se solicitó aprobación en este turno. Consulta el estado actual en la tarjeta de Work.",
+                    "WRITE_UNCONFIRMED": "Comprueba el estado de la escritura en Work antes de continuar.",
                     "EXECUTION_INTERRUPTED": "La ejecución se detuvo con pasos pendientes."
                 }
             },
@@ -6308,6 +6348,18 @@
             "Description": "Registros de auditoría de consultas SQL de este equipo."
         },
         "Ai": {
+            "Capabilities": {
+                "Notice": "Se realizan hasta 5 llamadas al modelo con datos sintéticos. El proveedor puede cobrar por ellas.",
+                "Connectivity": "Conexión",
+                "Text": "Texto",
+                "Stream": "Transmisión",
+                "Tools": "Llamada y respuesta de herramienta",
+                "Structured": "Salida estructurada",
+                "Passed": "Correcto",
+                "Failed": "Falló",
+                "Unknown": "Sin verificar",
+                "Partial": "Algunas funciones fallaron o no se verificaron. Puedes guardar la configuración."
+            },
             "Retrieval": {
                 "Title": "Modelos de búsqueda",
                 "Hint": "Estos modelos comparten el endpoint y la clave de API. Deja las dimensiones en blanco para usar el valor predeterminado del modelo.",
@@ -7389,6 +7441,13 @@
                 "result": "{count, plural, one {# resultado} other {# resultados}}"
             },
             "ChartNotReady": "El gráfico aún se está cargando o no tiene datos guardados para exportar."
+        },
+        "RestartDatabase": {
+            "Title": "Elegir una base de datos",
+            "Description": "No se pudo verificar la base de datos original. Selecciona una para volver a analizar la pregunta sin reutilizar resultados ni autorizaciones de escritura anteriores.",
+            "Empty": "No hay bases de datos accesibles. Comprueba la conexión y los permisos.",
+            "Cancel": "Cancelar",
+            "Restart": "Iniciar otro análisis"
         },
         "ContinueUnfinished": "Continuar pasos pendientes",
         "Export": "Exportar",

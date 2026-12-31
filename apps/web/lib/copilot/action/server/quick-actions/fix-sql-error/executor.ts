@@ -16,6 +16,7 @@ export async function executeFixSqlError(ctx: ActionContext): Promise<ActionResu
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.FixSqlError.MissingErrorTitle'),
             explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.FixSqlError.MissingErrorDescription'),
             fixedSql: ctx.sql,
+            failed: true,
             risk: 'high',
         };
     }
@@ -50,6 +51,7 @@ export async function executeFixSqlError(ctx: ActionContext): Promise<ActionResu
             risk: changed ? out.risk : 'high',
         };
     } catch (e) {
+        ctx.req?.signal.throwIfAborted();
         if (isAiSetupError(e)) {
             throw e;
         }
@@ -57,6 +59,7 @@ export async function executeFixSqlError(ctx: ActionContext): Promise<ActionResu
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.FixSqlError.FailedTitle'),
             explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.FixSqlError.FailedDescription', { message: copilotErrorMessage(e, locale) }),
             fixedSql: ctx.sql,
+            failed: true,
             risk: 'high',
         };
     }

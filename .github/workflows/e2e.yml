@@ -55,6 +55,33 @@ jobs:
           scripts/tests/work-action-approval.test.ts
           scripts/tests/managed-sqlite.test.ts
           scripts/tests/chat-analysis.test.ts
+          scripts/tests/chat-tool-recovery.test.ts
+          scripts/tests/chat-turn-context.test.ts
+          scripts/tests/chat-timeline.test.ts
+          scripts/tests/agent-run-report.test.ts
+          scripts/tests/chat-response-state.test.ts
+          scripts/tests/chat-tool-activity.test.ts
+          scripts/tests/trace-activity.test.ts
+          scripts/tests/chat-answer-stream.test.ts
+          scripts/tests/chat-agent-run.test.ts
+          scripts/tests/chat-chart-result.test.ts
+          scripts/tests/work-plugin-verification.test.ts
+          scripts/tests/analysis-scope.test.ts
+          scripts/tests/work-project-scope.test.ts
+          scripts/tests/work-document-service.test.ts
+          scripts/tests/knowledge-definition-review.test.ts
+          scripts/tests/schema-compare-ai-review.test.ts
+          scripts/tests/hosted-ai-providers.test.ts
+          scripts/tests/organization-ai-providers.test.ts
+          scripts/tests/non-gpt-models.test.ts
+          scripts/tests/ai-provider-capabilities.test.ts
+          scripts/tests/ai-structured-output.test.ts
+          scripts/tests/ai-usage-quota.test.ts
+          scripts/tests/clean-json.test.ts
+          scripts/tests/cloud-model-errors.test.ts
+          scripts/tests/guest-model.test.ts
+          scripts/tests/langfuse.test.ts
+          scripts/tests/local-runtime-health.test.ts
           scripts/tests/mcp-auth-and-sql.test.ts
           scripts/tests/mcp-desktop-grant.test.ts
           scripts/tests/work-tool-input.test.ts
@@ -67,6 +94,10 @@ jobs:
       - name: Verify Work agent discovery and approval with SQLite
         if: matrix.shard == 1
         run: npx playwright test --config tests/agent-actions/playwright.config.ts
+
+      - name: Verify Desktop model capabilities with a synthetic provider
+        if: matrix.shard == 2
+        run: yarn test:e2e:desktop ai-provider.spec.ts --grep-invert 'native Electron'
 
       - name: Run e2e tests
         env:
@@ -83,3 +114,52 @@ jobs:
             test-results
           if-no-files-found: ignore
           retention-days: 14
+
+  ai-database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: isolated
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: dory_work_test
+          MYSQL_DATABASE: demo
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pdory_work_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - uses: oven-sh/setup-bun@v2
+      - run: yarn install --immutable
+      - name: Verify trace cleanup, write reviews and bundled migrations
+        working-directory: packages/database
+        env:
+          DORY_TEST_AI_USAGE_POSTGRES_ADMIN_URL: postgres://postgres:isolated@127.0.0.1:5432/postgres
+        run: node --import tsx --test --test-concurrency=1 scripts/tests/ai-usage-privacy.test.ts scripts/tests/pglite-migration-bundle.test.ts scripts/tests/work-write-review.test.ts
+      - name: Verify local runtime upgrades
+        working-directory: apps/web
+        run: node --import tsx --test ../../packages/server-core/src/__tests__/local-runtime.test.ts ../electron/scripts/tests/local-runtime.test.ts
+      - name: Verify SQL tool selection and approvals with real databases
+        working-directory: apps/web
+        env:
+          DS_SECRET_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+          DORY_TEST_POSTGRES_URL: postgres://postgres:isolated@127.0.0.1:5432/postgres
+          DORY_TEST_CHAT_MYSQL_URL: mysql://root:dory_work_test@127.0.0.1:3306
+          DORY_TEST_WORK_MYSQL_PORT: '3306'
+        run: node --import tsx --test --test-concurrency=1 scripts/tests/chat-analysis.test.ts scripts/tests/work-action-approval.test.ts

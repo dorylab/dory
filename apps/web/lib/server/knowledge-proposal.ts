@@ -61,7 +61,7 @@ export const draftSchema = z.object({
     fields: z.array(z.string().trim().min(1).max(160)).min(1).max(24),
     inferred: z.boolean(),
 });
-const answer = z.discriminatedUnion('kind', [
+export const proposalAnswerSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('skip') }).strict(),
     z
         .object({
@@ -106,7 +106,7 @@ export async function extractKnowledgeProposals(input: {
         candidates: input.candidates.map(({ title, excerpt, itemIndex }, candidate) => ({ title, excerpt, itemIndex, candidate })),
     });
     const raw = await input.generate(instructions, prompt);
-    const output = answer.parse(JSON.parse(raw.trim().replace(/^[\x60]{3}(?:json)?\s*|\s*[\x60]{3}$/gi, '')));
+    const output = proposalAnswerSchema.parse(JSON.parse(raw.trim().replace(/^[\x60]{3}(?:json)?\s*|\s*[\x60]{3}$/gi, '')));
     if (output.kind === 'skip') return [];
     return output.suggestions.map(({ comparisons, ...suggestion }) => {
         const item = changes.find(item => item.itemIndex === suggestion.itemIndex);

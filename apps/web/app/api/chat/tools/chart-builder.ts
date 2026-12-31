@@ -19,7 +19,7 @@ export function createChartBuilderTool(locale: Locale, resolveArtifact?: (artifa
                 throw new Error('Saved query charts require an active Dory Run. Query the relevant attachment or database in this turn before creating the chart.');
             let query = artifactId && resolveArtifact ? await resolveArtifact(artifactId) : null;
             let chart = query ? buildChartFromQuery(config, query) : buildQueryChart(config, options.messages);
-            if (!artifactId && chart.source?.pluginSource && chart.source.artifactId && resolveArtifact) {
+            if (!artifactId && (chart.source?.pluginSource || chart.source?.truncated) && chart.source.artifactId && resolveArtifact) {
                 query = await resolveArtifact(chart.source.artifactId);
                 chart = buildChartFromQuery(config, query);
             }

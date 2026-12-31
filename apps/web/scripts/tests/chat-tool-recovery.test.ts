@@ -22,6 +22,30 @@ test('serialized tool failures remain structured through SDK, history and nested
     assert.equal(chatToolFailure('Access denied: private document', 'updateWorkReport').message, 'The requested resource is unavailable or access is denied.');
 });
 
+test('missing database is repairable only for read-only database SQL, including the MCP checkpoint name', () => {
+    for (const toolName of ['sqlRunner', 'dory_run_readonly_sql']) {
+        for (const error of [
+            new Error('Choose an explicit database from the selected databases, list_databases or the connection default before querying.'),
+            new Error('McpFacadeError: No database selected'),
+            { code: 'ER_NO_DB_ERROR', message: '未选择数据库' },
+            'ER_NO_DB_ERROR',
+        ]) {
+            const failure = chatToolFailure(error, toolName);
+            assert.equal(failure.code, 'DATABASE_REQUIRED');
+            assert.equal(failure.retryable, true);
+            assert.match(failure.recovery, /database argument or qualify table names/);
+            assert.deepEqual(readChatToolFailure(JSON.stringify(failure)), failure);
+        }
+        const denied = chatToolFailure({ status: 403, message: 'No database selected' }, toolName);
+        assert.equal(denied.code, 'ACCESS_DENIED');
+        assert.equal(denied.retryable, false);
+        assert.equal(chatToolFailure({ retryable: false, message: 'No database selected' }, toolName).retryable, false);
+    }
+    for (const toolName of ['dory_write', 'workWrite', 'queryAttachment', 'dory_query_attachment', 'exploreSchema']) {
+        assert.equal(chatToolFailure('No database selected', toolName).retryable, false);
+    }
+});
+
 test('grain diagnostics identify varying fields without aggregating or exposing rows', () => {
     const rows = [
         { year: 2025, metric: 'revenue', value: 42 },

@@ -16,6 +16,7 @@ export async function executeToAggregation(ctx: ActionContext): Promise<ActionRe
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.ToAggregation.MissingSqlTitle'),
             explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.ToAggregation.MissingSqlDescription'),
             fixedSql: ctx.sql,
+            failed: true,
             risk: 'high',
         };
     }
@@ -49,6 +50,7 @@ export async function executeToAggregation(ctx: ActionContext): Promise<ActionRe
             risk: changed ? out.risk : 'high',
         };
     } catch (e) {
+        ctx.req?.signal.throwIfAborted();
         if (isAiSetupError(e)) {
             throw e;
         }
@@ -56,6 +58,7 @@ export async function executeToAggregation(ctx: ActionContext): Promise<ActionRe
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.ToAggregation.FailedTitle'),
             explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.ToAggregation.FailedDescription', { message: copilotErrorMessage(e, locale) }),
             fixedSql: ctx.sql,
+            failed: true,
             risk: 'high',
         };
     }

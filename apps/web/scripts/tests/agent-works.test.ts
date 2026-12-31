@@ -11,7 +11,7 @@ import type { WorkDocumentView } from '@dory/shared/types/work-document';
 
 import { renderSharedReport, shareCsv, shareFilename } from '@/lib/work-documents/share';
 import { searchWorks, workStatus } from '@/lib/work-documents/work-summary';
-import { completeAgentWorkTitle } from '@/lib/work-documents/work-title';
+import { completeAgentWorkTitle, displayWorkTitle } from '@/lib/work-documents/work-title';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { migrate as migratePostgres } from 'drizzle-orm/node-postgres/migrator';
@@ -29,6 +29,14 @@ const { resetPgliteClient } = await import('@dory/database/postgres/client/pglit
 const { getDBService } = await import('@dory/database');
 const schema = await import('@dory/database/postgres/schemas');
 const { listAgentWorks } = await import('@/lib/server/agent-works');
+
+test('only generated titles lose a transient approval suffix, including previously saved titles', () => {
+    const title = '向 REVINFO 表插入测试记录（待审批）';
+    assert.equal(displayWorkTitle({ title, metadata: { workTitleSource: 'agent' } }), '向 REVINFO 表插入测试记录');
+    assert.equal(displayWorkTitle({ title, metadata: { workTitleSource: 'user' } }), title);
+    assert.equal(displayWorkTitle({ title, metadata: null }), title);
+    assert.equal(displayWorkTitle({ title: '待审批订单（上海）', metadata: { workTitleSource: 'agent' } }), '待审批订单（上海）');
+});
 
 export const report: WorkDocumentView = {
     id: 'doc',

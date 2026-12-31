@@ -16,6 +16,7 @@ import { verifiedWriteDatabases } from '@/lib/connection/work-write-target';
 import { validateAnalysisScope } from './work-documents';
 import { resolveWorkProject } from './work-projects';
 import { workActionStatus } from './work-action-approval';
+import { workTurnMode } from './work-write-mode';
 
 export type WriteContext = { db: DBService; req: NextRequest; organizationId: string; userId: string; sessionId: string };
 export const writeChoice = z.strictObject({
@@ -119,14 +120,23 @@ async function scopeFor(ctx: WriteContext, preview?: AnalysisScope) {
     return { chat, scope };
 }
 
-export async function writeAccess(ctx: WriteContext, options: { preview?: AnalysisScope; choice?: WorkWriteChoice; requestId?: string; expectedRevision?: string } = {}) {
+type WriteAccessOptions = {
+    preview?: AnalysisScope;
+    choice?: WorkWriteChoice;
+    requestId?: string;
+    expectedRevision?: string;
+    retryWriteRequestId?: string;
+};
+
+export async function writeAccess(ctx: WriteContext, options: WriteAccessOptions = {}) {
     const owner = ownerOf(ctx);
     const repo = ctx.db.chat.writes;
     const previous = owner.sessionId ? await repo.session(owner) : undefined;
     const { chat, scope } = await scopeFor(ctx, options.preview).catch(async error => {
         // A revoked or moved source can make validating the old selection fail.
         // Invalidate grants even if the source is restored later.
-        if (previous && previous.mode !== 'read') await repo.save({ ...previous, revision: newEntityId(), mode: 'read', targets: [] }, previous.revision);
+        if (previous && previous.mode !== 'read')
+            await repo.save({ ...previous, revision: newEntityId(), mode: 'read', targets: [], approvalOnlyRequestId: null }, previous.revision);
         throw error;
     });
     if (options.expectedRevision && previous?.revision !== options.expectedRevision) throw new Error('Stale write session.');
@@ -145,16 +155,31 @@ export async function writeAccess(ctx: WriteContext, options: { preview?: Analys
     });
     const expanded = (!choice && previous?.expanded) || (selected === 'full' && mode === 'ask');
     const changed = previous?.mode !== mode || previous?.policyRevision !== policy.revision || JSON.stringify(previous.targets) !== JSON.stringify(keys);
+    if (options.retryWriteRequestId && (!chat || !previous || changed || mode === 'read' || choice || options.preview || !options.requestId || !options.expectedRevision))
+        throw new Error('Write permissions changed.');
     // The composer can preview a draft scope, but it cannot grant access to a
     // target outside the scope persisted by the server for the current turn.
     let revision = previous?.revision;
+    let approvalOnlyRequestId = previous?.approvalOnlyRequestId ?? null;
     if (chat && !options.preview && (choice || options.requestId || (previous && changed))) {
         revision = changed || choice ? newEntityId() : previous!.revision;
         const saved = await repo.save(
-            { ...owner, mode, revision, policyRevision: policy.revision, targets: keys, scope, expanded, requestId: options.requestId ?? previous?.requestId ?? null },
+            {
+                ...owner,
+                mode,
+                revision,
+                policyRevision: policy.revision,
+                targets: keys,
+                scope,
+                expanded,
+                requestId: options.requestId ?? previous?.requestId ?? null,
+                approvalOnlyRequestId: options.retryWriteRequestId ? options.requestId : null,
+            },
             previous?.revision,
+            options.retryWriteRequestId,
         );
         revision = saved.revision;
+        approvalOnlyRequestId = saved.approvalOnlyRequestId;
     }
     if (options.expectedRevision && ((!choice && options.expectedRevision !== revision) || (await repo.session(owner))?.revision !== revision))
         throw new Error('Write permissions changed.');
@@ -165,6 +190,7 @@ export async function writeAccess(ctx: WriteContext, options: { preview?: Analys
         restricted: restricted ?? (expanded ? 'expanded' : undefined),
         batches: [],
         saved: Boolean(chat),
+        approvalOnlyRequestId,
         revision,
         targets: keys,
         policyRevision: policy.revision,
@@ -176,37 +202,59 @@ export function requiresPluginApproval(b: { steps: { kind: string }[]; connectio
     return b.steps.length === 1 && b.steps[0].kind === 'plugin' && plugins.some(p => p.requiresApproval && p.connectionId === b.connectionId && p.database === b.database);
 }
 
-export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope) {
+export async function writeStatus(ctx: WriteContext, preview?: AnalysisScope, resolveAccess: typeof writeAccess = writeAccess) {
     const owner = ownerOf(ctx);
     const chat = owner.sessionId ? await ctx.db.chat.readSession(owner) : null;
-    const { state, targets, plugins, requestId } = await writeAccess(ctx, chat ? {} : { preview });
+    const { state, targets, plugins, requestId } = await resolveAccess(ctx, chat ? {} : { preview });
     if (chat) state.actions = await workActionStatus(ctx, plugins);
     if (state.revision) {
         const batches = await ctx.db.chat.writes.list(owner, state.revision);
         // A draft selection is not a grant. Hide approvals outside the current
         // picker until that selection has been saved by a new Work turn.
-        const visible = [...targets, ...plugins].filter(target => {
+        const authorized = [...targets, ...plugins];
+        const visible = authorized.filter(target => {
             if (!preview) return true;
             if (preview.connectionMode === 'none') return false;
             const automatic = preview.connectionMode === 'auto' || (!preview.connectionMode && !preview.connectionIds.length);
             return (automatic || preview.connectionIds.includes(target.connectionId)) && (getAnalysisDatabases(preview, target.connectionId)?.includes(target.database) ?? true);
         });
+        const canSee = (b: (typeof batches)[number], sources = visible) => sources.some(t => t.connectionId === b.connectionId && t.database === b.database);
+        const failed = batches.filter(b => b.status === 'failed' && canSee(b)).map(b => b.requestId);
+        if (state.mode !== 'read' && failed.length) state.editableRequestIds = await ctx.db.chat.writes.editableRequestIds(owner, state.revision, [...new Set(failed)]);
         state.batches = batches
             .filter(
                 b =>
                     b.status !== 'pending' ||
-                    ((state.mode === 'ask' || (state.mode === 'full' && requiresPluginApproval(b, plugins))) &&
+                    ((workTurnMode(state, b.requestId) === 'ask' || (state.mode === 'full' && requiresPluginApproval(b, plugins))) &&
+                        (!b.approvalOnly || (requestId === b.requestId && state.approvalOnlyRequestId === requestId)) &&
                         (!b.steps.some(step => step.kind === 'plugin') || requestId === b.requestId) &&
-                        visible.some(t => t.connectionId === b.connectionId && t.database === b.database)),
+                        canSee(b)),
             )
-            .map(({ connectionId: _id, updatedAt, ...b }) => ({
-                ...b,
-                steps: b.steps.map(({ check: _check, append: _append, ...step }) => ({
-                    ...step,
-                    params: b.status === 'pending' ? step.params : [],
-                    ...(step.verification?.status === 'checking' && Date.now() - updatedAt.getTime() > 60000 && { verification: { status: 'inconclusive' as const } }),
-                })),
-            }));
+            .map(batch => {
+                const { connectionId: _id, updatedAt, approvalOnly: _approvalOnly, rejectedSummary, ...b } = batch;
+                if (!canSee(batch, authorized)) return { ...b, connection: '', database: '', steps: [] };
+                return {
+                    ...b,
+                    ...(rejectedSummary && canSee(batch) && { rejectedSummary }),
+                    steps:
+                        b.status === 'rejected'
+                            ? []
+                            : b.steps.map(({ check: _check, append: _append, notSubmitted: _notSubmitted, ...step }) => ({
+                                  ...step,
+                                  params: b.status === 'pending' ? step.params : [],
+                                  ...(step.verification?.status === 'checking' &&
+                                      Date.now() - updatedAt.getTime() > 60000 && { verification: { status: 'inconclusive' as const } }),
+                              })),
+                };
+            });
+    }
+    const requestIds = new Set([...state.batches, ...(state.actions ?? [])].map(item => item.requestId));
+    if (requestIds.size) {
+        const receipts = await ctx.db.chat.actions.receipts(
+            owner,
+            [...requestIds].map(requestId => ({ sessionId: owner.sessionId, requestId })),
+        );
+        state.approvalReceipts = receipts.map(({ requestId, status, partialWrite }) => ({ requestId, status, ...(partialWrite && { partialWrite }) }));
     }
     return state;
 }

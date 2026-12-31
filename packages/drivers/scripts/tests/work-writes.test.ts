@@ -89,6 +89,11 @@ for (const type of ['sqlite', 'duckdb', 'mysql', 'postgres', 'mariadb'] as const
             const rows = Array.from({ length: 100 }, (_, i) => [i, value]);
             const ops = await plan({ kind: 'insert', columns: ['id', 'email'], rows }, { kind: 'createIndex', index, columns: ['email'] });
             assert.equal(ops[0].sql.includes(value), false);
+            assert.deepEqual(
+                ops[0].paramLabels,
+                rows.flatMap(() => ['id', 'email']),
+            );
+            assert.equal(ops[1].paramLabels, undefined);
             assert.equal((await executeWorkStep(driver, database, ops[0], 'ins')).affected, 100);
             await executeWorkStep(driver, database, ops[1], 'idx');
             await assert.rejects(executeWorkStep(driver, database, ops[1], 'idx2'));

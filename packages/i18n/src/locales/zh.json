@@ -35,6 +35,30 @@
         }
     },
     "WorkWrites": {
+        "Trace": {
+            "approveRun": "批准并执行",
+            "statements": "{count} 条语句",
+            "insert": "向 {table} 插入记录",
+            "update": "更新 {table}",
+            "delete": "从 {table} 删除记录",
+            "insertSuccess": "已向 {table} 插入 {count} 行",
+            "updateSuccess": "已更新 {table} 中的 {count} 行",
+            "deleteSuccess": "已从 {table} 删除 {count} 行",
+            "insertFailed": "向 {table} 插入失败",
+            "updateFailed": "更新 {table} 失败",
+            "deleteFailed": "从 {table} 删除失败",
+            "insertRejected": "已拒绝向 {table} 插入记录",
+            "updateRejected": "已拒绝更新 {table}",
+            "deleteRejected": "已拒绝从 {table} 删除记录",
+            "partialSuccess": "部分执行成功",
+            "unknown": "写入结果未知",
+            "viewSql": "查看 SQL",
+            "hideSql": "收起 SQL",
+            "edit": "编辑原请求",
+            "once": "仅本次需要审批",
+            "cancel": "取消编辑",
+            "expires": "审批将在 15 分钟后过期。"
+        },
         "why": "为什么？",
         "workspaceActions": "完全访问会自动执行有权限的工作区操作。写入数据库仍需通过目标库的写权限校验。",
         "studioChange": "数据源变更",
@@ -3624,7 +3648,11 @@
             }
         },
         "Chat": {
+            "ApprovalSubmitted": "审批申请已提交，提交时尚未执行写入。请在 Work 卡片中核对操作。",
             "Errors": {
+                "WriteRetryUnavailable": "无法重新提交此请求。请检查写入权限和数据源。",
+                "ApprovalNotSubmitted": "Dory 未查到这次请求的审批记录，无法确认写入。请检查数据源、写入权限及实际数据后再决定是否重新提交。",
+                "TextToolCall": "模型把工具调用写进了回复，Dory 未执行这次调用。请核对已完成的步骤后再继续。",
                 "Gateway": {
                     "quota": "网关额度已用完。",
                     "access-denied": "请检查网关凭据和模型访问权限。",
@@ -6108,10 +6136,12 @@
                 "SearchFiles": "搜索 {count} 次文件"
             },
             "ToolErrors": {
+                "InvalidQuery": "请检查 SQL 语法，以及所选数据库中的表名和列名。",
                 "ACCESS_DENIED": "所选资源不可用或没有访问权限，请选择可访问的数据。",
                 "SOURCE_UNAVAILABLE": "原始数据不可用，需要重新读取或上传。",
                 "EVIDENCE_REQUIRED": "缺少唯一匹配的查询结果，需要补充查询或选择来源。",
                 "REPORT_CONFLICT": "报告版本已变化，需要读取最新版本后合并。",
+                "DATABASE_REQUIRED": "查询未指定数据库。请指定数据库，或在表名前加上数据库名。",
                 "INVALID_FIELDS": "图表字段或数值不符合要求，需要修正。",
                 "EMPTY_RESULT": "查询没有返回可绘制的数据。",
                 "TRANSIENT": "服务暂时失败，需要检查当前状态后重试。",
@@ -6130,17 +6160,27 @@
                 "details": "查看未完成事项",
                 "viewReport": "查看报告",
                 "continue": "继续未完成步骤",
+                "historyOmitted": "部分旧工具记录无法验证，本次分析已跳过这些记录。",
                 "reasons": {
                     "ACCESS_DENIED": "所选资源不可用或没有访问权限，请选择可访问的数据。",
                     "SOURCE_UNAVAILABLE": "原始数据不可用，需要重新读取或上传。",
                     "EVIDENCE_REQUIRED": "缺少唯一匹配的查询结果，需要补充查询或选择来源。",
                     "REPORT_CONFLICT": "报告版本已变化，需要读取最新版本后合并。",
+                    "DATABASE_REQUIRED": "查询未指定数据库。请指定数据库，或在表名前加上数据库名。",
                     "INVALID_FIELDS": "图表字段或数值不符合要求，需要修正。",
                     "EMPTY_RESULT": "查询没有返回可绘制的数据。",
                     "TRANSIENT": "服务暂时失败，需要检查当前状态后重试。",
                     "TOOL_FAILED": "部分步骤失败，已完成结果仍保留。",
                     "REPORT_NOT_SAVED": "本轮请求的报告修改尚未保存。",
                     "CHART_NOT_CREATED": "请求的图表尚未生成。",
+                    "RESPONSE_TRUNCATED": "回答达到模型输出长度上限。",
+                    "CONTENT_FILTERED": "模型服务商过滤了本次回答。",
+                    "TEXT_TOOL_CALL": "模型用普通文本模拟了工具调用。该文本未执行。",
+                    "APPROVAL_NOT_SUBMITTED": "本轮未确认提交审批，请先核对实际数据。",
+                    "APPROVAL_REJECTED": "已拒绝这次写入。",
+                    "APPROVAL_EXPIRED": "审批已过期，请重新核对操作。",
+                    "APPROVAL_PENDING": "本轮已提交审批请求。请在 Work 审批卡片中查看最新状态。",
+                    "WRITE_UNCONFIRMED": "写入结果尚未确认，请先在 Work 中查看执行状态。",
                     "EXECUTION_INTERRUPTED": "执行已中断，仍有步骤未完成。"
                 }
             },
@@ -6320,6 +6360,18 @@
             "Description": "当前 Team 的 SQL 查询审计记录。"
         },
         "Ai": {
+            "Capabilities": {
+                "Notice": "使用合成数据，最多调用模型 5 次，供应商可能收费。",
+                "Connectivity": "连通性",
+                "Text": "文本生成",
+                "Stream": "流式输出",
+                "Tools": "工具调用与返回",
+                "Structured": "结构化输出",
+                "Passed": "通过",
+                "Failed": "失败",
+                "Unknown": "未验证",
+                "Partial": "部分能力未验证或测试失败，仍可保存此配置。"
+            },
             "Retrieval": {
                 "Title": "检索模型",
                 "Hint": "这些模型共用此服务商的地址和 API Key。维度留空时使用模型默认值。",
@@ -7401,6 +7453,13 @@
                 "result": "{count} 个结果"
             },
             "ChartNotReady": "图表尚未加载完成，或没有可导出的已保存数据。"
+        },
+        "RestartDatabase": {
+            "Title": "重新选择数据库",
+            "Description": "无法确认原来的数据库。选定后将重新分析原问题，不会复用旧查询结果或写入授权。",
+            "Empty": "没有可用的数据库，请检查连接和访问权限。",
+            "Cancel": "取消",
+            "Restart": "重新分析"
         },
         "ContinueUnfinished": "继续未完成步骤",
         "Export": "导出",

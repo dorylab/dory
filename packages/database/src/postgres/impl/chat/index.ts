@@ -585,6 +585,9 @@ export class PostgresChatRepository implements ChatRepository {
         if (params.limit && params.limit > 0) q = (q as any).limit(params.limit);
 
         const rows = await q;
+        const replies = rows.filter(row => row.role === 'assistant');
+        const project = await this.actions.projectCompletions(params, replies);
+        for (const row of replies) row.metadata = project(row.sessionId, row.metadata);
         return rows as ChatMessageRecord[];
     }
 }

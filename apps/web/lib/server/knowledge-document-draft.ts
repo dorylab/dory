@@ -68,7 +68,7 @@ const title = z
     .min(1)
     .max(180)
     .refine(value => !/[/\\\x00-\x1f]/.test(value) && value !== '.' && value !== '..');
-const outline = z.object({
+export const outlineSchema = z.object({
     topics: z
         .array(
             z.object({
@@ -116,7 +116,7 @@ export function renderDraft(
     } catch {
         throw new DocumentDraftValidationError('invalid_json', 'Return a single valid JSON object with a topics array. Do not append extra JSON objects or explanatory text.');
     }
-    const result = outline.safeParse(decoded);
+    const result = outlineSchema.safeParse(decoded);
     if (!result.success) {
         const issues = result.error.issues
             .slice(0, 6)

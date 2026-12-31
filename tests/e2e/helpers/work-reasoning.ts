@@ -10,7 +10,8 @@ export async function exerciseWorkReasoning(page: Page) {
     await page.route('**/api/data-agent?view=ai-models', route =>
         route.fulfill({ json: { userId: 'viewer', organizationId: 'test-org', defaultModelKey: JSON.stringify(['provider', 'gpt-6.3-astra']), aiModelOptions: options } }),
     );
-    await page.goto('/' + new URL(page.url()).pathname.split('/')[1] + '/work');
+    const workspace = new URL(page.url());
+    await page.goto(new URL('/' + workspace.pathname.split('/')[1] + '/work', workspace).href);
     const picker = page.getByTestId('agent-composer').getByRole('button', { name: 'AI model' });
     await picker.click();
     const slider = page.getByRole('slider', { name: 'Reasoning effort' });

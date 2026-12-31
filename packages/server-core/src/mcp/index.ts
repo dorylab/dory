@@ -1,3 +1,5 @@
+import { newEntityId } from '@dory/shared/id';
+import { chatActionId, runChatStageAction } from '../../../../apps/web/lib/server/chat-checkpoints';
 import { pluginWriteInput } from '@dory/app-host/work-agent';
 import { workImportInput, workWriteInput } from '@dory/drivers/work-writes';
 import type { Readable, Writable } from 'node:stream';
@@ -9,7 +11,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 
 import type { WorkWriteTurn } from '../../../../apps/web/lib/actions/server/types';
-import { getPublicDoryMcpTools, structuredMcpFacadeError, structuredMcpFacadeResult } from '../../../../apps/web/lib/server/mcp/facade-tools';
+import { getPublicDoryMcpTools, mcpRetryField, structuredMcpFacadeError, structuredMcpFacadeResult } from '../../../../apps/web/lib/server/mcp/facade-tools';
 import { createHeadlessActionContext } from '../runtime';
 import type { DoryMcpAuthContext } from '../tokens';
 import { waitForInputClose } from './stdio-lifecycle';
@@ -37,15 +39,33 @@ export function createDoryMcpServer(context: DoryMcpServerContext) {
         version: SERVER_VERSION,
     });
     const write = context.workWrite?.database;
-    if (write)
-        server.registerTool('dory_work_write', { description: write.description, inputSchema: write.importOnly ? workImportInput : workWriteInput }, async (input: unknown) => ({
-            content: [{ type: 'text' as const, text: JSON.stringify(await write.execute(input)) }],
-        }));
     const plugin = context.workWrite?.plugin;
-    if (context.agentTurn && plugin)
-        server.registerTool('dory_plugin_write', { description: plugin.description, inputSchema: pluginWriteInput }, async (input: unknown) => ({
-            content: [{ type: 'text' as const, text: JSON.stringify(await plugin.execute(input)) }],
-        }));
+    const turn = context.agentTurn;
+    if (turn) {
+        const submit = (toolName: string, execute: (input: unknown) => Promise<unknown>) => async (raw: unknown) => {
+            const { retryOf, ...input } = raw as Record<string, unknown> & { retryOf?: string };
+            const toolCallId = newEntityId();
+            const activityEventId = chatActionId(turn.workId, turn.requestId, toolCallId);
+            const { userId, organizationId } = context.auth;
+            const result = await runChatStageAction({ ...turn, db: context.db, userId, organizationId, toolName, toolCallId, retryOf, input }, () => execute(input));
+            return { content: [{ type: 'text' as const, text: JSON.stringify({ ...(result as object), activityEventId }) }] };
+        };
+        if (write)
+            server.registerTool(
+                'dory_work_write',
+                {
+                    description: write.description,
+                    inputSchema: (write.importOnly ? workImportInput : workWriteInput).extend(mcpRetryField),
+                },
+                submit(write.importOnly ? 'workImport' : 'workWrite', write.execute),
+            );
+        if (plugin)
+            server.registerTool(
+                'dory_plugin_write',
+                { description: plugin.description, inputSchema: pluginWriteInput.extend(mcpRetryField) },
+                submit('pluginWrite', plugin.execute),
+            );
+    }
     const tools = getPublicDoryMcpTools(context.locale);
 
     for (const tool of tools) {

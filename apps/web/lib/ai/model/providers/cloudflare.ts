@@ -73,9 +73,12 @@ export function createCloudflareGatewayProvider(options: CloudflareGatewayOption
         accountId,
         gateway,
         apiKey: token,
+        // Per-call headers are nested inside the universal endpoint's body.
+        // Set the outer gateway's own logging option as well.
+        options: { collectLog: false },
     });
     const unified = createUnified({ includeUsage: true, transformRequestBody: normalizeGatewayBody });
-    // Let AI Gateway supply upstream credentials and retain the configured gateway's billing and logs.
+    // Let AI Gateway supply upstream credentials.
     const openai = createGatewayOpenAI({ baseURL: 'https://api.openai.com/v1' });
 
     return {
@@ -94,6 +97,14 @@ export function cloudflareCatalogChatModel(model: string, options: CloudflareGat
         name: 'cloudflare-catalog',
         baseURL: 'https://gateway.ai.cloudflare.com/v1/' + encodeURIComponent(accountId) + '/' + encodeURIComponent(gateway) + '/compat',
         headers: { 'cf-aig-authorization': 'Bearer ' + token },
+        fetch(input, init) {
+            // Desktop proxy headers have already been merged here. Enforce
+            // this policy on the actual outbound request, irrespective of case.
+            const headers = new Headers(init?.headers);
+            headers.set('cf-aig-collect-log', 'false');
+            headers.set('cf-aig-collect-log-payload', 'false');
+            return fetch(input, { ...init, headers });
+        },
         includeUsage: true,
         transformRequestBody: body => {
             // Catalog models such as Kimi require their own sampling defaults.

@@ -1182,5 +1182,29 @@
     "bps": true,
     "folderMillis": 1797552015000,
     "hash": "3757e468cb188fdd2fa05cd141b1a4bb2801f888f9499a315dc3cc8bfab50db7"
+  },
+  {
+    "sql": [
+      "-- Older servers can continue upserting these tables while the deployment rolls.\n-- Strip content on INSERT and UPDATE, including conflicts with an existing request.\nCREATE FUNCTION dory_ai_trace_privacy() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    NEW.input_text := NULL;\n    NEW.output_text := NULL;\n    NEW.input_json := NULL;\n    NEW.output_json := NULL;\n    NEW.redacted := true;\n    RETURN NEW;\nEND;\n$$;\n",
+      "\nCREATE TRIGGER dory_ai_trace_privacy BEFORE INSERT OR UPDATE ON ai_usage_traces\n    FOR EACH ROW EXECUTE FUNCTION dory_ai_trace_privacy();\n",
+      "\n-- Only non-negative integer counters are portable between Postgres and JavaScript.\nCREATE FUNCTION dory_ai_counts(payload jsonb, fields text[]) RETURNS jsonb\nLANGUAGE sql IMMUTABLE AS $$\n    SELECT jsonb_object_agg(key, value)\n    FROM jsonb_each(CASE WHEN jsonb_typeof(payload) = 'object' THEN payload ELSE '{}'::jsonb END)\n    WHERE key = ANY(fields) AND jsonb_typeof(value) = 'number'\n        AND value::text ~ '^[0-9]+$' AND value <= '9007199254740991'::jsonb\n$$;\n",
+      "\n-- Keep this allowlist aligned with @dory/shared/utils/ai-diagnostics.\nCREATE FUNCTION dory_ai_event_privacy() RETURNS trigger LANGUAGE plpgsql AS $$\nDECLARE\n    payload jsonb := NEW.usage_json;\n    diagnostics jsonb := payload -> 'diagnostics';\n    names jsonb := diagnostics -> 'toolNames';\n    reason text := diagnostics ->> 'finishReason';\nBEGIN\n    NEW.error_message := NULL;\n    IF NEW.error_code IS NOT NULL AND NEW.error_code !~ '^[45][0-9]{2}$' AND NEW.error_code NOT IN (\n        'AI_QUOTA_EXCEEDED', 'AI_SETUP_REQUIRED', 'ACCESS_DENIED', 'SOURCE_UNAVAILABLE', 'EVIDENCE_REQUIRED', 'REPORT_CONFLICT',\n        'DATABASE_REQUIRED', 'INVALID_FIELDS', 'EMPTY_RESULT', 'TRANSIENT', 'TOOL_FAILED', 'TOOL_INPUT_INVALID', 'INVALID_OUTPUT',\n        'RATE_LIMITED', 'RATE_LIMIT', 'TIMEOUT', 'ABORTED', 'UPSTREAM_ERROR', 'INVALID_REQUEST', 'MODEL_ERROR', 'NETWORK_ERROR',\n        'insufficient_quota', 'rate_limit_exceeded', 'invalid_api_key', 'model_not_found'\n    ) THEN\n        NEW.error_code := 'MODEL_ERROR';\n    END IF;\n\n    IF jsonb_typeof(names) = 'array' THEN\n        SELECT jsonb_agg(name ORDER BY first_seen) INTO names FROM (\n            SELECT name, min(position) AS first_seen\n            FROM jsonb_array_elements_text(names) WITH ORDINALITY AS tools(name, position)\n            WHERE name IN (\n                'sqlRunner', 'exploreSchema', 'getSchemaGraph', 'listConnections', 'chartBuilder', 'readArtifact',\n                'queryAttachment', 'readAttachment', 'searchAttachment', 'search_assets', 'read_asset', 'pluginSource', 'lanceDB',\n                'createWorkReport', 'readWorkReport', 'updateWorkReport', 'finishAnalysis', 'publishProgress',\n                'workWrite', 'workImport', 'pluginWrite', 'dory_read', 'dory_write', 'readBack', 'webSearch',\n                'dory_run_readonly_sql', 'dory_explore_schema', 'dory_get_schema_graph', 'dory_list_connections',\n                'dory_work_write', 'dory_plugin_write', 'dory_finish_work'\n            )\n            GROUP BY name\n        ) AS known;\n    ELSE\n        names := NULL;\n    END IF;\n    diagnostics := COALESCE(dory_ai_counts(diagnostics, ARRAY['steps', 'retryCount', 'modelRetryCount']), '{}'::jsonb)\n        || jsonb_strip_nulls(jsonb_build_object(\n            'finishReason', CASE WHEN reason IN ('stop', 'length', 'content-filter', 'tool-calls', 'error', 'interrupted', 'other', 'unknown', 'abort') THEN reason END,\n            'toolNames', names\n        ));\n    NEW.usage_json := NULLIF(\n        COALESCE(dory_ai_counts(payload, ARRAY['inputTokens', 'outputTokens', 'totalTokens', 'reasoningTokens', 'cachedInputTokens']), '{}'::jsonb)\n        || jsonb_strip_nulls(jsonb_build_object(\n            'inputTokenDetails', dory_ai_counts(payload -> 'inputTokenDetails', ARRAY['noCacheTokens', 'cacheReadTokens', 'cacheWriteTokens']),\n            'outputTokenDetails', dory_ai_counts(payload -> 'outputTokenDetails', ARRAY['textTokens', 'reasoningTokens']),\n            'diagnostics', NULLIF(diagnostics, '{}'::jsonb)\n        )), '{}'::jsonb);\n    RETURN NEW;\nEND;\n$$;\n",
+      "\nCREATE TRIGGER dory_ai_event_privacy BEFORE INSERT OR UPDATE ON ai_usage_events\n    FOR EACH ROW EXECUTE FUNCTION dory_ai_event_privacy();\n",
+      "\nUPDATE ai_usage_traces SET redacted = true\n    WHERE NOT redacted OR input_text IS NOT NULL OR output_text IS NOT NULL\n        OR input_json IS NOT NULL OR output_json IS NOT NULL;\n",
+      "\nUPDATE ai_usage_events SET error_message = NULL\n    WHERE error_message IS NOT NULL OR usage_json IS NOT NULL OR error_code IS NOT NULL;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798644970000,
+    "hash": "b8b135fe493e5e9075cb4124227b1051fe47f85a368927cf59bd539bc17ae8d1"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"work_write_sessions\" ADD COLUMN \"approval_only_request_id\" text;\n",
+      "\nALTER TABLE \"work_write_batches\"\n    ADD COLUMN \"approval_only\" boolean DEFAULT false NOT NULL,\n    ADD COLUMN \"rejected_summary\" jsonb;\n",
+      "\nALTER TABLE \"work_action_approvals\" ADD COLUMN \"approval_only\" boolean DEFAULT false NOT NULL;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651213000,
+    "hash": "e3a671f0884d83186d9e8970d9171715a541fa13b50d2b9571c049129707614d"
   }
 ]

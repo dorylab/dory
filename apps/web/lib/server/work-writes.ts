@@ -7,6 +7,7 @@ import { compileWorkWrites, executeWorkStep, workImportInput, workWriteInput } f
 import { newEntityId } from '@dory/shared/id';
 import type { WorkWriteBatchStatus, WorkWriteChoice, WorkWriteStep } from '@dory/shared/types/work-write';
 import { requiresPluginApproval, ownerOf, writeAccess, type WriteContext } from './work-write-access';
+import { workTurnMode } from './work-write-mode';
 import { PartialWriteError } from '@dory/import';
 import { executeWorkImport, planRandomImport, randomImportRequest, requestedInsertCount } from './work-import';
 import { runWithSqlAudit } from './sql-audit';
@@ -36,6 +37,11 @@ async function record(ctx: WriteContext, batch: Batch, status: WorkWriteBatchSta
     });
 }
 
+async function duplicateProposal(ctx: WriteContext, turn: Turn, revision: string, target: { connectionId: string; database: string }) {
+    const prior = await ctx.db.chat.writes.receipt(ownerOf(ctx), revision, turn.messageId, target.connectionId, target.database);
+    return { status: 'duplicate', id: prior?.id, originalStatus: prior?.status ?? 'unknown', instruction: 'Already proposed. Do not repeat. Check the Work card.' };
+}
+
 export function writeFailure(error: unknown): 'unknown' | 'failed' {
     if (error instanceof Error && error.message === 'WORK_METADATA_CHANGED') return 'failed';
     const code = String((error as { code?: string })?.code ?? '');
@@ -48,14 +54,16 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
     async function decideWrite(ctx: WriteContext, id: string, approve: boolean, automaticRevision?: string) {
         const repo = ctx.db.chat.writes;
         const { state, plugins } = await resolveAccess(ctx);
-        const explicitPlugin =
+        const manualInFull =
             !automaticRevision &&
             state.mode === 'full' &&
             state.revision &&
-            (await repo.list(ownerOf(ctx), state.revision)).some(b => b.id === id && b.status === 'pending' && requiresPluginApproval(b, plugins));
-        if (!state.revision || (automaticRevision ? automaticRevision !== state.revision || state.mode !== 'full' : state.mode !== 'ask' && !explicitPlugin))
+            (await repo.list(ownerOf(ctx), state.revision)).some(
+                b => b.id === id && b.status === 'pending' && (b.approvalOnly ? state.approvalOnlyRequestId === b.requestId : requiresPluginApproval(b, plugins)),
+            );
+        if (!state.revision || (automaticRevision ? automaticRevision !== state.revision || state.mode !== 'full' : state.mode !== 'ask' && !manualInFull))
             throw new Error('Authorization expired.');
-        const batch = await repo.claim(ownerOf(ctx), id, state.revision, approve);
+        const batch = await repo.claim(ownerOf(ctx), id, state.revision, approve, Boolean(automaticRevision));
         if (!batch) throw new Error('Write expired or already processed.');
         if (!approve) {
             await record(ctx, batch, 'rejected');
@@ -70,6 +78,9 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 await repo.progress(id, batch.steps, 'running');
                 const current = await resolveAccess(ctx, { expectedRevision: batch.revision });
                 if (current.state.revision !== batch.revision || current.state.mode === 'read' || ctx.req.signal.aborted) throw new Error('Write access changed.');
+                if (batch.approvalOnly && (automaticRevision || current.requestId !== batch.requestId || current.state.approvalOnlyRequestId !== batch.requestId))
+                    throw new Error('Approval no longer belongs to this request.');
+                if (automaticRevision && (current.requestId !== batch.requestId || workTurnMode(current.state, batch.requestId) !== 'full')) throw new Error('Approval required.');
                 if (step.kind === 'plugin') {
                     const target = current.plugins.find(t => t.key === batch.target && t.database === batch.database && t.connectionId === batch.connectionId);
                     const args = step.params[0];
@@ -82,7 +93,12 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                     const target = current.targets.find(item => item.key === batch.target && item.database === batch.database && item.connectionId === batch.connectionId);
                     if (!target) throw new Error('Write access changed.');
                     const queryId = 'write_' + batch.id + '_' + index;
-                    submitted = true;
+                    // Only count a write as submitted after metadata checks have passed.
+                    // A database error alone cannot prove that no rows were committed.
+                    const onSubmit = () => {
+                        ctx.req.signal.throwIfAborted();
+                        submitted = true;
+                    };
                     const outcome = await runWithSqlAudit(
                         {
                             organizationId: ctx.organizationId,
@@ -95,7 +111,9 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                             extraJson: { workWriteBatchId: batch.id, workId: batch.workId, requestId: batch.requestId, statementIndex: index },
                         },
                         () =>
-                            step.append ? executeWorkImport(target.driver, batch.database, step, ctx.req.signal) : executeWorkStep(target.driver, batch.database, step, queryId),
+                            step.append
+                                ? executeWorkImport(target.driver, batch.database, step, ctx.req.signal, onSubmit)
+                                : executeWorkStep(target.driver, batch.database, step, queryId, onSubmit),
                     );
                     Object.assign(step, outcome);
                     if (step.kind === 'insert' && step.affected !== undefined && step.affected !== step.estimate) throw new Error('Unexpected affected count');
@@ -105,13 +123,14 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 if (error instanceof PartialWriteError) step.affected = error.committedRows;
                 status = submitted ? writeFailure(error) : 'failed';
                 step.status = status;
+                if (!submitted && step.affected === undefined) step.notSubmitted = true;
                 step.reason = !submitted
-                    ? 'access'
+                    ? error instanceof Error && error.message === 'WORK_METADATA_CHANGED'
+                        ? 'metadata'
+                        : 'access'
                     : status === 'unknown'
                       ? 'unknown'
-                      : error instanceof Error && error.message === 'WORK_METADATA_CHANGED'
-                        ? 'metadata'
-                        : 'database';
+                      : 'database';
                 break;
             }
             await repo.progress(id, batch.steps, 'running');
@@ -132,21 +151,39 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
             await repo.finishVerification(id, step.verification);
         }
         await record(ctx, batch, status);
-        return { status, steps: batch.steps.map(summary) };
+        return { status, id, steps: batch.steps.map(summary) };
     }
 
-    async function prepareWorkWriteTurn(ctx: WriteContext, requestId: string, initial?: WorkWriteChoice) {
+    async function prepareWorkWriteTurn(ctx: WriteContext, requestId: string, initial?: WorkWriteChoice, approvalOnly = false, retryWriteRequestId?: string) {
         const repo = ctx.db.chat.writes;
         const previous = await repo.session(ownerOf(ctx));
+        const retry = retryWriteRequestId !== undefined;
+        if (
+            retry &&
+            (!retryWriteRequestId ||
+                retryWriteRequestId === requestId ||
+                !previous ||
+                previous.mode === 'read' ||
+                (initial && initial.mode !== previous.mode) ||
+                (initial?.policyRevision !== undefined && initial.policyRevision !== previous.policyRevision) ||
+                (initial?.targets && JSON.stringify(initial.targets.slice().sort()) !== JSON.stringify(previous.targets)) ||
+                !(await repo.editableRequestIds(ownerOf(ctx), previous.revision, [retryWriteRequestId])).includes(retryWriteRequestId))
+        )
+            return null;
         // A stale composer may reduce its own privileges, never silently upgrade them.
         const reduced = initial?.mode === 'read' || (initial?.mode === 'ask' && previous?.mode === 'full');
         const choice = !previous || (reduced && previous.mode !== initial?.mode) ? initial : undefined;
-        const {
-            state: { mode, revision },
-            targets,
-            plugins,
-        } = await resolveAccess(ctx, { requestId, choice });
-        if (mode === 'read' || !revision) return null;
+        const { state, targets, plugins } = await resolveAccess(ctx, {
+            requestId,
+            choice,
+            ...(retry && { retryWriteRequestId, expectedRevision: previous?.revision }),
+        });
+        const { revision } = state;
+        if (retry && (state.approvalOnlyRequestId !== requestId || revision !== previous?.revision)) return null;
+        const mode = workTurnMode(state, requestId);
+        // A request to wait for approval must never trigger an automatic write, even
+        // in Full access. Preserve the saved mode and withhold the grant for this turn.
+        if (mode === 'read' || !revision || (approvalOnly && mode !== 'ask')) return null;
         // Resolve the mode before building any Work tools, then bind it to the run once it exists.
         return (workId: string, messageId: string, text = '', singleSource = true) => {
             const database = targets.length ? databaseTool(ctx, { workId, messageId, requestId }, mode, revision, targets, text, singleSource) : undefined;
@@ -166,7 +203,13 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 const { connectionId, method, args } = pluginWriteInput.parse(raw);
                 const current = await resolveAccess(ctx, { expectedRevision: revision });
                 const target = current.plugins.find(t => t.connectionId === connectionId);
-                if (!target || current.requestId !== turn.requestId || current.state.mode !== mode || current.state.revision !== revision || ctx.req.signal.aborted)
+                if (
+                    !target ||
+                    current.requestId !== turn.requestId ||
+                    workTurnMode(current.state, turn.requestId) !== mode ||
+                    current.state.revision !== revision ||
+                    ctx.req.signal.aborted
+                )
                     throw new Error('Inactive turn.');
                 const params: Record<string, unknown> = JSON.parse(args);
                 if ((method === 'insert' || method === 'update') && Array.isArray(params?.values)) {
@@ -202,7 +245,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                     steps,
                     status: 'pending',
                 });
-                if (!batch) return { status: 'duplicate', instruction: 'Already proposed. Do not repeat. Check the Work card.' };
+                if (!batch) return await duplicateProposal(ctx, turn, revision, target);
                 await record(ctx, batch, 'pending');
                 if (mode === 'full' && !target.requiresApproval) return await decideWrite(ctx, batch.id, true, revision);
                 return { status: 'pending', id: batch.id, instruction: 'No change executed. Await user approval in Work. End this turn.' };
@@ -261,7 +304,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                 )
                     return mismatch(`Supply exactly ${expected} requested rows in one insert proposal.`);
                 const current = await resolveAccess(ctx, { expectedRevision: revision });
-                if (current.requestId !== turn.requestId || current.state.mode !== mode || current.state.revision !== revision || ctx.req.signal.aborted)
+                if (current.requestId !== turn.requestId || workTurnMode(current.state, turn.requestId) !== mode || current.state.revision !== revision || ctx.req.signal.aborted)
                     throw new Error('Inactive turn.');
                 const target = current.targets.find(t => (input ? t.connectionId === input.connectionId && t.database === input.database : t.key === destinationTarget?.key));
                 if (!target || !current.state.revision)
@@ -290,10 +333,10 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
                     steps,
                     status: 'pending',
                 });
-                if (!batch) return { status: 'duplicate', instruction: 'Already proposed. Do not repeat. Check the Work card.' };
+                if (!batch) return await duplicateProposal(ctx, turn, revision, target);
                 await record(ctx, batch, 'pending');
-                if (current.state.mode === 'full') return await decideWrite(ctx, batch.id, true, batch.revision);
-                return { status: 'pending', steps: steps.map(summary), instruction: 'Awaiting the user in Work. No SQL has been executed. End this turn.' };
+                if (mode === 'full') return await decideWrite(ctx, batch.id, true, batch.revision);
+                return { status: 'pending', id: batch.id, steps: steps.map(summary), instruction: 'Awaiting the user in Work. No SQL has been executed. End this turn.' };
             } catch {
                 return { status: 'unavailable', instruction: 'Do not retry. Verify the result in Work. If unsupported, provide review-only SQL for the editor.' };
             }
@@ -369,6 +412,7 @@ export function workWriteService(resolveAccess: typeof writeAccess = writeAccess
             description,
             importOnly: Boolean(request),
             writeAnswer,
+            hasWriteReceipt: () => result?.status === 'pending' || result?.status === 'success',
             changeDefinition:
                 change && destinationTarget
                     ? tool({

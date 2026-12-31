@@ -1,3 +1,4 @@
+import { APICallError } from '@ai-sdk/provider';
 import { AiGatewayDoesNotExist, AiGatewayUnauthorizedError } from 'ai-gateway-provider';
 
 type Fields = Record<string, unknown>;
@@ -72,19 +73,53 @@ export function modelErrorResponse(error: unknown) {
     return new Response(statusCode || code ? message : 'Cloud model request failed', { status: statusCode ?? 500, headers });
 }
 
+export function mentionsResponseFormat(detail: string) {
+    return /response[_ -]?format|json[_ -]?(?:object|schema)|structured[_ -]?output|text\.format/i.test(detail);
+}
+
 // Older cloud servers collapse HTTP errors to 500. Classify their exact reason phrases
 // without inventing a different HTTP status or treating every 429 as exhausted quota.
 export function modelErrorKind(error: unknown) {
     const { message, statusCode, code } = modelErrorDetails(error);
     const detail = [code, message].join(' ');
-    if (statusCode === 402 || /insufficient_quota|quota exceeded|insufficient balance|credits exhausted|余额不足/i.test(detail)) return 'quota';
-    if (statusCode === 401 || statusCode === 403 || /^(?:unauthorized|forbidden)$/i.test(message)) return 'access-denied';
+    if (statusCode === 402 || /insufficient_quota|quota[_ -]exceeded|exceeded your current quota|insufficient[_ -]balance|credits[_ -]exhausted|余额不足/i.test(detail))
+        return 'quota';
+    if (
+        statusCode === 401 ||
+        statusCode === 403 ||
+        /^(?:unauthorized|forbidden)$/i.test(message) ||
+        /^(?:invalid_api_key|permission_denied|access_denied|authentication_error)$/i.test(code ?? '')
+    )
+        return 'access-denied';
     if (statusCode === 429 || /too many requests|rate[ _-]?limit/i.test(detail)) return 'rate-limit';
     if (statusCode === 404 || statusCode === 410 || /^(?:gone|not found)$/i.test(message) || /model.?not.?found|model does not exist|model .*has been deprecated/i.test(detail))
         return 'unavailable';
     if (/tools? (?:are |is )?not supported|does not support (?:tools|function calling)/i.test(detail)) return 'unsupported-tools';
-    if (statusCode === 400 || statusCode === 422 || /^bad request$/i.test(message)) return 'invalid-request';
+    if (
+        statusCode === 400 ||
+        statusCode === 422 ||
+        /^bad request$/i.test(message) ||
+        (statusCode === 500 && mentionsResponseFormat(detail) && /unsupported|not support|invalid schema|unknown parameter/i.test(detail))
+    )
+        return 'invalid-request';
     return null;
+}
+
+// Preserve the SDK's retry contract while keeping provider request bodies, URLs and credentials off the wire.
+export function modelCallError(value: unknown, url: string, allowRetry = true) {
+    const details = modelErrorDetails(value);
+    const { message, statusCode, retryAfter, code } = details;
+    const kind = modelErrorKind(details);
+    const transient = kind === 'rate-limit' || (kind === null && statusCode != null && (statusCode === 408 || statusCode === 409 || statusCode >= 500));
+    const error = new APICallError({
+        message,
+        url,
+        requestBodyValues: undefined,
+        statusCode,
+        responseHeaders: retryAfter ? { 'retry-after': retryAfter } : undefined,
+        isRetryable: allowRetry && transient && !/^(?:AI_GUEST_|MISSING_AI_ENV|WORK_MODEL_UNAVAILABLE)/.test(code ?? message),
+    });
+    return Object.assign(error, { code, retryAfter });
 }
 
 export function cloudflareWorkError(model: string, error: unknown) {

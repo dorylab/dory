@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import test from 'node:test';
+import { tool } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { z } from 'zod';
 import { buildChatTimeline, resolveChatTimeline, type ChatTimelineItem } from '@/lib/agent-runs/chat-timeline';
 import { createLocalAgentProgressParser } from '@dory/shared/utils/local-agent-progress';
+import type { CheckpointCommand } from '@dory/shared/types/chat-checkpoints';
 import { mergeChatProgress, type ChatProgressEntry } from '@dory/shared/types/chat-progress';
 
 test('timeline keeps source order when tool completion and server events arrive in reverse order', () => {
@@ -185,15 +190,18 @@ test('checkpoint budget is separate, bounded, and never requires a closing summa
         applyCheckpointCommand(state, 'turn', { kind: 'settle', id: `a${i}`, failed: false, result: 'tables: []' });
     }
     assert.equal(state.stopped, undefined); // The model may finish directly with these results.
-    assert.equal(
-        applyCheckpointCommand(state, 'turn', {
-            kind: 'publish',
-            checkpointId: `turn:${MAX_PROGRESS_PUBLICATIONS}`,
-            text: '来源中仍未找到对应表，我会继续检查下一数据库。',
-            nextStage: 'schema',
-        }).control,
-        'answer_required',
-    );
+    const extra = applyCheckpointCommand(state, 'turn', {
+        kind: 'publish',
+        checkpointId: `turn:${MAX_PROGRESS_PUBLICATIONS}`,
+        text: '来源中仍未找到对应表，我会继续检查下一数据库。',
+        nextStage: 'schema',
+    });
+    assert.equal(extra.published, false);
+    assert.equal(extra.publicationsRemaining, 0);
+    assert.equal(extra.businessActions, MAX_PROGRESS_PUBLICATIONS);
+    assert.equal(state.entries.filter(entry => entry.kind === 'text').length, MAX_PROGRESS_PUBLICATIONS);
+    assert.equal(extra.stopped, false);
+    assert.equal(applyCheckpointCommand(state, 'turn', { kind: 'reserve', id: 'last', toolName: 'exploreSchema', stage: 'schema' }).accepted, true);
 });
 
 test('preflight errors allow a corrective stage change without inventing a completed action', async () => {
@@ -212,15 +220,83 @@ test('preflight errors allow a corrective stage change without inventing a compl
     assert.equal(applyCheckpointCommand(state, 'turn', { kind: 'reserve', id: 'dbs', toolName: 'exploreSchema', stage: 'schema' }).accepted, true);
 });
 
-test('duplicate progress stays idempotent but cannot exhaust all answering opportunities', async () => {
-    const { initialChatCheckpoints, applyCheckpointCommand, MAX_PROGRESS_PUBLICATIONS } = await import('@dory/shared/types/chat-checkpoints');
-    const state = initialChatCheckpoints();
-    const command = { kind: 'publish' as const, checkpointId: 'turn:0', text: '我先阅读订单知识的定义，再检查可查询的数据范围。', nextStage: 'reference' };
-    for (let i = 0; i < MAX_PROGRESS_PUBLICATIONS + 3; i++) applyCheckpointCommand(state, 'turn', command);
-    assert.equal(state.entries.length, 1);
-    assert.equal(state.stopped, true);
-    assert.equal(applyCheckpointCommand(state, 'turn', { kind: 'reserve', id: 'a', toolName: 'read_asset', stage: 'reference' }).control, 'answer_required');
-});
+for (const replay of [false, true]) {
+    const scenario = replay
+        ? 'duplicate progress stays idempotent but cannot exhaust all answering opportunities'
+        : 'the SDK withdraws exhausted progress without removing business tools or the final answer';
+    test(scenario, async t => {
+        const { initialChatCheckpoints, applyCheckpointCommand, MAX_PROGRESS_PUBLICATIONS } = await import('@dory/shared/types/chat-checkpoints');
+        const require = createRequire(import.meta.url);
+        const serverOnlyPath = require.resolve('server-only');
+        const prior = require.cache[serverOnlyPath];
+        require.cache[serverOnlyPath] = { id: serverOnlyPath, filename: serverOnlyPath, loaded: true, exports: {} } as NodeJS.Module;
+        t.after(() => {
+            if (prior) require.cache[serverOnlyPath] = prior;
+            else delete require.cache[serverOnlyPath];
+        });
+        const { buildDoryChatAgent } = await import('@/lib/ai/agents/chat-agent');
+        const state = initialChatCheckpoints();
+        const command = { kind: 'publish' as const, checkpointId: 'turn:0', text: '我先阅读订单知识的定义，再检查可查询的数据范围。', nextStage: 'reference' };
+        const run = (input: CheckpointCommand) => applyCheckpointCommand(state, 'turn', input);
+        let progressCalls = 0;
+        let duplicates = 0;
+        let answers = 0;
+        const agent = buildDoryChatAgent({
+            model: new MockLanguageModelV4({
+                doGenerate: async options => {
+                    const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
+                    if (options.toolChoice?.type === 'none') {
+                        answers++;
+                        return { content: [{ type: 'text' as const, text: 'Verified result.' }], finishReason: { unified: 'stop' as const, raw: 'stop' }, usage, warnings: [] };
+                    }
+                    // Reproduce a provider that keeps publishing progress whenever offered.
+                    const toolName = options.tools?.some(item => item.name === 'publishProgress') ? 'publishProgress' : 'read_asset';
+                    assert.ok(options.tools?.some(item => item.name === toolName));
+                    return {
+                        content: [{ type: 'tool-call' as const, toolName, toolCallId: 'call-' + progressCalls, input: '{}' }],
+                        finishReason: { unified: 'tool-calls' as const, raw: 'tool_calls' },
+                        usage,
+                        warnings: [],
+                    };
+                },
+            }),
+            tools: {
+                publishProgress: tool({
+                    inputSchema: z.object({}),
+                    execute: async () => {
+                        progressCalls++;
+                        const result = run(replay ? command : { ...command, checkpointId: run({ kind: 'inspect' }).checkpointId });
+                        if (result.duplicate) duplicates++;
+                        return result;
+                    },
+                }),
+                read_asset: tool({
+                    inputSchema: z.object({}),
+                    execute: async () => {
+                        run({ kind: 'reserve', id: 'a', toolName: 'read_asset', stage: 'reference' });
+                        run({ kind: 'settle', id: 'a', failed: false, result: 'verified' });
+                        return { ok: true };
+                    },
+                }),
+            },
+            maxSteps: 1,
+            checkpoint: { inspect: async () => run({ kind: 'inspect' }), invalid: async () => {} },
+            requestId: 'turn',
+            context: {},
+            instructions: 'Check the source and answer.',
+            recordUsage: async () => {},
+        });
+        const result = await agent.generate({ prompt: 'Verify' });
+        assert.equal(result.text, 'Verified result.');
+        assert.equal(answers, 1);
+        if (replay) assert.ok(progressCalls > 1 && progressCalls <= MAX_PROGRESS_PUBLICATIONS + 3);
+        else assert.equal(progressCalls, MAX_PROGRESS_PUBLICATIONS);
+        assert.equal(duplicates, replay ? progressCalls - 1 : 0);
+        assert.equal(state.entries.filter(entry => entry.kind === 'text').length, replay ? 1 : MAX_PROGRESS_PUBLICATIONS);
+        assert.equal(state.actionAttempts, 1);
+        assert.equal(state.actions[0]?.state, 'completed');
+    });
+}
 
 test('elapsed labels use saved turn duration and never borrow timing from a later turn', async () => {
     const { chatTurnDuration, formatChatDuration } = await import('@/lib/agent-runs/chat-timeline');

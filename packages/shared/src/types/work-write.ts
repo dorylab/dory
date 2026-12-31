@@ -5,6 +5,9 @@ export type WorkWriteStep = {
     table: string;
     sql: string;
     params: (string | number | boolean | null)[];
+    paramLabels?: string[];
+    /** Confirmed by the executor, never inferred from a missing row count. */
+    notSubmitted?: true;
     pluginMethod?: string;
     verification?: WorkVerification;
     estimate?: number;
@@ -16,12 +19,15 @@ export type WorkWriteStep = {
     reason?: string;
 };
 export type WorkWriteBatchStatus = 'pending' | 'running' | 'success' | 'rejected' | 'expired' | 'failed' | 'unknown';
+export type RejectedWriteSummary = { kind: string; table: string }[];
 export type WorkWriteBatch = {
     id: string;
     requestId: string;
     connection: string;
     database: string;
     steps: WorkWriteStep[];
+    rejectedSummary?: RejectedWriteSummary | null;
+    approvalOnly?: boolean;
     status: WorkWriteBatchStatus;
 };
 export type WorkVerification = {
@@ -44,6 +50,7 @@ export type WorkActionApproval = {
     id: string;
     requestId: string;
     actionId: string;
+    approvalOnly?: boolean;
     status: WorkWriteBatchStatus;
     connectionName?: string;
     input?: Record<string, unknown>;
@@ -55,6 +62,10 @@ export type WorkWriteState = WorkWritePolicy & {
     mode: WorkWriteMode;
     restricted?: 'workspace' | 'member' | 'scope' | 'expanded';
     batches: WorkWriteBatch[];
+    approvalOnlyRequestId?: string | null;
+    editableRequestIds?: string[];
+    // Complete set of statuses for visible requests, even when older or out-of-scope cards are omitted.
+    approvalReceipts?: { requestId: string; status: WorkWriteBatchStatus; partialWrite?: boolean }[];
     actions?: WorkActionApproval[];
     saved?: boolean;
     revision?: string;

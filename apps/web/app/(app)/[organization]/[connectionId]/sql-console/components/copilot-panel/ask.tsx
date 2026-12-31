@@ -141,6 +141,7 @@ const AskTab = ({ chat, copilotEnvelope, onExecuteAction, actionsState, onGoToAc
                     key={copilotEnvelope?.meta?.tabId ?? 'copilot'}
                     sessionId={chat.selectedSessionId}
                     initialMessages={chat.initialMessages}
+                    historyReady={chat.historyReady}
                     initialPrompt={initialPrompt}
                     onInitialPromptConsumed={onInitialPromptConsumed}
                     mode="copilot"
