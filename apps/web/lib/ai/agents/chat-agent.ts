@@ -123,6 +123,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                 steps.some(step =>
                     step.toolResults.some(result => {
                         const output: unknown = result.output;
+                        if (result.toolName === 'requestInput') return true;
                         return result.toolName === 'finishAnalysis' && Boolean(output && typeof output === 'object' && 'ok' in output && output.ok === true);
                     }),
                 ),

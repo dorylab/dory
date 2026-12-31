@@ -119,6 +119,7 @@ export function summarizeChatCompletion(input: {
     failed?: boolean;
     report?: ChatCompletion['report'];
     chartRequired?: boolean;
+    approvalPending?: boolean;
 }): ChatCompletion {
     const actions: CheckpointAction[] = input.actions.map(action => {
         const toolName = canonicalChatToolName(action.toolName);
@@ -178,6 +179,8 @@ export function summarizeChatCompletion(input: {
         .map(action =>
             action.writeOutcome === 'pending' ? 'APPROVAL_PENDING' : action.writeOutcome === 'unknown' ? 'WRITE_UNCONFIRMED' : (action.failure?.code ?? 'TOOL_FAILED'),
         );
+    // Local providers may return just the answer. Keep a verified pending receipt even without an SDK tool part.
+    if (input.approvalPending) unfinished.push('APPROVAL_PENDING');
     if (input.report && !input.report.saved) unfinished.push('REPORT_NOT_SAVED');
     if (input.chartRequired && !input.report?.saved && !completed.includes('chartBuilder')) unfinished.push('CHART_NOT_CREATED');
     if (input.failed || input.error) unfinished.push('EXECUTION_INTERRUPTED');
@@ -189,7 +192,11 @@ export function summarizeChatCompletion(input: {
         completed,
         unfinished: [...new Set(unfinished)],
         report: input.report,
-        canContinue: status !== 'completed' && !unfinished.includes('ACCESS_DENIED') && !actions.some(action => isChatWriteTool(action.toolName)),
+        canContinue:
+            status !== 'completed' &&
+            !unfinished.includes('APPROVAL_PENDING') &&
+            !unfinished.includes('ACCESS_DENIED') &&
+            !actions.some(action => isChatWriteTool(action.toolName)),
     };
 }
 

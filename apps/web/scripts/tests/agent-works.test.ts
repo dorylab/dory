@@ -10,7 +10,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import type { WorkDocumentView } from '@dory/shared/types/work-document';
 
 import { renderSharedReport, shareCsv, shareFilename } from '@/lib/work-documents/share';
-import { searchWorks, workStatus } from '@/lib/work-documents/work-summary';
+import { searchWorks, workActivity, workStatus } from '@/lib/work-documents/work-summary';
 import { completeAgentWorkTitle, displayWorkTitle } from '@/lib/work-documents/work-title';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
@@ -28,7 +28,7 @@ const { getClient } = await import('@dory/database/postgres/client');
 const { resetPgliteClient } = await import('@dory/database/postgres/client/pglite');
 const { getDBService } = await import('@dory/database');
 const schema = await import('@dory/database/postgres/schemas');
-const { listAgentWorks } = await import('@/lib/server/agent-works');
+const { getWorkSession, listAgentWorks, listRecentWorks, parseRecentCursor, searchWorkSummaries } = await import('@/lib/server/agent-works');
 
 test('only generated titles lose a transient approval suffix, including previously saved titles', () => {
     const title = '向 REVINFO 表插入测试记录（待审批）';
@@ -90,6 +90,14 @@ test('CSV preserves Chinese, multiline values, quotes, empty values and formula 
         '\uFEFF"名称","值"\r\n"中文,""一""\n二",""\r\n"\'=SUM(1)","-2"',
     );
     assert.equal(shareFilename('收入/分析', 'csv', true), '收入-分析-preview.csv');
+});
+
+test('only new completed turns without outstanding input get a blue dot', () => {
+    const turn = { requestId: 'r', unread: true };
+    assert.deepEqual(workActivity('completed', { chatTurn: { requestId: 'legacy' } }), { status: 'completed' });
+    assert.deepEqual(workActivity('completed', { chatTurn: { ...turn, definitionReviewStatus: 'awaiting_choice' } }), { status: 'completed', needsInput: 'definition' });
+    assert.deepEqual(workActivity('completed', { chatTurn: { ...turn, completion: { inputRequired: 'clarification' } } }), { status: 'completed', needsInput: 'clarification' });
+    assert.deepEqual(workActivity('error', { chatTurn: { ...turn, definitionReviewStatus: 'awaiting_choice' } }), { status: 'failed' });
 });
 
 test('latest turn status distinguishes stopping, failure, completion and continuation', () => {
@@ -354,14 +362,57 @@ test('work metadata aggregation, title races and owner isolation use the shared 
         assert.equal(JSON.stringify(await listAgentWorks(db, owner, await db.chat.listSessions({ ...owner, type: 'global' }))), firstRead);
         assert.deepEqual(await db.chat.listWorkSources({ ...owner, userId: 'outsider' }, ['chat']), { runs: [], reports: [], artifacts: [], messages: [] });
         const latest = async () => (await listAgentWorks(db, owner, await db.chat.listSessions({ ...owner, type: 'global' }))).find(item => item.id === 'chat')!;
+        const receipt = { ...owner, sessionId: 'chat', requestId: 'turn-1' };
+        assert.equal(work.unreadRequestId, receipt.requestId);
+        await db.works.markChatTurnRead({ ...receipt, userId: 'another-user' });
+        await db.works.markChatTurnRead({ ...receipt, organizationId: 'another-org' });
+        await db.works.markChatTurnRead({ ...receipt, sessionId: 'another-chat' });
+        assert.equal((await latest()).unreadRequestId, receipt.requestId);
+        await db.works.markChatTurnRead(receipt);
+        assert.equal((await latest()).unreadRequestId, undefined);
+        assert.equal((await latest()).updatedAt, work.updatedAt);
         for (const outcome of ['aborted', 'failed', 'completed'] as const) {
             const requestId = `turn-${outcome}`;
             await db.works.startChatTurn({ ...owner, externalSessionId: 'chat:chat', metadata: { source: 'internal_chat', chatId: 'chat' }, requestId });
             assert.equal((await latest()).status, 'running');
             await db.works.finishChatTurn({ ...owner, workId: run.workId, requestId, outcome });
             assert.equal((await latest()).status, outcome === 'aborted' ? 'stopped' : outcome === 'failed' ? 'failed' : 'completed');
+            await db.works.markChatTurnRead(receipt);
+            assert.equal((await latest()).unreadRequestId, outcome === 'completed' ? requestId : undefined);
             assert.deepEqual((await latest()).counts, work.counts);
         }
+        await t.test('Recents limits summaries, keeps pins separate and finds older titles and outputs without scrolling', async () => {
+            const time = new Date('2099-01-01T00:00:00.123Z');
+            await database.insert(schema.chatSessions).values(
+                Array.from({ length: 30 }, (_, i) => ({
+                    ...owner,
+                    id: `recent-${String(i).padStart(2, '0')}`,
+                    type: 'global' as const,
+                    createdAt: time,
+                    updatedAt: time,
+                })),
+            );
+            await db.chat.setWorkPinned({ ...owner, sessionId: 'legacy', pinned: true });
+            const first = await listRecentWorks(db, owner, 'en');
+            assert.equal(first.recentIds.length, 30);
+            assert.equal(first.works.length, 31);
+            assert.equal(first.sessions.length, first.works.length);
+            assert.ok(first.works.some(item => item.id === 'legacy' && item.pinnedAt));
+            assert.ok(!first.recentIds.includes('legacy'));
+            const cursor = parseRecentCursor(first.nextCursor);
+            assert.ok(cursor);
+            assert.equal(parseRecentCursor('bad-cursor'), null);
+            assert.equal(parseRecentCursor('{"id":"chat","updatedAt":"invalid"}'), null);
+            const second = await listRecentWorks(db, owner, 'en', cursor);
+            assert.equal(second.nextCursor, null);
+            assert.ok(second.recentIds.includes('legacy'));
+            assert.ok(second.recentIds.includes('chat'));
+            assert.equal(new Set([...first.recentIds, ...second.recentIds]).size, 30 + summaries.length);
+            assert.equal((await searchWorkSummaries(db, owner, 'en', 'breakdown')).works[0].id, 'chat');
+            assert.equal((await searchWorkSummaries(db, owner, 'en', 'original prompt')).works[0].id, 'legacy');
+            assert.equal((await getWorkSession(db, owner, 'en', 'chat')).works[0].title, 'Human title');
+            assert.deepEqual(await getWorkSession(db, { ...owner, userId: 'outsider' }, 'en', 'chat'), { works: [], sessions: [] });
+        });
     } finally {
         if (postgres) await ((await getClient()) as unknown as { $client: Pool }).$client.end();
         else await resetPgliteClient();

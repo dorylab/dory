@@ -21,7 +21,7 @@ import { isWorkScopeCompatible, resolveProjectSelection } from '@dory/shared/uti
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UIMessage } from 'ai';
 import { Folder, ListTree, Sparkles } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { parseAsArrayOf, parseAsInteger, parseAsJson, parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs';
 
 import { discardRejectedChatTurn, getChatCompletion } from '@/lib/ai/chat-response-state';
@@ -38,7 +38,6 @@ import { databaseSelectionsSchema } from '@/lib/work-documents/schema';
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
 import { Suggestion } from '@/components/ai-elements/suggestion';
 import { apiFetchSessionDetail } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/api';
-import type { ChatSessionItem } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/types';
 import MessageRenderer, { chatMessageRows } from '@/app/(app)/[organization]/[connectionId]/chatbot/thread/message-render';
 
 import { useOrganizationId, useOrganizationPermissions } from '@/app/(app)/[organization]/components/organization-context';
@@ -51,25 +50,14 @@ import { isHandoffBound, SqlHandoffHistoryCard, useSqlHandoffHistory, type Pendi
 import { AgentArtifactPreview, AgentQueryPreview } from './agent-resource-preview';
 import { AgentResources } from './agent-resources';
 import { AgentReportLayout } from './agent-report-layout';
-import { AgentScopePicker, useAgentDatabases, type AgentConnection, type AgentKnowledge } from './agent-scope-picker';
+import { AgentScopePicker, useAgentDatabases, type AgentConnection } from './agent-scope-picker';
+import { useAgentSessions, updateWorkPages, type AgentSession } from './use-agent-sessions';
 import { AgentSessionSidebar, useAgentWorkActions, WorkActionDialog, WorkMenu, WorkMetadata, WorkTitle } from './agent-session-sidebar';
 import { WorkReport, type WorkReportHandle } from './work-report';
 import { WorkProjectDialog, type ProjectAction } from './work-project-dialog';
 
 const WorkShareDialog = dynamic(() => import('./work-share-dialog').then(module => module.WorkShareDialog), { ssr: false });
 
-type AgentSession = ChatSessionItem & {
-    workModelConfigId?: string | null;
-    workModelId?: string | null;
-    workReasoningEffort?: WorkReasoningEffort | null;
-    connectionId: string | null;
-    activeDatabase?: string | null;
-    scope: AnalysisScope | null;
-    projectId?: string | null;
-    projectSelection?: AnalysisScope | null;
-    projectRevision?: number | null;
-};
-type Options = { projects?: WorkProject[]; connections: AgentConnection[]; models: AgentKnowledge[]; sessions: AgentSession[]; works?: AgentWorkSummary[] };
 const emptyConnections: AgentConnection[] = [];
 const inheritScope: AnalysisScope = { connectionIds: [], connectionMode: 'auto', knowledgeMode: 'auto' };
 
@@ -109,7 +97,6 @@ function sessionScope(session?: AgentSession): AnalysisScope {
 export function DataAgent() {
     const canEdit = Boolean(useOrganizationPermissions()?.work?.write);
     const { organization } = useParams<{ organization: string }>();
-    const locale = useLocale();
     const t = useTranslations('WorkDocuments');
     const p = useTranslations('WorkDocuments.Projects');
     const [projectDialog, setProjectDialog] = useState<ProjectAction | null>(null);
@@ -155,20 +142,17 @@ export function DataAgent() {
     }, [state.handoff, state.chat, organization, setState]);
     const [newId, setNewId] = useState(() => crypto.randomUUID());
     const [busy, setBusy] = useState(false);
+    const [choosingDatabase, setChoosingDatabase] = useState(false);
     const chats = useRef(new Map<string, Chat<UIMessage>>());
     const [sharing, setSharing] = useState(false);
-    const options = useQuery({
-        queryKey: ['data-agent', organization, locale],
-        queryFn: () => workRequest<Options>('/api/data-agent'),
-        refetchInterval: query => (busy || query.state.data?.works?.some(work => work.status === 'running' || work.titlePending) ? 1500 : false),
-    });
     const openDocument = useQuery({
         queryKey: ['work-document', organization, state.document],
         enabled: Boolean(state.document),
         queryFn: () => workRequest<{ document: WorkDocumentView }>(`/api/work-documents/${state.document}`),
     });
     const candidateChatId = state.chat ?? openDocument.data?.document.chatId;
-    const chatId = candidateChatId && (!options.isSuccess || options.data.sessions.some(item => item.id === candidateChatId)) ? candidateChatId : newId;
+    const options = useAgentSessions(organization, busy, candidateChatId);
+    const chatId = candidateChatId && (!options.isSuccess || options.data?.sessions.some(item => item.id === candidateChatId)) ? candidateChatId : newId;
     const activeChatId = useRef(chatId);
     activeChatId.current = chatId;
     const session = options.data?.sessions.find(item => item.id === chatId);
@@ -306,18 +290,29 @@ export function DataAgent() {
         }));
     const lastMessage = (liveMessages.length ? liveMessages : (history.data?.messages ?? [])).at(-1);
     const latestCompletion = lastMessage?.role === 'assistant' ? getChatCompletion(lastMessage) : undefined;
+    const unreadRequestId = works.find(item => item.id === chatId)?.unreadRequestId;
+    const displayed = liveMessages.at(-1);
+    const displayedRequestId = displayed?.role === 'assistant' ? (displayed.metadata as { requestId?: string } | undefined)?.requestId : undefined;
+    const reading = useWorkReadReceipt(
+        organization,
+        chatId,
+        unreadRequestId,
+        !busy && displayedRequestId === unreadRequestId && (!latestCompletion || latestCompletion.status === 'completed'),
+    );
     const visibleWorks = works.map((item): AgentWorkSummary => {
         const status = chats.current.get(item.id)?.status;
         const current = item.id === chatId;
-        if ((current && busy) || status === 'submitted' || status === 'streaming') return { ...item, status: 'running' };
+        if (current && choosingDatabase) return { ...item, needsInput: 'database' };
+        if ((current && busy) || status === 'submitted' || status === 'streaming') return { ...item, status: 'running', needsInput: undefined, unreadRequestId: undefined };
+        if (current && reading) return { ...item, unreadRequestId: undefined };
+        if (item.needsInput || item.unreadRequestId || item.status === 'running') return item;
         if (status === 'error' && item.status !== 'partial' && item.status !== 'stopped') return { ...item, status: 'failed' };
         if (!current || !latestCompletion || item.status === 'failed' || item.status === 'stopped') return item;
         return { ...item, status: latestCompletion.status === 'aborted' ? 'stopped' : latestCompletion.status };
     });
     const locateMatch = (match: WorkHistoryMatch) => {
         const target = options.data?.sessions.find(item => item.id === match.sessionId);
-        if (!target) return;
-        openChat(target.id, target.projectId ?? null, match);
+        openChat(match.sessionId, target?.projectId ?? null, match);
     };
     const currentWork = visibleWorks.find(item => item.id === chatId);
     const actions = useAgentWorkActions(
@@ -329,12 +324,13 @@ export function DataAgent() {
     );
     const workT = useTranslations('WorkDocuments.Works');
     // Opening a newly created draft must not unmount the streaming conversation.
-    const loading = (chatId !== newId && history.isPending) || (Boolean(state.document) && !state.chat && openDocument.isPending);
+    const loading = (chatId !== newId && (history.isPending || options.isPending)) || (Boolean(state.document) && !state.chat && openDocument.isPending);
     const error = options.error ?? history.error ?? openDocument.error;
     const workspace = (
         <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground md:flex-row md:rounded-xl" data-testid="data-agent">
             <AgentSessionSidebar
                 works={visibleWorks}
+                recentsPage={options.recents}
                 hidden={reportOpen}
                 loading={options.isPending}
                 chatId={chatId}
@@ -472,6 +468,7 @@ export function DataAgent() {
                                     onDraftChange={setDirtyDraft}
                                     blocked={!canEdit || editingReport}
                                     ready={databases.ready && options.isSuccess && !unavailable}
+                                    onChoosingDatabase={setChoosingDatabase}
                                     onBusy={value => {
                                         if (activeChatId.current === chatId) setBusy(value);
                                     }}
@@ -626,6 +623,47 @@ function resetsProjectContext(message?: UIMessage) {
     return (message?.metadata as { projectContextReset?: boolean } | undefined)?.projectContextReset === true;
 }
 
+function useWorkReadReceipt(organization: string, sessionId: string, requestId: string | undefined, displayed: boolean) {
+    const client = useQueryClient();
+    const { mutate, variables, isPending } = useMutation({
+        mutationFn: (receipt: { sessionId: string; requestId: string }) => workRequest('/api/data-agent/read', receipt),
+        retry: 1,
+        onSuccess: (_, receipt) => {
+            updateWorkPages(client, organization, data => {
+                if (!data.works) return data;
+                return {
+                    ...data,
+                    works: data.works.map(item => (item.id === receipt.sessionId && item.unreadRequestId === receipt.requestId ? { ...item, unreadRequestId: undefined } : item)),
+                };
+            });
+        },
+    });
+    useEffect(() => {
+        if (!requestId || !displayed) return;
+        let submitted = false;
+        const read = () => {
+            if (submitted || document.visibilityState !== 'visible' || !document.hasFocus()) return;
+            submitted = true;
+            mutate(
+                { sessionId, requestId },
+                {
+                    onError: () => {
+                        submitted = false;
+                    },
+                },
+            );
+        };
+        read();
+        window.addEventListener('focus', read);
+        document.addEventListener('visibilitychange', read);
+        return () => {
+            window.removeEventListener('focus', read);
+            document.removeEventListener('visibilitychange', read);
+        };
+    }, [displayed, sessionId, requestId, mutate]);
+    return isPending && variables.sessionId === sessionId && variables.requestId === requestId;
+}
+
 function AgentConversation({
     chatId,
     chats,
@@ -645,6 +683,7 @@ function AgentConversation({
     scopePicker,
     sourceNames,
     onMessages,
+    onChoosingDatabase,
     onBusy,
     onStarted,
     reports,
@@ -668,6 +707,7 @@ function AgentConversation({
     scopePicker: ReactNode;
     sourceNames: Record<string, string>;
     onMessages: (messages: UIMessage[]) => void;
+    onChoosingDatabase: (pending: boolean) => void;
     onBusy: (busy: boolean) => void;
     onStarted: () => void;
     reports: WorkDocumentSummary[];
@@ -737,14 +777,10 @@ function AgentConversation({
             clearError();
             clearSetup();
             setChosenModel(configId);
-            client.setQueriesData<Options>(
-                { queryKey: ['data-agent', organization] },
-                data =>
-                    data && {
-                        ...data,
-                        sessions: data.sessions.map(row => (row.id === chatId ? { ...row, ...fields } : row)),
-                    },
-            );
+            updateWorkPages(client, organization, data => {
+                if (!('sessions' in data)) return data;
+                return { ...data, sessions: data.sessions.map(row => (row.id === chatId ? { ...row, ...fields } : row)) };
+            });
         },
         onError: () => {
             void catalog.refetch();
@@ -760,7 +796,11 @@ function AgentConversation({
     const lastPrompt = useRef<string | null>(null);
     const sendLock = useRef(false);
     const acceptSubmission = useRef<((accepted: boolean) => void) | null>(null);
-    const { handle: chooseDatabase, dialog: databaseDialog } = useResumeDatabase();
+    const { handle: chooseDatabase, dialog: databaseDialog, pending: databasePending } = useResumeDatabase();
+    useEffect(() => {
+        onChoosingDatabase(databasePending);
+        return () => onChoosingDatabase(false);
+    }, [databasePending, onChoosingDatabase]);
     if (!chats.has(chatId)) {
         chats.set(
             chatId,

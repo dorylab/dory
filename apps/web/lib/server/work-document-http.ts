@@ -9,14 +9,13 @@ import { resolveAgentWorkspaceTarget } from '@/lib/agent-runs/workspace-url';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { canReadWork, resolveOrganizationAccess } from '@/lib/server/authz';
-import { displayWorkTitle } from '@/lib/work-documents/work-title';
 import { parseWorkRevision } from '@/lib/work-documents/revision';
 import { getApiLocale } from '@/app/api/utils/i18n';
 import { workDraftSchema } from '@/lib/work-documents/schema';
 
 import { getRunReportStatus, startRunReport } from './run-report-generation';
 import { deployedWorkProvider, listWorkModels } from './work-model-selection';
-import { listAgentWorks } from './agent-works';
+import { getWorkSession, listRecentWorks, parseRecentCursor, searchWorkSummaries } from './agent-works';
 import { assertDocumentWrite, saveWorkDraft } from './work-documents';
 import { listWorkSources } from './work-sources';
 
@@ -119,42 +118,42 @@ export async function dataAgentHttp(req: NextRequest) {
         const access = await resolveOrganizationAccess(organizationId, userId);
         if (!canReadWork(access)) throw new DatabaseError('Forbidden.', 403);
         const db = await getDBService();
-        const view = new URL(req.url).searchParams.get('view');
+        const params = new URL(req.url).searchParams;
+        const view = params.get('view');
         if (view === 'deployed-work-models') return Response.json({ provider: await deployedWorkProvider(db, organizationId) });
         if (view === 'ai-models') {
             return Response.json(await listWorkModels(db, organizationId, userId));
         }
-        const [connections, models, sessions, locale, projects] = await Promise.all([
+        const owner = { organizationId, userId };
+        const locale = await getApiLocale();
+        if (view === 'recents') {
+            const cursor = parseRecentCursor(params.get('cursor'));
+            if (!cursor) return Response.json({ error: 'Invalid cursor.' }, { status: 400 });
+            return Response.json(await listRecentWorks(db, owner, locale, cursor));
+        }
+        if (view === 'session') {
+            const id = params.get('id');
+            if (!id) return Response.json({ error: 'Missing session id.' }, { status: 400 });
+            return Response.json(await getWorkSession(db, owner, locale, id));
+        }
+        if (view === 'search') {
+            const term = params.get('term')?.trim();
+            if (!term || term.length > 160) return Response.json({ error: 'Invalid search term.' }, { status: 400 });
+            return Response.json(await searchWorkSummaries(db, owner, locale, term));
+        }
+        const [connections, models, page, projects] = await Promise.all([
             listWorkSources(db, access),
             access?.permissions.knowledge?.read && access.permissions.connection.read ? db.knowledge.listModels({ organizationId, forAnalysis: true }) : [],
-            db.chat.listSessions({ organizationId, userId, type: 'global', includeArchived: false }),
-            getApiLocale(),
+            listRecentWorks(db, owner, locale),
             db.workProjects.list({ organizationId, userId }),
         ]);
         return Response.json({
             projects,
-            works: await listAgentWorks(db, { organizationId, userId }, sessions, locale),
+            ...page,
             connections,
             models: models
                 .filter(model => !access?.sourceScope || (model.dataSources.length > 0 && model.dataSources.every(s => access.sourceScope!.read.includes(s.connectionId))))
                 .map(model => ({ id: model.id, name: model.name, connectionIds: model.dataSources.map(source => source.connectionId) })),
-            sessions: sessions.map(item => ({
-                id: item.id,
-                title: displayWorkTitle(item),
-                type: item.type,
-                connectionId: item.connectionId,
-                activeDatabase: item.activeDatabase,
-                workModelConfigId: item.settings?.workModelConfigId ?? null,
-                workModelId: item.settings?.workModelId ?? null,
-                workReasoningEffort: item.settings?.workReasoningEffort ?? null,
-                projectId: item.projectId ?? null,
-                projectSelection: item.metadata?.projectSelection ?? null,
-                projectRevision: item.metadata?.projectRevision ?? null,
-                scope: item.metadata?.analysisScope ?? null,
-                createdAt: item.createdAt,
-                updatedAt: item.updatedAt,
-                lastMessageAt: item.lastMessageAt,
-            })),
         });
     } catch (error) {
         return Response.json({ error: error instanceof Error ? error.message : 'Request failed.' }, { status: error instanceof DatabaseError ? error.code : 500 });

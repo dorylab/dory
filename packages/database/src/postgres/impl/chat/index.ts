@@ -21,9 +21,10 @@ import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { newEntityId } from '@dory/shared/id';
 import type { ChartOverride, ChatChartUpdate } from '@dory/shared/types/chat-chart';
 import { getChartOverride, readStoredChart, validateChartPresentation } from '@dory/shared/utils/chat-chart';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import { lockWorkProject } from '../work-projects';
+import { readRecentWorkSessions } from './recents';
 import { searchWorkHistory } from './search';
 import { readWorkSources } from './work-sources';
 
@@ -200,7 +201,15 @@ export class PostgresChatRepository implements ChatRepository {
         return row as ChatSessionRecord;
     }
 
-    async listSessions(params: { organizationId: string; userId: string; connectionId?: string; projectId?: string | null; includeArchived?: boolean; type?: ChatSessionType }) {
+    async listSessions(params: {
+        organizationId: string;
+        userId: string;
+        connectionId?: string;
+        projectId?: string | null;
+        includeArchived?: boolean;
+        type?: ChatSessionType;
+        sidebarOnly?: boolean;
+    }) {
         this.assertInited();
 
         const conds = [eq(chatSessions.organizationId, params.organizationId), historyOwner(chatSessions, params.userId)];
@@ -208,14 +217,20 @@ export class PostgresChatRepository implements ChatRepository {
         if (params.projectId !== undefined) conds.push(params.projectId === null ? isNull(chatSessions.projectId) : eq(chatSessions.projectId, params.projectId));
         if (!params.includeArchived) conds.push(isNull(chatSessions.archivedAt));
         if (params.type) conds.push(eq(chatSessions.type, params.type));
+        const sidebar = params.sidebarOnly ? or(isNotNull(chatSessions.projectId), isNotNull(chatSessions.pinnedAt)) : undefined;
 
         const rows = await this.db
             .select()
             .from(chatSessions)
-            .where(and(...conds))
+            .where(and(...conds, sidebar))
             .orderBy(desc(chatSessions.lastMessageAt), desc(chatSessions.updatedAt));
 
         return rows as ChatSessionRecord[];
+    }
+
+    async listRecentWorkSessions(owner: { organizationId: string; userId: string }, limit: number, before?: { updatedAt: string; id: string }) {
+        this.assertInited();
+        return readRecentWorkSessions(this.db, owner, limit, before);
     }
 
     async readSession(params: { organizationId: string; sessionId: string; userId: string }) {
@@ -250,7 +265,14 @@ export class PostgresChatRepository implements ChatRepository {
         if (!row) throw new DatabaseError(translateDatabase('Database.Errors.ChatSessionNotFound'), 404);
     }
 
-    async setWorkModelConfig(params: { organizationId: string; userId: string; sessionId: string; configId: string | null; modelId?: string | null; effort?: WorkReasoningEffort }) {
+    async setWorkModelConfig(params: {
+        organizationId: string;
+        userId: string;
+        sessionId: string;
+        configId: string | null;
+        modelId?: string | null;
+        effort?: WorkReasoningEffort;
+    }) {
         this.assertInited();
         const { organizationId, userId, sessionId, configId } = params;
         const [row] = await this.db

@@ -14,6 +14,8 @@ export type AgentWorkSummary = {
     title: string | null;
     titlePending: boolean;
     status: AgentWorkStatus;
+    needsInput?: 'approval' | 'definition' | 'clarification' | 'database';
+    unreadRequestId?: string;
     pinnedAt?: string | null;
     updatedAt: string;
     counts: { report: number; chart: number; result: number };

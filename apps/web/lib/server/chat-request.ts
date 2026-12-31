@@ -65,6 +65,7 @@ import { createChatAgentRunLifecycle } from '@/lib/server/chat-agent-run';
 import { resolveKnowledgeAccess, runKnowledgeScope } from '@/lib/server/knowledge-access';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { createChatAnalysis } from '@/lib/server/chat-analysis';
+import { inputQuestion, inputQuestionStream, requestInput } from './work-input';
 import { alignChatAnswerStream } from '@/lib/server/chat-answer-stream';
 import { issueMcpDesktopGrant, MCP_DESKTOP_GRANT_HEADER } from '@/lib/server/mcp/auth';
 import { createExternalRequestUrl } from '@/lib/server/request-origin';
@@ -1253,6 +1254,16 @@ export async function handleChatRequest(
             releaseWriteTurn = grant.release;
             headers['x-dory-work-write-grant'] = grant.secret;
         }
+        const canAsk = isWork && !runReport && !singleTool;
+        const localAgent = isLocalAiAgentProvider(execution.providerKey);
+        if (canAsk) {
+            if (!localAgent) tools.requestInput = requestInput;
+            agentInstructions +=
+                '\nOnly if required information is missing and cannot be obtained with available tools, stop before the dependent action. Never request secrets or use this for approvals or optional suggestions. ' +
+                (localAgent
+                    ? 'Start the final reply with exactly **Needs input** on its own line followed by the required question in the user’s language.'
+                    : 'Call requestInput alone with the required question, including when a report cannot be prepared without the answer.');
+        }
         applyQueryPreviews(tools);
         const checked = await compatibleAgentHistory(historyMessagesForAgent, tools, currentUserMessage.id);
         if (checked.omitted) modelMetadata.historyOmitted = true;
@@ -1325,7 +1336,7 @@ export async function handleChatRequest(
         let approval: Awaited<ReturnType<typeof verifyTurnApproval>> | undefined;
         let reportCompletionError: string | null = null;
         let summarySave: { status: string; error?: string } | undefined;
-        const stream = await createAgentUIStream({
+        const agentStream = await createAgentUIStream({
             agent,
             abortSignal: req.signal,
             uiMessages: agentMessages,
@@ -1354,7 +1365,16 @@ export async function handleChatRequest(
                 if (!aborted && (verifyApproval || (checkWriteClaim && claimsWorkApproval(getChatResponseText(event.responseMessage.parts))))) {
                     approval = await verifyTurnApproval(db.chat.actions, { organizationId, userId, sessionId: chatId }, requestId, currentUserText, locale);
                 }
+                const question =
+                    canAsk && !aborted && !failed && !blockedToolCall && !interruptionCode(event.finishReason) ? inputQuestion(event.responseMessage, localAgent) : undefined;
+                // A verified receipt always takes precedence. If nothing was submitted, preserve the question alongside the notice.
+                if (question && approval?.error === 'APPROVAL_NOT_SUBMITTED') approval.answer += '\n\n' + question;
                 const finalText = approval?.answer ?? writeTool?.writeAnswer();
+                const asking = Boolean(question && (!finalText || approval?.error === 'APPROVAL_NOT_SUBMITTED') && !reports?.currentId());
+                if (question && !localAgent) {
+                    event.responseMessage.parts.pop();
+                    event.responseMessage.parts.push({ type: 'text', text: question });
+                }
                 const approvalNotice = finalText && !approval?.error && (approval?.answer || writeTool?.hasWriteReceipt());
                 if (finalText) event.responseMessage.parts = [...event.responseMessage.parts.filter(part => part.type !== 'text'), { type: 'text', text: finalText }];
                 const messageId = typeof (event.responseMessage as any)?.id === 'string' && (event.responseMessage as any).id ? (event.responseMessage as any).id : newEntityId();
@@ -1396,7 +1416,7 @@ export async function handleChatRequest(
                                 });
                         }
                     }
-                    if (contextInput.outputIntent === 'report' || requireReportUpdate || reports?.currentId()) {
+                    if (!asking && (contextInput.outputIntent === 'report' || requireReportUpdate || reports?.currentId())) {
                         try {
                             if (
                                 (turn?.requestId && turn.requestId !== requestId) ||
@@ -1432,11 +1452,12 @@ export async function handleChatRequest(
                             actions: checkpoint?.actions ?? persistedCheckpoint?.actions ?? [],
                             aborted: completionMetadata.responseStatus === 'aborted',
                             failed: completionMetadata.responseStatus === 'failed' && !completionMetadata.interruption,
-                            chartRequired: requireChart || requestsReportChart(currentUserText),
+                            approvalPending: Boolean(approval?.answer && !approval.error),
+                            chartRequired: !asking && (requireChart || requestsReportChart(currentUserText)),
                             report:
                                 reportReadOnly && resume?.report?.saved && resume.report.documentId === targetReportId
                                     ? resume.report
-                                    : reports?.required() || requireReportUpdate || contextInput.outputIntent === 'report'
+                                    : !asking && (reports?.required() || requireReportUpdate || contextInput.outputIntent === 'report')
                                       ? {
                                             documentId: reportId ?? '',
                                             revision: persistedReport?.revision ?? reports?.currentRevision(),
@@ -1448,6 +1469,10 @@ export async function handleChatRequest(
                         completionMetadata.interruption,
                     );
                     const completion = approval?.error ? missingApproval(summary, approval.error) : summary;
+                    if (asking && !progressStopped && completion.status !== 'failed' && !completion.unfinished.includes('APPROVAL_PENDING')) {
+                        completion.inputRequired = 'clarification';
+                        completion.canContinue = false;
+                    }
                     completionMetadata = { ...completionMetadata, responseStatus: completion.status, completion, ...(approvalNotice && { approvalNotice: true as const }) };
                     if (work) await db.works.setChatCompletion({ organizationId, userId, workId: work.workId, requestId, completion });
                     const finishSqlHandoff =
@@ -1483,7 +1508,7 @@ export async function handleChatRequest(
                                 reportDocumentId: reports?.currentId() ?? (requireReportUpdate ? (targetReportId ?? undefined) : undefined),
                                 reportRevision: reports?.currentRevision(),
                                 reportVersion: reports?.currentVersion(),
-                                ...(contextInput.outputIntent === 'report' || requireReportUpdate || reports?.currentId()
+                                ...(!asking && (contextInput.outputIntent === 'report' || requireReportUpdate || reports?.currentId())
                                     ? { reportSave: reportCompletionError ? { status: 'failed', error: reportCompletionError } : { status: 'saved' } }
                                     : {}),
                                 sessionTitle,
@@ -1518,6 +1543,7 @@ export async function handleChatRequest(
                 return responseError;
             },
         });
+        const stream = canAsk && !localAgent ? agentStream.pipeThrough(inputQuestionStream()) : agentStream;
         const alignedStream =
             verifyApproval || writeTool?.importOnly || writeTool?.changeDefinition || (checkWriteClaim && !isLocalAiAgentProvider(execution.providerKey))
                 ? stream.pipeThrough(alignChatAnswerStream(async () => approval?.answer ?? writeTool?.writeAnswer() ?? null))

@@ -461,6 +461,25 @@ export class PostgresWorksRepository {
         return row as WorkRecord;
     }
 
+    // A read receipt belongs to the displayed turn. Never touch activity timestamps or the next turn.
+    async markChatTurnRead(input: { organizationId: string; userId: string; sessionId: string; requestId: string }) {
+        this.assertInited();
+        await this.db
+            .update(works)
+            .set({ metadata: sql`jsonb_set(${works.metadata}, '{chatTurn,unread}', 'false'::jsonb)` })
+            .where(
+                and(
+                    eq(works.organizationId, input.organizationId),
+                    historyOwner(works, input.userId),
+                    isNull(works.archivedAt),
+                    eq(works.status, 'completed'),
+                    sql`${works.metadata}->>'chatId' = ${input.sessionId}`,
+                    sql`${works.metadata}->'chatTurn'->>'requestId' = ${input.requestId}`,
+                    sql`${works.metadata}->'chatTurn'->>'unread' = 'true'`,
+                ),
+            );
+    }
+
     async setChatDefinitionReview(input: {
         organizationId: string;
         userId: string;
@@ -620,7 +639,7 @@ export class PostgresWorksRepository {
     }): Promise<WorkRecord | null> {
         this.assertInited();
         const now = new Date();
-        const completion = { outcome: input.outcome, finishedAt: now.toISOString() };
+        const completion = { outcome: input.outcome, finishedAt: now.toISOString(), unread: input.outcome === 'completed' };
         return this.db.transaction(async tx => {
             const [row] = await tx
                 .update(works)

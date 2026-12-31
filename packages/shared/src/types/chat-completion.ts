@@ -4,4 +4,5 @@ export type ChatCompletion = {
     unfinished: string[];
     report?: { documentId: string; revision?: number; version?: number; saved: boolean };
     canContinue: boolean;
+    inputRequired?: 'clarification';
 };

@@ -12,7 +12,7 @@ import type { ChatCompletion } from '@dory/shared/types/chat-completion';
 import { PostgresWorksRepository } from '@dory/database/postgres/impl/works';
 import type { PostgresDBClient } from '@dory/shared';
 import { summarizeChatCompletion } from '@/lib/ai/chat-response-state';
-import { workStatus } from '@/lib/work-documents/work-summary';
+import { workActivity, workStatus } from '@/lib/work-documents/work-summary';
 import { createChatAgentRunLifecycle } from '@/lib/server/chat-agent-run';
 
 async function setupWorks() {
@@ -305,6 +305,14 @@ test('Work and message reads follow approval receipts by owner, session and requ
         ['approved', 'declined', 'partly-written'],
     );
     assert.equal(initial.length, 5);
+    const activity = async (id: string) => {
+        const [run] = (await chat.listWorkSources(owner, [id])).runs;
+        return workActivity(run.status, run.metadata);
+    };
+    assert.equal((await activity('approved')).needsInput, 'approval');
+    assert.equal((await activity('declined')).needsInput, 'approval');
+    assert.equal((await activity('expired')).needsInput, undefined);
+    assert.equal((await activity('not-found')).needsInput, undefined);
     assert.ok(await chat.writes.claim({ ...owner, sessionId: 'partly-written' }, 'partly-written', 'r', true));
     const step = { kind: 'insert', table: 'items', sql: 'INSERT INTO items VALUES (?)', params: [] };
     await chat.writes.progress(
@@ -316,7 +324,9 @@ test('Work and message reads follow approval receipts by owner, session and requ
         'failed',
     );
     assert.ok(await chat.writes.claim({ ...owner, sessionId: 'approved' }, 'approved', 'r', true));
+    assert.deepEqual(await activity('approved'), { status: 'running' });
     await chat.writes.progress('approved', [], 'success');
+    assert.deepEqual(await activity('approved'), { status: 'completed', unreadRequestId: requestId });
     assert.ok(await chat.actions.claim({ ...owner, sessionId: 'declined' }, 'declined', false));
     const sources = await chat.listWorkSources(owner, sessionIds);
     const expected = [

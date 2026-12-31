@@ -14,11 +14,13 @@ function pinsFirst(a: { pinnedAt?: string | null }, b: { pinnedAt?: string | nul
     return (b.pinnedAt ?? '').localeCompare(a.pinnedAt ?? '');
 }
 
-export function workSidebarLists(projects: WorkProject[], works: AgentWorkSummary[], query: string, scope?: WorkProject) {
+export function workSidebarLists(projects: WorkProject[], works: AgentWorkSummary[], query: string, scope?: WorkProject, recentIds?: string[], olderMatches?: AgentWorkSummary[]) {
     const searching = Boolean(query || scope);
     const byProject = new Map<string | null, AgentWorkSummary[]>();
     const pinned: AgentWorkSummary[] = [];
-    for (const work of works) {
+    const byId = new Map(works.map(work => [work.id, work]));
+    for (const match of olderMatches ?? []) if (!byId.has(match.id)) byId.set(match.id, match);
+    for (const work of byId.values()) {
         if (scope && work.projectId !== scope.id) continue;
         const id = work.projectId ?? null;
         const members = byProject.get(id) ?? [];
@@ -27,7 +29,7 @@ export function workSidebarLists(projects: WorkProject[], works: AgentWorkSummar
         if (work.pinnedAt && !searching) pinned.push(work);
     }
 
-    // Pinned works have one shortcut at the top. Search shows them in their original project.
+    // Recents follows the server activity order. During search each work belongs to just one group.
     const rows = (members: AgentWorkSummary[], term: string) => searchWorks(searching ? members.sort(pinsFirst) : members.filter(work => !work.pinnedAt), term);
     const groups = (scope ? [scope] : [...projects].sort(pinsFirst)).flatMap(project => {
         const members = byProject.get(project.id) ?? [];
@@ -39,6 +41,6 @@ export function workSidebarLists(projects: WorkProject[], works: AgentWorkSummar
     return {
         pinned: searchWorks(pinned.sort(pinsFirst), ''),
         groups,
-        ungrouped: rows(byProject.get(null) ?? [], query),
+        recents: searching ? rows(byProject.get(null) ?? [], query) : searchWorks(recentIds?.flatMap(id => byId.get(id) ?? []) ?? works, ''),
     };
 }

@@ -49,6 +49,9 @@ async function setup(page: Page, projects: WorkProject[], initialProjectId: stri
             },
         }),
     );
+    await page.route('**/api/data-agent?view=ai-models', route =>
+        route.fulfill({ json: { userId: 'user', organizationId: 'org', defaultModelLabel: 'Test model', aiModelOptions: [] } }),
+    );
     await page.route('**/api/actions/execute', route => {
         const { actionId } = route.request().postDataJSON();
         if (actionId === 'schema.listDatabases')
@@ -177,10 +180,14 @@ test('move, search, collapse, unassign and delete projects without losing work h
     await search.fill('');
     const input = page.getByTestId('agent-composer').getByRole('textbox');
     await input.fill('Keep my draft');
-    await group.getByRole('button', { name: billing.name, exact: true }).click();
+    await group.getByRole('button', { name: 'Toggle Billing review' }).click();
+    await expect(group.getByText('Revenue comparison')).toHaveCount(0);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(input).toHaveText('Keep my draft');
+    await group.getByRole('button', { name: 'New work in Billing review' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
     await expect(input).toHaveText('Keep my draft');
-    await group.getByRole('button', { name: billing.name, exact: true }).click();
+    await group.getByRole('button', { name: 'New work in Billing review' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Discard draft' }).click();
     await expect(page.getByText('2 data sources · 2 knowledge bases')).toBeVisible();
     await expect(input).toHaveText('');

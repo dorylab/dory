@@ -238,6 +238,10 @@ test('an SDK step admits one write even if its first submission finishes before 
 
 test('pending approvals and unconfirmed writes never become completed or resumable through UI or checkpoint replay', async () => {
     const { summarizeChatCompletion } = await import('@/lib/ai/chat-response-state');
+    const verified = summarizeChatCompletion({ message: answer, actions: [], aborted: false, approvalPending: true });
+    assert.equal(verified.status, 'partial');
+    assert.deepEqual(verified.unfinished, ['APPROVAL_PENDING']);
+    assert.equal(verified.canContinue, false);
     for (const [status, code] of [
         ['pending', 'APPROVAL_PENDING'],
         ['unknown', 'WRITE_UNCONFIRMED'],

@@ -25,6 +25,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
 import type { WebActionServices } from '@/lib/actions/server/types';
+import { workActivity } from '@/lib/work-documents/work-summary';
 import { getOrganizationPermissionMap } from '@/lib/auth/organization-ac';
 
 const require = createRequire(import.meta.url);
@@ -166,13 +167,25 @@ test('Work action approvals are private, turn-bound and single use even with no 
         assert.deepEqual(await workActionStatus({ ...user, ...other }), []);
     }
     assert.deepEqual(await connections.list('org'), []);
+    const sidebarActivity = async () => {
+        const [run] = (await chat.listWorkSources(owner, [sessionId])).runs;
+        return workActivity(run.status, run.metadata);
+    };
+    await works.setChatCompletion({
+        ...owner,
+        workId,
+        requestId: 'request',
+        completion: { status: 'partial', unfinished: ['APPROVAL_PENDING'], completed: [], canContinue: false },
+    });
     await works.finishChatTurn({ ...owner, workId, requestId: 'request', outcome: 'completed' });
+    assert.equal((await sidebarActivity()).needsInput, 'approval');
     const results = await Promise.allSettled([decideWorkAction(user, id, true), decideWorkAction(user, id, true)]);
     assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
     const completed = (await workActionStatus(user)).find(item => item.id === id);
     assert.equal(completed?.status, 'success', JSON.stringify(completed));
     assert.equal(completed.requestId, 'request');
     assert.equal(completed.input, undefined);
+    assert.equal((await sidebarActivity()).needsInput, undefined);
     assert.ok(completed.result && completed.result.kind !== 'studio');
     assert.equal(completed.result.rowCount, 10);
     assert.equal(completed.result?.table, 'samples');
