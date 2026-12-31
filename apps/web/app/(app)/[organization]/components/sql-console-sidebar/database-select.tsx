@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Check, ChevronsUpDown, Database } from 'lucide-react';
+import { ChevronsUpDown, Database } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -59,17 +59,20 @@ export function DatabaseSelect({ value, databases, onChange, className, loading 
                         <CommandList className="max-h-64">
                             {!loading && <CommandEmpty>{error ? t('Failed to load databases') : t('No results')}</CommandEmpty>}
                             <CommandGroup heading={t('Databases')}>
-                                {loading ? (
-                                    <DelayedLoader className="px-2 py-1.5" label={t('Loading databases')} />
-                                ) : null}
+                                {loading ? <DelayedLoader className="px-2 py-1.5" label={t('Loading databases')} /> : null}
                                 {filtered.map(database => (
-                                    <CommandItem key={database.value} value={database.value} onSelect={handleSelect} className="flex items-center gap-2">
+                                    <CommandItem
+                                        key={database.value}
+                                        value={database.value}
+                                        aria-checked={value === database.value}
+                                        onSelect={handleSelect}
+                                        className="flex items-center gap-2"
+                                    >
                                         <Database className="h-4 w-4 shrink-0" />
                                         <Tooltip>
                                             <TooltipTrigger render={<span className="max-w-50 truncate text-sm" />}>{database.label}</TooltipTrigger>
                                             <TooltipContent side="right">{database.label}</TooltipContent>
                                         </Tooltip>
-                                        <Check className={cn('ml-auto h-4 w-4', value === database.value ? 'opacity-100' : 'opacity-0')} />
                                     </CommandItem>
                                 ))}
                             </CommandGroup>

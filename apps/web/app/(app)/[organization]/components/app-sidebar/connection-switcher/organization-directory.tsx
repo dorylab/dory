@@ -4,7 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { User } from 'better-auth';
 import BoringAvatar from 'boring-avatars';
-import { Check, ChevronRight, ChevronsUpDown, Plus, Users } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown, Plus, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ConnectionListItem } from '@dory/shared/types/connections';
 
@@ -307,6 +307,7 @@ export function OrganizationDirectory({ user, current, currentDirectory, current
                                                     aria-label={team.name}
                                                     aria-describedby={directoryId + '-' + team.id}
                                                     aria-current={team.id === current?.id || undefined}
+                                                    aria-checked={team.id === current?.id}
                                                     disabled={busy}
                                                     onSelect={() => onChoose(team)}
                                                     className="min-h-16 rounded-md pr-10 [&>svg:first-child]:size-6"
@@ -316,7 +317,6 @@ export function OrganizationDirectory({ user, current, currentDirectory, current
                                                         {team.name}
                                                     </span>
                                                     <DirectoryPlanBadge id={directoryId + '-' + team.id} teamId={team.id} userId={user?.id} />
-                                                    {team.id === current?.id && <Check className="ml-auto size-4 shrink-0" />}
                                                 </CommandItem>
                                                 <Button
                                                     variant="ghost"

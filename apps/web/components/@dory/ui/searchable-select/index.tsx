@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ChevronsUpDown, Check } from 'lucide-react';
+import { ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { useTranslations } from 'next-intl';
 
@@ -143,9 +143,8 @@ export function SearchableSelect({
                             <CommandEmpty>{resolvedEmptyText}</CommandEmpty>
                             <CommandGroup heading={groupLabel}>
                                 {enableAll && !selection.multiple && (
-                                    <CommandItem key="__ALL__" value="__ALL__" onSelect={handleSelect} className="flex items-center gap-2">
+                                    <CommandItem key="__ALL__" value="__ALL__" aria-checked={isAllSelected} onSelect={handleSelect} className="flex items-center gap-2">
                                         <span className="truncate text-sm">{resolvedAllLabel}</span>
-                                        <Check className={cn('ml-auto h-4 w-4', isAllSelected ? 'opacity-100' : 'opacity-0')} />
                                     </CommandItem>
                                 )}
 
@@ -154,7 +153,7 @@ export function SearchableSelect({
                                         key={opt.value}
                                         value={opt.value}
                                         onSelect={() => handleSelect(opt.value)}
-                                        aria-checked={selection.multiple ? selected.includes(opt.value) : undefined}
+                                        aria-checked={selected.includes(opt.value)}
                                         disabled={atLimit && !selected.includes(opt.value)}
                                         className="flex items-center gap-2"
                                     >
@@ -163,7 +162,6 @@ export function SearchableSelect({
                                             <TooltipTrigger render={<span className="max-w-50 truncate text-sm" />}>{opt.label}</TooltipTrigger>
                                             <TooltipContent side="right">{opt.label}</TooltipContent>
                                         </Tooltip>
-                                        <Check className={cn('ml-auto h-4 w-4', selected.includes(opt.value) ? 'opacity-100' : 'opacity-0')} />
                                     </CommandItem>
                                 ))}
                             </CommandGroup>

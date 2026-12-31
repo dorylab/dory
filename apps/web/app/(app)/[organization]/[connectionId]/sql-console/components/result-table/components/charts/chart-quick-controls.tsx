@@ -2,13 +2,12 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Check, ChevronsUpDown } from 'lucide-react';
+import { ChevronsUpDown } from 'lucide-react';
 import type { LocalizedChartMetric } from '@/components/charts/result-chart-labels';
 import { CHART_TYPES, type ChartPresentation } from '@dory/shared/types/chat-chart';
 import { chartFieldMapping, multiSeries } from '@/components/charts/chart-field-mapping';
 import { NONE_VALUE } from '@/components/charts/chart-shared';
 import { ComboboxSubmenu, type ComboboxSubmenuGroup, type ComboboxSubmenuOption } from '@/components/ui/combobox-submenu';
-import { cn } from '@/registry/new-york-v4/lib/utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/registry/new-york-v4/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
@@ -51,6 +50,7 @@ function ChartCombobox(props: { label: string; value: string; onValueChange: (va
                                 {options.map(option => (
                                     <CommandItem
                                         key={option.value}
+                                        aria-checked={value === option.value}
                                         value={`${option.label} ${option.value}`}
                                         onSelect={() => {
                                             onValueChange(option.value);
@@ -59,7 +59,6 @@ function ChartCombobox(props: { label: string; value: string; onValueChange: (va
                                         className="text-xs"
                                     >
                                         <span className="truncate">{option.label}</span>
-                                        <Check className={cn('ml-auto h-3.5 w-3.5', value === option.value ? 'opacity-100' : 'opacity-0')} />
                                     </CommandItem>
                                 ))}
                             </CommandGroup>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Check, ChevronsUpDown } from 'lucide-react';
+import { ChevronsUpDown } from 'lucide-react';
 
 import type { ClickHouseUser } from '@dory/shared/types/privileges';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
@@ -12,27 +12,9 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 import { Textarea } from '@/registry/new-york-v4/ui/textarea';
 import { Switch } from '@/registry/new-york-v4/ui/switch';
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/registry/new-york-v4/ui/form';
-import {
-    Popover,
-    PopoverContent,
-    PopoverTrigger,
-} from '@/registry/new-york-v4/ui/popover';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/registry/new-york-v4/ui/select';
-import {
-    Command,
-    CommandEmpty,
-    CommandGroup,
-    CommandInput,
-    CommandItem,
-    CommandList,
-} from '@/registry/new-york-v4/ui/command';
-import { cn } from '@/registry/new-york-v4/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/registry/new-york-v4/ui/command';
 import { useTranslations } from 'next-intl';
 
 const PASSWORD_PLACEHOLDER = '********';
@@ -50,17 +32,7 @@ export type UserDialogProps = {
     isClustersLoading: boolean;
 };
 
-export function UserDialog({
-    open,
-    mode,
-    onClose,
-    onSubmit,
-    isSubmitting,
-    initialUser,
-    availableRoles,
-    availableClusters,
-    isClustersLoading,
-}: UserDialogProps) {
+export function UserDialog({ open, mode, onClose, onSubmit, isSubmitting, initialUser, availableRoles, availableClusters, isClustersLoading }: UserDialogProps) {
     const t = useTranslations('Privileges');
     const form = useForm<UserFormValues>({
         defaultValues: {
@@ -149,10 +121,7 @@ export function UserDialog({
         <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogContent className="max-w-2xl">
                 <DialogHeader>
-                    <DialogTitle>
-                        {mode === 'create' ? t('UserDialog.CreateTitle') : t('UserDialog.EditTitle', { name: initialUser?.name as string })}
-                    </DialogTitle>
-                    
+                    <DialogTitle>{mode === 'create' ? t('UserDialog.CreateTitle') : t('UserDialog.EditTitle', { name: initialUser?.name as string })}</DialogTitle>
                 </DialogHeader>
                 <Form {...form}>
                     <form onSubmit={handleSubmit} className="space-y-6">
@@ -379,27 +348,11 @@ function RolesMultiSelect({ value, onChange, options, disabled }: RolesMultiSele
                     <CommandList>
                         <CommandEmpty>{t('UserDialog.RolesEmpty')}</CommandEmpty>
                         <CommandGroup>
-                            {filtered.map(role => {
-                                const selected = value.includes(role);
-                                return (
-                                    <CommandItem
-                                        key={role}
-                                        value={role}
-                                        onSelect={() => toggleValue(role)}
-                                        className="flex items-center gap-2"
-                                    >
-                                        <div
-                                            className={cn(
-                                                'border-input pointer-events-none flex size-4 shrink-0 items-center justify-center rounded border transition data-[selected=true]:border-primary data-[selected=true]:bg-primary data-[selected=true]:text-primary-foreground',
-                                            )}
-                                            data-selected={selected}
-                                        >
-                                            <Check className={cn('h-3 w-3', selected ? 'opacity-100' : 'opacity-0')} />
-                                        </div>
-                                        <span className="flex-1 truncate text-sm">{role}</span>
-                                    </CommandItem>
-                                );
-                            })}
+                            {filtered.map(role => (
+                                <CommandItem key={role} value={role} aria-checked={value.includes(role)} onSelect={() => toggleValue(role)}>
+                                    <span className="flex-1 truncate text-sm">{role}</span>
+                                </CommandItem>
+                            ))}
                         </CommandGroup>
                     </CommandList>
                 </Command>

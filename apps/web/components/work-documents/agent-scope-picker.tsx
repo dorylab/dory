@@ -19,7 +19,7 @@ import { getAnalysisDatabases } from '@dory/shared/utils/analysis-scope';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 import type { WorkProject } from '@dory/shared/types/work-project';
 import { useQueries } from '@tanstack/react-query';
-import { Brain, Check, ChevronDown, ChevronRight, Database, Layers, Plug, Sparkles } from 'lucide-react';
+import { Brain, ChevronDown, ChevronRight, Database, Layers, Plug, Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { executeActionClient } from '@/lib/actions/client';
@@ -202,7 +202,6 @@ export function AgentScopePicker({
                                         }}
                                     >
                                         {project ? p('Inherit') : t('Auto')}
-                                        {selection.knowledgeMode === 'auto' ? <Check className="ml-auto size-4" /> : null}
                                     </PromptInputCommandItem>
                                     <PromptInputCommandItem
                                         aria-checked={selection.knowledgeMode === 'none'}
@@ -212,7 +211,6 @@ export function AgentScopePicker({
                                         }}
                                     >
                                         {t('NoKnowledge')}
-                                        {selection.knowledgeMode === 'none' ? <Check className="ml-auto size-4" /> : null}
                                     </PromptInputCommandItem>
                                 </PromptInputCommandGroup>
                             )}
@@ -230,7 +228,6 @@ export function AgentScopePicker({
                                         }}
                                     >
                                         <span className="min-w-0 flex-1 truncate">{model.name}</span>
-                                        {knowledgeIds.includes(model.id) ? <Check className="size-4" /> : null}
                                     </PromptInputCommandItem>
                                 ))}
                                 {multiple &&
@@ -311,7 +308,6 @@ export function AgentScopePicker({
                                     >
                                         <Sparkles className="size-4 shrink-0" />
                                         <span className="flex-1">{project ? p('Inherit') : t('Auto')}</span>
-                                        {selection.connectionMode === 'auto' && <Check aria-hidden className="size-4 text-foreground" />}
                                     </PromptInputCommandItem>
                                     {project && (
                                         <PromptInputCommandItem
@@ -321,7 +317,6 @@ export function AgentScopePicker({
                                             onSelect={() => onChange({ ...selection, connectionMode: 'none', connectionIds: [], databasesByConnection: {} })}
                                         >
                                             <span className="flex-1">{p('NoSources')}</span>
-                                            {selection.connectionMode === 'none' && <Check aria-hidden className="size-4 text-foreground" />}
                                         </PromptInputCommandItem>
                                     )}
                                 </PromptInputCommandGroup>
@@ -348,18 +343,12 @@ export function AgentScopePicker({
                                                     {connection.name}
                                                 </span>
                                                 {connection.plugin && <span className="max-w-28 truncate text-xs text-muted-foreground">{connection.type}</span>}
-                                                {automaticDatabases && (
-                                                    <>
-                                                        {!connection.plugin && <span className="shrink-0 text-xs text-muted-foreground">{t('AutoDatabases')}</span>}
-                                                        <Check aria-hidden className="size-4 text-foreground" />
-                                                    </>
-                                                )}
+                                                {automaticDatabases && !connection.plugin && <span className="shrink-0 text-xs text-muted-foreground">{t('AutoDatabases')}</span>}
                                                 {selected && values !== undefined && (
                                                     <span className={`shrink-0 text-xs ${!valid && !result.isPending ? 'text-destructive' : 'text-muted-foreground'}`}>
                                                         {t('DatabaseCount', { count: saved.length })}
                                                     </span>
                                                 )}
-                                                {allowed && allAllowed && <Check aria-hidden className="size-4" />}
                                             </PromptInputCommandItem>
                                             {!connection.plugin && !query && (
                                                 <Button
@@ -424,7 +413,6 @@ export function AgentScopePicker({
                                                             <span className="min-w-0 flex-1 truncate" title={database.label}>
                                                                 {database.label}
                                                             </span>
-                                                            {checked && <Check aria-hidden className="size-4 text-foreground" />}
                                                         </PromptInputCommandItem>
                                                     );
                                                 })}
@@ -435,9 +423,8 @@ export function AgentScopePicker({
                             })}
                             {visibleUnavailableIds.map(id => (
                                 <PromptInputCommandGroup key={id} heading={t('UnavailableSource', { id })}>
-                                    <PromptInputCommandItem value={JSON.stringify([id, 'remove'])} onSelect={() => changeSource(id, [])}>
+                                    <PromptInputCommandItem aria-checked={true} value={JSON.stringify([id, 'remove'])} onSelect={() => changeSource(id, [])}>
                                         {t('RemoveUnavailable')}
-                                        <Check aria-hidden className="ml-auto size-4 text-foreground" />
                                     </PromptInputCommandItem>
                                 </PromptInputCommandGroup>
                             ))}

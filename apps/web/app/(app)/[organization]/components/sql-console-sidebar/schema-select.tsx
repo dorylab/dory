@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Check, ChevronsUpDown, Layers3 } from 'lucide-react';
+import { ChevronsUpDown, Layers3 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/registry/new-york-v4/lib/utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
@@ -49,6 +49,7 @@ export function SchemaSelect({ value, schemas, onChange, className }: SchemaSele
                                 <CommandItem
                                     key={schema.value}
                                     value={schema.value}
+                                    aria-checked={value === schema.value}
                                     onSelect={nextValue => {
                                         onChange(nextValue);
                                         setOpen(false);
@@ -57,7 +58,6 @@ export function SchemaSelect({ value, schemas, onChange, className }: SchemaSele
                                 >
                                     <Layers3 className="h-4 w-4 shrink-0" />
                                     <span className="truncate text-sm">{schema.label}</span>
-                                    <Check className={cn('ml-auto h-4 w-4', value === schema.value ? 'opacity-100' : 'opacity-0')} />
                                 </CommandItem>
                             ))}
                         </CommandGroup>

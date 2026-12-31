@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import type { WorkReasoningEffort } from '@dory/shared/types/chat';
 import { Slider } from '@base-ui/react/slider';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
-import { Check, ChevronRight, Cpu, RotateCcw } from 'lucide-react';
+import { ChevronRight, Cpu, RotateCcw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { AI_PROVIDER_ICON_SRCS } from '@dory/ee/ai/provider-options';
 import {
@@ -258,6 +258,7 @@ export function WorkModelSelector({
                         <ModelSelectorItem
                             disabled={Boolean(disabledReason(defaultModel))}
                             value="default"
+                            aria-checked={!value}
                             keywords={[t('FollowModel'), defaultLabel ?? '']}
                             onSelect={() => choose(null)}
                         >
@@ -266,7 +267,6 @@ export function WorkModelSelector({
                                 {defaultLabel}
                                 {disabledReason(defaultModel) && ' · ' + disabledReason(defaultModel)}
                             </ModelSelectorName>
-                            {!value && <Check className="size-4" />}
                         </ModelSelectorItem>
                     </ModelSelectorGroup>
                     {Array.from(groups, ([vendor, options]) => (
@@ -279,6 +279,7 @@ export function WorkModelSelector({
                                         disabled={Boolean(disabledReason(option))}
                                         key={key}
                                         value={key}
+                                        aria-checked={value === key}
                                         keywords={[vendor, option.label, option.family ?? '', option.providerLabel ?? '', option.modelId ?? '']}
                                         onSelect={() => choose(key)}
                                     >
@@ -288,7 +289,6 @@ export function WorkModelSelector({
                                             {disabledReason(option) && <span className="ml-2 text-xs text-muted-foreground">{disabledReason(option)}</span>}
                                             {detail && <span className="ml-2 text-xs text-muted-foreground">{detail}</span>}
                                         </ModelSelectorName>
-                                        {value === key && <Check className="size-4" />}
                                     </ModelSelectorItem>
                                 );
                             })}

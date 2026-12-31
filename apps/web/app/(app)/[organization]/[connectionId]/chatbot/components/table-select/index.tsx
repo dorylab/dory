@@ -1,9 +1,8 @@
 'use client';
 
-import { cn } from '@dory/web-utils';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
-import { TableIcon, ChevronsUpDown, Check } from 'lucide-react';
+import { TableIcon, ChevronsUpDown } from 'lucide-react';
 import { useState, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/registry/new-york-v4/ui/command';
@@ -63,10 +62,15 @@ export function TableSelect({ value, tables, onChange, disabled = false, loading
                         <CommandEmpty>{t('TableSelect.NoMatches')}</CommandEmpty>
                         <CommandGroup heading={t('TableSelect.GroupHeading')}>
                             {filtered.map(table => (
-                                <CommandItem key={table.value} value={table.value} onSelect={currentValue => handleSelect(currentValue)} className="flex items-center gap-2">
+                                <CommandItem
+                                    key={table.value}
+                                    value={table.value}
+                                    aria-checked={value === table.value}
+                                    onSelect={currentValue => handleSelect(currentValue)}
+                                    className="flex items-center gap-2"
+                                >
                                     <TableIcon className="h-4 w-4 shrink-0" />
                                     <span className="text-sm truncate max-w-[200px]">{table.label}</span>
-                                    <Check className={cn('ml-auto h-4 w-4', value === table.value ? 'opacity-100' : 'opacity-0')} />
                                 </CommandItem>
                             ))}
                         </CommandGroup>
