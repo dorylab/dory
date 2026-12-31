@@ -79,10 +79,12 @@ copy_public_assets_to_standalone() {
   local source_dir="$1"
   local target_dir="$2"
 
+  # Desktop loads Monaco and its worker from local Next chunks.
   if command -v rsync >/dev/null 2>&1; then
     rsync -a --delete \
       --exclude='.DS_Store' \
       --exclude='/e2e-demo-flow/***' \
+      --exclude='/monaco-editor/' \
       --exclude='/demo-*.png' \
       "${source_dir}/" "${target_dir}/"
     return
@@ -92,6 +94,7 @@ copy_public_assets_to_standalone() {
   cp -a "${source_dir}" "${target_dir}"
   rm -rf \
     "${target_dir}/.DS_Store" \
+    "${target_dir}/monaco-editor" \
     "${target_dir}/e2e-demo-flow"
   find "${target_dir}" -maxdepth 1 -type f -name 'demo-*.png' -delete
 }
@@ -238,14 +241,16 @@ if [[ -f "${STANDALONE_WEB_SRC}/.env.local" ]]; then
 fi
 
 # 3) apps/web/.next
+# Next has already used the trace manifests to assemble standalone.
 if command -v rsync >/dev/null 2>&1; then
-  rsync -a --delete "${STANDALONE_WEB_SRC}/.next/" "${OUT_WEB_DIR}/.next/"
+  rsync -a --delete --exclude='*.nft.json' "${STANDALONE_WEB_SRC}/.next/" "${OUT_WEB_DIR}/.next/"
   if [[ -d "${WEB_DIR}/.next/static" ]]; then
     rsync -a --delete "${WEB_DIR}/.next/static/" "${OUT_WEB_DIR}/.next/static/"
   fi
 else
   mkdir -p "${OUT_WEB_DIR}/.next"
   cp -R "${STANDALONE_WEB_SRC}/.next/." "${OUT_WEB_DIR}/.next/"
+  find "${OUT_WEB_DIR}/.next" -type f -name '*.nft.json' -delete
   if [[ -d "${WEB_DIR}/.next/static" ]]; then
     mkdir -p "${OUT_WEB_DIR}/.next/static"
     cp -R "${WEB_DIR}/.next/static/." "${OUT_WEB_DIR}/.next/static/"
@@ -338,6 +343,7 @@ if [[ -d "${BETTER_SQLITE3_DIR}" ]]; then
 fi
 
 if [[ -d "${OUT_WEB_NEXT_NODE_MODULES_DIR}" ]]; then
+  host_os="$(uname -s)"
   while IFS= read -r -d '' traced_link; do
     if [[ -L "${traced_link}" ]]; then
       traced_target="$(readlink "${traced_link}")"
@@ -346,6 +352,16 @@ if [[ -d "${OUT_WEB_NEXT_NODE_MODULES_DIR}" ]]; then
       if [[ ! -e "${traced_target_path}" ]]; then
         echo "Error: traced dependency target not found for ${traced_link} -> ${traced_target}" >&2
         exit 1
+      fi
+
+      # Reuse the bootstrap's PGlite engines and dump tools via Next's relative
+      # links. Windows junctions can point back to the build machine.
+      if [[ "${host_os}" == Darwin || "${host_os}" == Linux ]] && [[ "${traced_target}" != /* ]]; then
+        case "${traced_target_path}" in
+          "${OUT_DIR}/node_modules/@electric-sql/pglite"|"${OUT_DIR}/node_modules/@electric-sql/pglite-tools"|"${OUT_DIR}/node_modules/pglite-pg17")
+            continue
+            ;;
+        esac
       fi
 
       echo "Materializing $(basename "${traced_link}") in apps/web/.next/node_modules..."

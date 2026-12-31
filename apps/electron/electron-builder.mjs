@@ -34,6 +34,8 @@ const windowsPortableArtifactName =
 const config = {
     appId,
     productName,
+    // Keep regional variants of the languages supported by main/locale.ts.
+    electronLanguages: ['en', 'zh', 'ja', 'es'],
     extraMetadata: {
         main: 'dist-electron/main.js',
         productName,
