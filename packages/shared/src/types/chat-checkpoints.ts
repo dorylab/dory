@@ -116,7 +116,17 @@ export type CheckpointResult = ReturnType<typeof checkpointView> & {
 
 export function applyCheckpointCommand(state: ChatCheckpoints, requestId: string, command: CheckpointCommand): CheckpointResult {
     const view = () => checkpointView(state, requestId);
-    const stop = (reason: string): CheckpointResult => ({ control: 'answer_required', reason, ...view() });
+    const stop = (reason: string): CheckpointResult => ({
+        ...view(),
+        control: 'answer_required',
+        reason,
+        // Only the final answer loses retry instructions. Keep the original failures for inspection and audit.
+        actions: state.actions.map(action =>
+            action.failure?.retryable
+                ? { ...action, failure: { ...action.failure, retryable: false, recovery: 'Automatic retries have stopped for this turn. Explain what remains unfinished.' } }
+                : action,
+        ),
+    });
     const receipt = (prior: CheckpointAction): CheckpointResult => ({
         duplicate: true,
         output: { status: 'duplicate', id: prior.receiptId, originalStatus: prior.writeOutcome ?? 'unknown', instruction: 'Check the existing Work receipt. Do not resubmit.' },
@@ -179,7 +189,7 @@ export function applyCheckpointCommand(state: ChatCheckpoints, requestId: string
         // A repeated identical failure is unsafe even if the client omitted its retry link.
         const identical = command.fingerprint && [...state.actions].reverse().find(item => sameTool(item) && item.fingerprint === command.fingerprint);
         if (identical && identical.state === 'failed' && !state.actions.some(item => item.inspectionOf === identical.id && item.state === 'completed'))
-            return stop('The same call already failed without any source, input or external-state change. Follow its recovery action first.');
+            return stop('The same call already failed. The unchanged request was blocked before execution. No further retry will run in this turn.');
         const source = command.retryOf && state.actions.find(item => item.id === command.retryOf || item.toolCallId === command.retryOf);
         // Inspections in prepareStep share the recovery context, but are separate operations.
         const repairDraft = source && source.toolName === 'createWorkReport' && tool === 'updateWorkReport';

@@ -1217,7 +1217,13 @@ test('OpenAI-compatible SQL recovery accepts a corrected database and suppresses
                 }
                 if (step === 2 && !corrected) {
                     assert.equal(body.tools, undefined);
-                    assert.match(body.messages.at(-1).content, /answer_required/);
+                    assert.match(body.messages[0].content, /No more tools or automatic retries/);
+                    const final = JSON.parse(body.messages.at(-1).content);
+                    assert.equal(final.control, 'answer_required');
+                    assert.match(final.reason, /blocked before execution/);
+                    assert.equal(final.actions[0].failure.code, 'DATABASE_REQUIRED');
+                    assert.equal(final.actions[0].failure.retryable, false);
+                    assert.match(final.actions[0].failure.recovery, /retries have stopped/);
                 }
                 const args = JSON.stringify({ sql, ...(step && corrected ? { database: 'sales' } : {}) });
                 const deltas =
@@ -1262,6 +1268,9 @@ test('OpenAI-compatible SQL recovery accepts a corrected database and suppresses
                 assert.equal(checkpoint?.actions[0]?.toolCallId, 'call-0');
                 assert.equal(checkpoint?.actions[1]?.retryOf, checkpoint?.actions[0]?.id);
                 assert.equal(checkpoint?.recoveryActions, 1);
+            } else {
+                assert.equal(checkpoint?.actions[0]?.failure?.retryable, true);
+                assert.match(checkpoint?.actions[0]?.failure?.recovery ?? '', /Retry the read-only query/);
             }
         });
     }
