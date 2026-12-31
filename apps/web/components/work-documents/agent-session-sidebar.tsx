@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { AgentWorkSummary } from '@dory/shared/types/agent-work';
 import type { WorkProject } from '@dory/shared/types/work-project';
 import type { WorkHistoryMatch } from '@dory/shared/types/work-turn';
 import { useFormatter, useTranslations } from 'next-intl';
-import { ChevronRight, CircleAlert, Folder, FolderInput, FolderOpen, FolderPlus, LoaderCircle, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lucide-react';
+import { CircleAlert, Folder, FolderInput, FolderOpen, FolderPlus, LoaderCircle, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { workRequest } from '@/lib/work-documents/client';
@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/registry/new-york-v4/ui/tooltip';
 
 import { useWorkHistorySearch, WorkHistorySearch } from './work-history-search';
+import type { useAgentSessions } from './use-agent-sessions';
 import type { ProjectAction } from './work-project-dialog';
 
 export function useAgentWorkActions(organization: string, chatId: string, onCreate: () => void, projects: WorkProject[], onMoved: (projectId: string | null) => void) {
@@ -84,7 +85,7 @@ export function WorkMetadata({ work }: { work: AgentWorkSummary }) {
     return (
         <span>
             {[
-                t(`Status.${work.status}`),
+                work.needsInput ? t('NeedsInput') : t(`Status.${work.status}`),
                 t('Updated', { time: format.relativeTime(new Date(work.updatedAt), new Date()) }),
                 ...(['report', 'chart', 'result'] as const).filter(type => work.counts[type] > 0).map(type => t(`Counts.${type}`, { count: work.counts[type] })),
             ].join(' · ')}
@@ -217,8 +218,63 @@ function toggleItem(items: Set<string>, id: string, include = !items.has(id)) {
     return next;
 }
 
+function WorkIndicator({ work }: { work: AgentWorkSummary }) {
+    const t = useTranslations('WorkDocuments.Works');
+    if (work.needsInput) {
+        return (
+            <span className="ml-auto shrink-0 rounded-full bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-400/15 dark:text-blue-300">
+                {t('NeedsInput')}
+            </span>
+        );
+    }
+    if (work.status === 'running') return <LoaderCircle className="ml-auto size-3.5 shrink-0 motion-safe:animate-spin" aria-label={t('Status.running')} />;
+    if (work.status === 'failed' || work.status === 'partial') {
+        return (
+            <CircleAlert
+                className={`ml-auto size-3.5 shrink-0 ${work.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
+                aria-label={t(`Status.${work.status}`)}
+            />
+        );
+    }
+    if (work.status === 'completed' && work.unreadRequestId) {
+        return <span role="img" aria-label={t('Unread')} className="ml-auto size-2 shrink-0 rounded-full bg-blue-500 dark:bg-blue-400" />;
+    }
+    return null;
+}
+
+type RecentsPage = ReturnType<typeof useAgentSessions>['recents'];
+
+function RecentsFooter({ page, scrollArea }: { page: RecentsPage; scrollArea: RefObject<HTMLDivElement | null> }) {
+    const t = useTranslations('WorkDocuments.Works');
+    const end = useRef<HTMLDivElement>(null);
+    const { fetching, failed, load } = page;
+    useEffect(() => {
+        const element = end.current;
+        if (!element || !scrollArea.current || fetching || failed) return;
+        // Start fetching with about six rows left in the sidebar or mobile popover.
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                if (entry.isIntersecting) void load({ cancelRefetch: false });
+            },
+            { root: scrollArea.current, rootMargin: '0px 0px 192px 0px' },
+        );
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [scrollArea, fetching, failed, load]);
+
+    if (failed && !page.loading) {
+        return (
+            <Button variant="ghost" size="sm" disabled={fetching} className="w-full" onClick={() => void load()}>
+                {t('Retry')}
+            </Button>
+        );
+    }
+    return <div ref={end} className="h-px" aria-hidden="true" />;
+}
+
 export function AgentSessionSidebar({
     works,
+    recentsPage,
     loading,
     chatId,
     disabled,
@@ -233,6 +289,7 @@ export function AgentSessionSidebar({
     actions,
 }: {
     works: AgentWorkSummary[];
+    recentsPage: RecentsPage;
     loading: boolean;
     chatId: string;
     disabled: boolean;
@@ -256,18 +313,19 @@ export function AgentSessionSidebar({
     const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
     const [expandedLists, setExpandedLists] = useState<Set<string>>(() => new Set());
     const input = useRef<HTMLInputElement>(null);
+    const scrollArea = useRef<HTMLDivElement>(null);
     const highlighted = useRef<HTMLDivElement>(null);
     const query = search.trim().toLocaleLowerCase();
     const scope = actions.projects.find(project => project.id === scopeId);
     const searching = Boolean(query || scope);
-    const history = useWorkHistorySearch(onLocate ? query : '', scope?.id);
-    const { pinned, groups, ungrouped } = workSidebarLists(actions.projects, works, query, scope);
+    const history = useWorkHistorySearch(onLocate ? query : '', scope?.id, recentsPage);
+    const { pinned, groups, recents } = workSidebarLists(actions.projects, works, query, scope, recentsPage.ids, history.works);
     const projects = sidebarPreview(groups, searching || expandedLists.has('projects'), ({ project }) => Boolean(project.pinnedAt) || project.id === projectId);
-    const results = query ? [...groups.flatMap(group => group.rows), ...ungrouped] : [];
+    const results = query ? [...groups.flatMap(group => group.rows), ...recents] : [];
     const count = results.length + history.rows.length;
     const index = Math.min(searchIndex, count - 1);
     const highlightedId = results[index]?.work.id;
-    const emptyList = !pinned.length && !ungrouped.length && (scope ? !groups[0]?.rows.length : !groups.length);
+    const emptyList = !pinned.length && !recents.length && (scope ? !groups[0]?.rows.length : !groups.length);
 
     useEffect(() => {
         if (highlightedId) highlighted.current?.scrollIntoView({ block: 'nearest' });
@@ -284,7 +342,7 @@ export function AgentSessionSidebar({
     };
     const select = (work: AgentWorkSummary) => {
         const id = work.projectId;
-        if (id) setCollapsed(previous => toggleItem(previous, id, false));
+        if (id && searching) setCollapsed(previous => toggleItem(previous, id, false));
         onSelect(work.id);
         setMobileOpen(false);
     };
@@ -344,13 +402,7 @@ export function AgentSessionSidebar({
                             <span className="truncate">
                                 <WorkTitle work={work} />
                             </span>
-                            {work.status === 'running' && <LoaderCircle className="size-3.5 shrink-0 motion-safe:animate-spin" aria-label={t('Status.running')} />}
-                            {(work.status === 'failed' || work.status === 'partial') && (
-                                <CircleAlert
-                                    className={`size-3.5 shrink-0 ${work.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
-                                    aria-label={t(`Status.${work.status}`)}
-                                />
-                            )}
+                            <WorkIndicator work={work} />
                         </span>
                         {projectName && <span className="block truncate text-xs text-muted-foreground">{projectName}</span>}
                         {matchedOutput && <span className="block truncate text-xs text-primary">{matchedOutput}</span>}
@@ -386,19 +438,9 @@ export function AgentSessionSidebar({
                         type="button"
                         aria-expanded={expanded}
                         aria-label={p('Toggle', { name: project.name })}
-                        className="flex h-8 w-6 shrink-0 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                         disabled={Boolean(query)}
                         onClick={() => setCollapsed(previous => toggleItem(previous, project.id))}
-                    >
-                        <ChevronRight className={`size-3.5 shrink-0 transition-transform motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`} />
-                    </button>
-                    <button
-                        type="button"
-                        aria-label={project.name}
-                        title={p('NewWork', { name: project.name })}
-                        disabled={disabled || readOnly}
-                        onClick={() => startWork(project.id)}
-                        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-2 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2 py-2 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
                     >
                         <FolderIcon className={`size-4 shrink-0 ${active ? 'text-primary' : ''}`} />
                         <span className="truncate">{project.name}</span>
@@ -448,7 +490,7 @@ export function AgentSessionSidebar({
                     </DropdownMenu>
                 </div>
                 {expanded && (
-                    <div className="ml-9.5">
+                    <div className="ml-5.5">
                         {rows.length ? renderList('project:' + project.id, rows) : <p className="px-2 py-1.5 text-xs text-muted-foreground">{p(empty ? 'Empty' : 'AllPinned')}</p>}
                     </div>
                 )}
@@ -517,7 +559,7 @@ export function AgentSessionSidebar({
                     </Button>
                 </div>
             )}
-            <div className="min-h-0 flex-1 overflow-auto p-2">
+            <div ref={scrollArea} className="min-h-0 flex-1 overflow-auto p-2">
                 {pinned.length > 0 && (
                     <section aria-label={t('Pinned')} className="mb-3">
                         <h3 className="mb-1 flex h-7 items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground">
@@ -550,10 +592,11 @@ export function AgentSessionSidebar({
                         </section>
                     )
                 )}
-                {ungrouped.length > 0 && (
-                    <section aria-label={p('Ungrouped')} className="mt-3">
-                        <h3 className="mb-1 px-2 py-1.5 text-xs font-medium text-muted-foreground">{p('Ungrouped')}</h3>
-                        {renderList('ungrouped', ungrouped)}
+                {recents.length > 0 && (
+                    <section aria-label={t('Recents')} aria-busy={!searching && recentsPage.loading} className="mt-3">
+                        <h3 className="mb-1 px-2 py-1.5 text-xs font-medium text-muted-foreground">{t('Recents')}</h3>
+                        {recents.map(renderWork)}
+                        {!searching && recentsPage.hasMore && <RecentsFooter page={recentsPage} scrollArea={scrollArea} />}
                     </section>
                 )}
                 {history.rows.length > 0 && (
@@ -570,6 +613,12 @@ export function AgentSessionSidebar({
                     <p className="p-3 text-sm text-muted-foreground">{query ? t('NoMatches') : scope ? p('Empty') : t('Empty')}</p>
                 ) : null}
             </div>
+            {!searching && recentsPage.loading && (
+                <div role="status" className="flex h-9 shrink-0 items-center justify-center gap-1.5 border-t text-xs text-muted-foreground">
+                    <LoaderCircle className="size-3.5 motion-safe:animate-spin" aria-hidden="true" />
+                    {t('Loading')}
+                </div>
+            )}
         </>
     );
     if (hidden) return null;

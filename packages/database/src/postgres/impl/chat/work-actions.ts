@@ -138,9 +138,15 @@ export class WorkActionRepository {
             receipts.push(row);
             byTurn.set(id, receipts);
         }
-        return <T>(sessionId: string, metadata: T) => {
+        return <T>(sessionId: string, metadata: T, includeApprovalState = false) => {
             const requestId = pendingApprovalRequestId(metadata);
-            return requestId ? applyApprovalReceipts(metadata, byTurn.get(key(sessionId, requestId)) ?? []) : metadata;
+            if (!requestId) return metadata;
+            const receipts = byTurn.get(key(sessionId, requestId)) ?? [];
+            const projected = applyApprovalReceipts(metadata, receipts);
+            // Both states map to APPROVAL_PENDING in the transcript. Only pending needs a decision.
+            if (!includeApprovalState) return projected;
+            const approvalState = receipts.some(row => row.status === 'pending') ? 'pending' : receipts.some(row => row.status === 'running') ? 'running' : undefined;
+            return { ...projected, approvalState };
         };
     }
 

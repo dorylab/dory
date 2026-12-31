@@ -104,7 +104,7 @@ export async function readWorkSources(db: PostgresDBClient, owner: { organizatio
             return typeof sessionId === 'string' && run.metadata?.chatTurn ? [{ sessionId, metadata: run.metadata.chatTurn, run }] : [];
         });
         const project = await new WorkActionRepository(db).projectCompletions(owner, turns);
-        for (const { run, sessionId, metadata } of turns) run.metadata = { ...run.metadata, chatTurn: project(sessionId, metadata) };
+        for (const { run, sessionId, metadata } of turns) run.metadata = { ...run.metadata, chatTurn: project(sessionId, metadata, true) };
     }
     const runIds = runs.map(run => run.id);
     const linkedArtifacts = runIds.length

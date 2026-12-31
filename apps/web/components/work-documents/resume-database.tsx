@@ -79,5 +79,5 @@ export function useResumeDatabase() {
             </Dialog>
         );
     }
-    return { handle, dialog };
+    return { handle, dialog, pending: Boolean(pending) };
 }

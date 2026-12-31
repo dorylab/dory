@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
+import type { AgentWorkSummary } from '@dory/shared/types/agent-work';
 import type { WorkHistoryMatch } from '@dory/shared/types/work-turn';
 import { Database, MessageSquareText, SquareTerminal } from 'lucide-react';
 
 import { useCurrentOrganizationAccess, useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
+import { workRequest } from '@/lib/work-documents/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 
-export function useWorkHistorySearch(query: string, projectId?: string) {
+export function useWorkHistorySearch(query: string, projectId: string | undefined, recents: { hasMore: boolean; searchKey: string[] }) {
     const organizationId = useOrganizationId();
     const viewer = useCurrentOrganizationAccess();
     const normalized = query.trim();
@@ -20,6 +22,14 @@ export function useWorkHistorySearch(query: string, projectId?: string) {
     }, [normalized]);
     const canSearch = !viewer.isError && !!viewer.data?.permissions.work?.read;
     const enabled = !!term && term === normalized && canSearch;
+    const searchOlder = enabled && recents.hasMore && !projectId;
+    const older = useQuery({
+        queryKey: [...recents.searchKey, organizationId, viewer.data?.userId, term],
+        queryFn: ({ signal }) => workRequest<{ works: AgentWorkSummary[] }>(`/api/data-agent?view=search&term=${encodeURIComponent(term)}`, undefined, signal),
+        enabled: searchOlder,
+        retry: false,
+        gcTime: 0,
+    });
     const matches = useQuery({
         queryKey: ['work-history-match', organizationId, viewer.data?.userId, term, projectId],
         queryFn: async ({ signal }) => {
@@ -39,9 +49,10 @@ export function useWorkHistorySearch(query: string, projectId?: string) {
         refetchInterval: 15000,
     });
     return {
+        works: searchOlder ? older.data?.works : undefined,
         rows: enabled && matches.isSuccess ? matches.data : [],
-        loading: !!normalized && (viewer.isLoading || (canSearch && (term !== normalized || matches.isPending))),
-        error: !!normalized && (viewer.isError || (enabled && matches.isError)),
+        loading: !!normalized && (viewer.isLoading || (canSearch && (term !== normalized || matches.isPending)) || (searchOlder && older.isPending)),
+        error: !!normalized && (viewer.isError || (enabled && matches.isError) || (searchOlder && older.isError)),
     };
 }
 

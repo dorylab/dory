@@ -86,7 +86,7 @@ test('personal Work projects', async t => {
     await t.test('ordered resources survive unavailable sources, revisions protect edits, owners stay isolated', async () => {
         const created = await projects.create({ ...owner, ...draft });
         const target = { ...owner, projectId: created.id };
-        assert.deepEqual(created, { ...draft, id: created.id, createdAt: created.createdAt, updatedAt: created.updatedAt, revision: 1 });
+        assert.deepEqual(created, { ...draft, id: created.id, createdAt: created.createdAt, updatedAt: created.updatedAt, revision: 1, pinnedAt: null });
         assert.deepEqual(await projects.list(owner), [created]);
         assert.deepEqual(await projects.list(member), []);
         for (const foreign of [member, { ...owner, organizationId: 'elsewhere' }]) {
@@ -180,7 +180,10 @@ test('personal Work projects', async t => {
         assert.deepEqual(report.scope.connectionIds, []);
         assert.ok(await chat.readSession({ ...member, sessionId: id }));
         await db.execute(sql`DELETE FROM role_source_policies WHERE organization_id = 'org' AND role = 'member'`);
-        if (!isDesktopRuntime()) assert.equal(await chat.readSession({ ...member, sessionId: id }), null);
+        if (!isDesktopRuntime()) {
+            assert.equal(await chat.readSession({ ...member, sessionId: id }), null);
+            assert.deepEqual((await chat.listRecentWorkSessions(member, 10)).sessions, []);
+        }
         await projects.delete({ ...member, projectId: project.id });
         const [row] = await db.select().from(chatSessions).where(eq(chatSessions.id, id));
         assert.deepEqual(row.sourceHistory, ['alpha']);
@@ -204,5 +207,54 @@ test('personal Work projects', async t => {
         assert.deepEqual(row.metadata, { workTitleSource: 'agent' });
         assert.deepEqual(row.sourceHistory, ['alpha', 'beta']);
         assert.deepEqual(await projects.list(owner), []);
+    });
+
+    await t.test('Recents pages all visible chats by activity, breaking millisecond ties by id independently of projects and pins', async () => {
+        const reader = { ...owner, organizationId: 'recent' };
+        await exec(`
+            INSERT INTO organizations (id,name,owner_user_id) VALUES ('recent','Recents','owner');
+            INSERT INTO members (id,organization_id,user_id,role) VALUES ('recent-owner','recent','owner','owner');
+            INSERT INTO work_projects (id,organization_id,user_id,name) VALUES ('folder','recent','owner','Folder');
+            INSERT INTO chat_sessions (id,organization_id,user_id,type,created_at,updated_at,project_id,pinned_at)
+                SELECT id,'recent','owner','global','2024-01-01','2024-01-01',
+                    CASE WHEN id='c' THEN 'folder' END, CASE WHEN id='a' THEN now() END
+                FROM unnest(ARRAY['a','b','c','d','e']) AS id;
+            UPDATE chat_sessions SET last_message_at='2024-01-02' WHERE id='a';
+            INSERT INTO chat_sessions (id,organization_id,user_id,type,updated_at,archived_at) VALUES
+                ('archived','recent','owner','global',now(),now()), ('task','recent','owner','task',now(),null), ('foreign','recent','member','global',now(),null);
+            INSERT INTO works (work_id,organization_id,user_id,updated_at,external_session_id,metadata) VALUES
+                ('rb','recent','owner','2024-01-03',null,null), ('rc','recent','owner','2024-01-01','chat:c',null),
+                ('rd','recent','owner','2024-01-01',null,'{"chatId":"d"}'), ('foreign-run','recent','member',now(),'chat:a',null);
+            INSERT INTO chat_messages (id,organization_id,session_id,role,parts,metadata) VALUES ('mb','recent','b','assistant','[]','{"agentRunId":"rb"}');
+            INSERT INTO work_documents (id,organization_id,user_id,chat_id,creation_key,title,scope,content,updated_at)
+                VALUES ('doc','recent','owner','e','doc','Title','{}','{}','2024-01-05');
+            INSERT INTO result_sets (id,organization_id,source_type,kind,status,artifact_ref_json,created_by_actor_type)
+                VALUES ('success','recent','query','rows','success','{}','user'), ('error','recent','query','rows','error','{}','user');
+            INSERT INTO artifacts (id,organization_id,type,title,resource_id,created_by_actor_type,work_id,agent_run_id,source_result_set_id,updated_at) VALUES
+                ('chart','recent','chart','Chart','chart','user',null,'rd',null,'2024-01-04T00:00:00.123100Z'),
+                ('result','recent','result_set','Result','success','user','rc',null,'success','2024-01-04T00:00:00.123900Z'),
+                ('failed','recent','result_set','Failed','error','user','rb',null,'error',now());
+        `);
+        const sidebar = await chat.listSessions({ ...reader, type: 'global', sidebarOnly: true });
+        assert.deepEqual(sidebar.map(row => row.id).sort(), ['a', 'c']);
+        const first = await chat.listRecentWorkSessions(reader, 2);
+        assert.deepEqual(
+            first.sessions.map(row => row.id),
+            ['e', 'd'],
+        );
+        assert.deepEqual(first.nextCursor, { updatedAt: '2024-01-04T00:00:00.123Z', id: 'd' });
+        assert.ok(first.nextCursor);
+        const second = await chat.listRecentWorkSessions(reader, 2, first.nextCursor);
+        assert.deepEqual(
+            second.sessions.map(row => row.id),
+            ['c', 'b'],
+        );
+        assert.ok(second.nextCursor);
+        const last = await chat.listRecentWorkSessions(reader, 2, second.nextCursor);
+        assert.deepEqual(
+            last.sessions.map(row => row.id),
+            ['a'],
+        );
+        assert.equal(last.nextCursor, null);
     });
 });
