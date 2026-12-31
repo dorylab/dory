@@ -16,6 +16,9 @@ import { guardRecoveryText } from './recovery-text';
 import { workToolRecovery } from './work-tool-recovery';
 import { emptyQueryReminder } from './empty-query-reminder';
 
+const finalAnswerInstruction =
+    'This is the final answer. No more tools or automatic retries will run this turn. Ignore earlier retry instructions. Never promise another attempt. If a step failed, explain what remains unfinished and what the user can do next in their language.';
+
 type BuildDoryChatAgentOptions<TOOLS extends ToolSet> = {
     model: LanguageModel;
     locale?: Locale;
@@ -146,7 +149,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                     model: guarded(true),
                     toolChoice: 'none' as const,
                     activeTools: [],
-                    instructions: `${options.instructions}\n${saveAttempted ? 'Conclusion saving was already attempted. Do not retry any saving tool. Answer with the available analysis and explain any save failure; do not claim the conclusions were saved.' : checkpoint?.stopped ? 'Execution budget exhausted or recovery stopped. Explain the interruption and which steps remain unfinished. Any SQL without a successful query result is unexecuted; do not present it as completed analysis. Do not call more tools.' : 'Tool budget exhausted. Answer from the available evidence and explain any unfinished work. Do not call more tools or claim unfinished work is complete.'}`,
+                    instructions: `${options.instructions}\n${finalAnswerInstruction}\n${saveAttempted ? 'Conclusion saving was already attempted. Do not retry any saving tool. Answer with the available analysis and explain any save failure; do not claim the conclusions were saved.' : checkpoint?.stopped ? 'Execution budget exhausted or recovery stopped. Explain the interruption and which steps remain unfinished. Any SQL without a successful query result is unexecuted; do not present it as completed analysis. Do not call more tools.' : 'Tool budget exhausted. Answer from the available evidence and explain any unfinished work. Do not call more tools or claim unfinished work is complete.'}`,
                 };
             }
             const blocked = steps
@@ -157,7 +160,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                     model: guarded(true),
                     toolChoice: 'none' as const,
                     activeTools: [],
-                    instructions: `${options.instructions}\nDo not call additional tools. Explain the last result and any unfinished work in the user's language. For pending approval refer to the Work card. Never claim an unverified change succeeded.`,
+                    instructions: `${options.instructions}\n${finalAnswerInstruction} Explain the last result in the user's language. For pending approval refer to the Work card. Never claim an unverified change succeeded.`,
                 };
             if (recovery?.kind === 'repair') retries++;
             if (options.singleTool) {
