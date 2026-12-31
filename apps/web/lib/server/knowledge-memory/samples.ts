@@ -12,7 +12,7 @@ const flagColumn = /^(?:is|has)_|_(?:flag|enabled)$/i;
 const businessValues =
     /^(?:paid|unpaid|pending|completed?|refunded|cancelled|canceled|success|failed|active|inactive|deleted|archived|shipped|approved|rejected|draft|internal|external|test|demo|trial|free|open|closed|published|new|processing|returned|delivered|valid|invalid|expired)$/i;
 
-function safeValue(column: string, literal: string) {
+export function safeValue(column: string, literal: string) {
     if (/^(?:true|false)$/i.test(literal)) return literal.toLowerCase();
     if (flagColumn.test(column) && /^[01]$/.test(literal)) return literal;
     if (statusColumn.test(column) && (/^[0-9]$/.test(literal) || (literal.startsWith("'") && literal.endsWith("'") && businessValues.test(literal.slice(1, -1))))) return literal;

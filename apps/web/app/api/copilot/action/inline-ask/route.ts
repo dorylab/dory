@@ -14,6 +14,7 @@ import type { ConnectionType } from '@dory/shared/types/connections';
 export const runtime = 'nodejs';
 
 type InlineAskRequestBody = {
+    tabId?: string;
     prompt?: string | null;
     clarification?: InlineAskInput['clarification'];
     editorSql?: string | null;
@@ -39,6 +40,7 @@ export const POST = withOrganizationPermission('work.write', async ({ req, organ
         }
 
         const input: InlineAskInput = {
+            tabId: body.tabId,
             prompt,
             clarification: body.clarification,
             editorSql: typeof body.editorSql === 'string' ? body.editorSql : '',
@@ -56,6 +58,7 @@ export const POST = withOrganizationPermission('work.write', async ({ req, organ
 
         return NextResponse.json({
             sql: result.fixedSql,
+            sqlDraftProof: result.sqlDraftProof,
             title: result.title,
             explanation: result.explanation,
             risk: result.risk,

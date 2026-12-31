@@ -68,7 +68,7 @@ export async function localDocument(tx: Tx, modelId: string, id: string) {
         })
         .from(knowledgeSources)
         .leftJoin(knowledgeConnectorItems, eq(knowledgeSources.id, knowledgeConnectorItems.knowledgeSourceId))
-        .where(and(eq(knowledgeSources.id, id), eq(knowledgeSources.knowledgeModelId, modelId)));
+        .where(and(eq(knowledgeSources.id, id), eq(knowledgeSources.knowledgeModelId, modelId), isNull(knowledgeSources.objectTarget)));
     if (!source) throw new Error('Knowledge source not found.');
     if (source.connectorId) throw new Error('Connector-managed knowledge sources are read-only.');
     return source;
@@ -141,6 +141,7 @@ export class KnowledgeDirectory {
                 .where(
                     and(
                         eq(knowledgeSources.organizationId, organizationId),
+                        isNull(knowledgeSources.objectTarget),
                         or(
                             isNotNull(knowledgeConnectorItems.connectorId),
                             sql`strpos(lower(${knowledgeSources.fileName}), ${term}) > 0`,

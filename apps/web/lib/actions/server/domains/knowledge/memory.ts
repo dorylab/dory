@@ -6,7 +6,11 @@ import { readConnection, readData } from '../../policies';
 import type { WebActionServices } from '../../types';
 import { claimSuggestion } from '@/lib/server/knowledge-memory/suggestions';
 import { repeatedCondition } from '@/lib/server/knowledge-memory/samples';
+import { detectSqlCorrection, suggestSqlCorrection } from '@/lib/server/knowledge-memory/sql-correction';
+import { readSqlDraftProof } from '@/lib/server/knowledge-memory/sql-draft';
+import { allowedSources } from '../../source-access';
 import { publishMemoryText } from '@dory/shared/types/knowledge-memory';
+import { objectTargetSchema } from './object-target';
 
 type Context = ActionContext<WebActionServices>;
 const read = {
@@ -92,8 +96,21 @@ export const memoryActions = [
     defineWebAction({
         ...write,
         id: 'knowledge.suggestMemory',
-        inputSchema: personal.extend({ sessionId: id, setIndex: z.int().nonnegative() }),
-        outputSchema: z.object({ key, text: content, revision: revision.nullable(), connectionId: id }).nullable(),
+        inputSchema: personal.extend({ sessionId: id, setIndex: z.int().nonnegative(), sqlDraftProof: z.string().max(100000).optional() }),
+        audit: { allowInputFields: ['connectionId', 'sessionId', 'setIndex'] },
+        outputSchema: z
+            .object({
+                key,
+                candidateId: id.optional(),
+                sourceKey: z.string().max(1024).optional(),
+                text: content,
+                connectionId: id,
+                revision: revision.nullable(),
+                target: objectTargetSchema.optional(),
+                knowledgeModelId: id.nullish(),
+                origin: z.enum(['sql', 'chat']).optional(),
+            })
+            .nullable(),
         handler: async (ctx, input) => {
             if (!memoryFeatures.sql || !ctx.access.permissions.sql.read) return null;
             const db = ctx.services.db,
@@ -104,9 +121,21 @@ export const memoryActions = [
             const first = await store.history({ ...owner, sessionId: input.sessionId, setIndex: input.setIndex, from, to, limit: 1 });
             const current = first.rows[0];
             if (!current || current.sessionId !== input.sessionId || current.setIndex !== input.setIndex || current.createdAt.getTime() < to.getTime() - 5 * 60000) return null;
-            const { rows } = await store.history({ ...owner, from, to, limit: 120 });
             const dialect = current.dialect ?? (await db.connections.getById(ctx.organizationId, input.connectionId))?.connection.type;
             if (!dialect) return null;
+            if (input.sqlDraftProof) {
+                const draft = await readSqlDraftProof(input.sqlDraftProof, owner, current);
+                if (!draft) return null;
+                const correction = await detectSqlCorrection(
+                    { connectionId: owner.connectionId, database: current.database, schema: draft.schema, dialect },
+                    draft.sql,
+                    current.sql,
+                );
+                const allowed = ctx.access.permissions.knowledge?.read ? allowedSources(ctx) : [];
+                if (!correction || !current.auditId) return null;
+                return suggestSqlCorrection(db, owner, correction, ctx.locale, ctx.services.analysisScope, allowed, 'sql:' + current.auditId);
+            }
+            const { rows } = await store.history({ ...owner, from, to, limit: 120 });
             const condition = await repeatedCondition(rows, current, dialect);
             return condition ? claimSuggestion(db, owner, condition, 86400000) : null;
         },

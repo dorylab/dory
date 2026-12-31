@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState, Activity, useCallback, useEffect } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { applySqlDraftAtom } from '../../memory-run';
 import { X } from 'lucide-react';
 
 import { useChatSessions } from '../../../chatbot/core/session-controller';
@@ -230,7 +231,8 @@ export default function CopilotPanel({ tabs, activeTabId, activeTab, updateTab, 
         return actionInput.lastExecution.sql.trim() ? actionRequest : null;
     }, [actionInput, actionRequest, tabId]);
 
-    type ApplySqlMeta = { intent?: ActionIntent; risk?: ActionResult['risk']; originalSql?: string; operation?: 'apply' | 'undo' };
+    const applyDraft = useSetAtom(applySqlDraftAtom);
+    type ApplySqlMeta = { intent?: ActionIntent; risk?: ActionResult['risk']; originalSql?: string; operation?: 'apply' | 'undo'; sqlDraftProof?: string };
 
     const applySqlToEditor = useCallback(
         (sql: string, meta?: ApplySqlMeta) => {
@@ -273,9 +275,10 @@ export default function CopilotPanel({ tabs, activeTabId, activeTab, updateTab, 
                 updateTab(activeTabId, { content: nextSql }, { immediate: true });
             }
 
+            applyDraft({ tabId: activeTab.tabId, sql, editor: nextSql, proof: meta?.sqlDraftProof, schema: activeSchema });
             return { previousSql };
         },
-        [activeTab, activeTabId, editorRef, tabContent, updateTab],
+        [activeTab, activeTabId, editorRef, tabContent, updateTab, applyDraft, activeSchema],
     );
 
     const handleActionExecuted = useCallback(({ intent }: { intent: ActionIntent; result: ActionResult }) => {

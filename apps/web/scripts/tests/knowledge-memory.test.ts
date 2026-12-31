@@ -9,12 +9,13 @@ import { definitionQuestion, reviewKnowledgeDefinitions } from '../../lib/server
 import { authorizeSourceAction } from '../../lib/actions/server/source-access';
 
 const owner = { organizationId: 'org', userId: 'a', connectionId: 'orders' };
-const scope = { ...owner, includePersonal: true, includeTeam: true, allowedConnectionIds: ['orders', 'sales'] };
+const scope = { ...owner, includePersonal: true, includeTeam: true, allowedConnectionIds: ['orders', 'sales'], modelIds: ['finance'] };
 function fakeStore() {
     const claimed = new Set<string>();
     const reads: MemoryScope[] = [];
     const db = {
         knowledge: {
+            objects: { readContext: async () => ({ documents: [], memories: [] }) },
             listModels: async () => [
                 { id: 'finance', dataSources: [{ connectionId: 'orders' }] },
                 { id: 'growth', dataSources: [{ connectionId: 'orders' }, { connectionId: 'other' }] },

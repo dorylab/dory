@@ -7,6 +7,7 @@ import { hydrateActionContext } from './hydrate-action-context';
 import { executeGenerateSql } from './quick-actions/generate-sql/executor';
 import type { WorkbenchActor } from '@/lib/server/workbench-knowledge';
 import type { ActionContext } from '../types';
+import { withSqlDraftProof } from '@/lib/server/knowledge-memory/sql-draft';
 
 type InlineAskTableRef = {
     database?: string | null;
@@ -15,6 +16,7 @@ type InlineAskTableRef = {
 };
 
 export type InlineAskInput = {
+    tabId?: string;
     prompt: string;
     clarification?: import('../types').ClarificationReply;
     editorSql: string;
@@ -55,5 +57,6 @@ function toInlineAskActionContext(input: InlineAskInput, options: InlineAskIdent
 
 export async function runInlineAskSqlGeneration(input: InlineAskInput, options: InlineAskIdentity) {
     const ctx = await hydrateActionContext(toInlineAskActionContext(input, options), options.actor);
-    return withSqlMemoryReview(ctx, input.clarification, executeGenerateSql);
+    const result = await withSqlMemoryReview(ctx, input.clarification, executeGenerateSql);
+    return options.actor?.actor.type === 'user' ? withSqlDraftProof(ctx, input.tabId, result) : result;
 }

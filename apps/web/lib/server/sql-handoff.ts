@@ -143,7 +143,7 @@ export async function originalForEdit(db: DBService, owner: Owner, input: { work
     const resolve = await workOriginals(db, owner, input.chatId, input.workId, scope);
     const original = await resolve(input.sourceArtifactId);
     if (input.sourceMessageId && input.sourceMessageId !== original.sourceMessageId) denied();
-    return original;
+    return { ...original, scope };
 }
 
 async function reportOriginal(db: DBService, owner: Owner, document: ReportDocument, sourceArtifactId: string, workId: string) {

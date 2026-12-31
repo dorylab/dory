@@ -55,7 +55,16 @@ export type ParsedArgs =
     | { command: 'runtime'; options: RuntimeOptions }
     | { command: 'mcp-serve'; options: ServeOptions }
     | ({ command: 'mcp-token'; action: 'create' | 'revoke' | 'list'; id?: string; name?: string; scopes?: string[] } & ProfileOptions)
-    | { command: 'memory-read'; connectionId: string; url?: string; configPath?: string; cursor?: string; maxChars?: number }
+    | {
+          command: 'memory-read';
+          connectionId: string;
+          url?: string;
+          configPath?: string;
+          cursor?: string;
+          maxChars?: number;
+          workId?: string;
+          target?: { database: string; schema?: string; table?: string; catalog?: string; objectType?: 'view' };
+      }
     | { command: 'mcp-bridge' | 'mcp-login' | 'mcp-logout' | 'mcp-status'; url?: string; clientName?: string; configPath?: string; localAi?: boolean; personalMemory?: boolean };
 
 export function readOption(args: string[], name: string) {
@@ -197,8 +206,20 @@ export function parseArgs(argv: string[]): ParsedArgs {
         if (maxChars !== undefined && (!Number.isInteger(maxChars) || maxChars < 2 || maxChars > 20_000)) throw new Error('Use --max-chars between 2 and 20000.');
         if (profileOptions.data || profileOptions.pglitePath || profileOptions.databaseUrl || profileOptions.userDataDir)
             throw new Error('Memory uses an authenticated MCP endpoint. Specify --url <dory-origin>.');
+        const workId = readOption(argv, '--work-id')?.trim();
+        const database = readOption(argv, '--database');
+        const schema = readOption(argv, '--schema');
+        const table = readOption(argv, '--table');
+        const catalog = readOption(argv, '--catalog');
+        const view = readOption(argv, '--view');
+        if ((schema || table || view || catalog) && !database) throw new Error('Specify --database for object memory.');
+        if (table && view) throw new Error('Choose --table or --view.');
         return {
             command: 'memory-read',
+            ...(workId && { workId }),
+            ...(database && {
+                target: { database, ...(schema && { schema }), ...(catalog && { catalog }), ...(table && { table }), ...(view && { table: view, objectType: 'view' as const }) },
+            }),
             url: readOption(argv, '--url') ?? readOption(argv, '-u'),
             configPath,
             connectionId,

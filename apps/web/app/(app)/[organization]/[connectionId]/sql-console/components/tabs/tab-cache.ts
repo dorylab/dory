@@ -49,6 +49,7 @@ function normalizeCachedTab(value: unknown): UITabPayload | null {
                 value.activeSubTab === 'overview' ||
                 value.activeSubTab === 'data' ||
                 value.activeSubTab === 'structure' ||
+                value.activeSubTab === 'knowledge' ||
                 value.activeSubTab === 'indexes' ||
                 value.activeSubTab === 'stats'
                     ? value.activeSubTab

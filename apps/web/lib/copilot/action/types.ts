@@ -2,7 +2,7 @@ import { ConnectionDialect } from '@dory/shared';
 import { Locale } from '@dory/i18n/routing';
 
 import type { NextRequest } from 'next/server';
-import type { MemoryDocument } from '@dory/shared/types/knowledge-memory';
+import type { ContextDocument } from '@/lib/server/knowledge-memory/context';
 import type { WorkbenchEvidence } from '@/lib/server/workbench-knowledge';
 import type { KnowledgeCitation } from '@dory/shared/types/knowledge-citation';
 
@@ -16,7 +16,7 @@ export type ActionContext = {
     sql: string;
     req?: NextRequest;
     knowledge?: WorkbenchEvidence[];
-    memory?: MemoryDocument[];
+    memory?: ContextDocument[];
     instruction?: string;
     database?: string;
     activeSchema?: string;
@@ -37,6 +37,7 @@ export type ActionContext = {
 export type ClarificationReply = { answer: string; choices?: string[] };
 
 export type ActionResult = {
+    sqlDraftProof?: string;
     title: string;
     explanation: string;
     fixedSql: string;

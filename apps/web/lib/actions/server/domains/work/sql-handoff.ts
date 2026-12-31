@@ -4,6 +4,8 @@ import { buildResultSetPreview } from '@dory/resultset';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
 import { z } from 'zod';
 import { runReadonlySqlOperation } from '@/lib/ai/tools/dory-tool-operations';
+import { memoryFeatures } from '@/lib/server/knowledge-memory/features';
+import { detectSqlCorrection, suggestSqlCorrection } from '@/lib/server/knowledge-memory/sql-correction';
 import { editTabId, getSqlHandoff, listSqlHandoffHistory, originalForEdit, prepareSqlHandoff, prepareSqlHandoffSchema } from '@/lib/server/sql-handoff';
 import { defineWebAction } from '../../define-web-action';
 import { actionOperationContext } from '../../operation-context';
@@ -26,14 +28,44 @@ function checkAccess(ctx: Context, connectionId: string, report: boolean) {
     const allowed = allowedSources(ctx);
     if ((report && !ctx.access.permissions.report?.read) || (allowed && !allowed.includes(connectionId))) throw new DatabaseError('SQL_HANDOFF_FORBIDDEN', 403);
 }
-const statement = z.object({ setIndex: z.number().int(), sessionId: id, sqlText: z.string(), limited: z.boolean(), rowCount: z.number() }).passthrough();
+const statement = z
+    .object({ setIndex: z.number().int(), sessionId: id, sqlText: z.string(), limited: z.boolean(), rowCount: z.number(), status: z.literal('success') })
+    .passthrough();
+
+async function suggestCorrection(ctx: Context, source: Awaited<ReturnType<typeof originalForEdit>>, sql: string) {
+    if (
+        !memoryFeatures.sql ||
+        source.scope.knowledgeMode === 'none' ||
+        !ctx.services.req ||
+        ctx.runtime === 'headless' ||
+        ctx.actor.type !== 'user' ||
+        ctx.actor.id !== ctx.userId ||
+        !ctx.access.isMember ||
+        !ctx.access.permissions.data?.read
+    )
+        return null;
+    const { connectionId, database } = source.pointer;
+    const db = ctx.services.db;
+    const dialect = (await db.connections.getById(ctx.organizationId, connectionId))?.connection.type;
+    if (!dialect) return null;
+    const correction = await detectSqlCorrection({ connectionId, database, dialect }, source.pointer.sql, sql);
+    const allowed = ctx.access.permissions.knowledge?.read ? allowedSources(ctx) : [];
+    return correction && source.sourceMessageId ? suggestSqlCorrection(db, user(ctx), correction, ctx.locale, source.scope, allowed, 'handoff:' + source.sourceMessageId) : null;
+}
 const run = defineWebAction({
     ...common,
     id: 'work.runHandoffSql',
     kind: 'command',
     risk: 'write',
     requiresConfirmation: false,
-    inputSchema: z.object({ workId: id, chatId: id, sourceMessageId: id.optional(), sourceArtifactId: id, sql: z.string().trim().min(1).max(100000) }),
+    inputSchema: z.object({
+        workId: id,
+        chatId: id,
+        sourceMessageId: id.optional(),
+        sourceArtifactId: id,
+        sql: z.string().trim().min(1).max(100000),
+        partialSelection: z.boolean().optional(),
+    }),
     outputSchema: z.custom<SqlHandoffRun>(),
     handler: async (ctx, input) => {
         const source = await originalForEdit(ctx.services.db, user(ctx), input);
@@ -50,7 +82,13 @@ const run = defineWebAction({
         const queryResultSets = z.array(statement).min(1).parse(output.queryResultSets);
         const tabId = editTabId(source.pointer);
         const saved = await ctx.services.db.works.saveSqlSnapshot(input.workId, { ...output, session: { ...output.session, tabId }, queryResultSets });
+        // The private candidate has a separate store. Never append it to the result snapshot.
+        const memorySuggestion =
+            queryResultSets.length === 1 && !input.partialSelection && !ctx.signal?.aborted
+                ? await suggestCorrection(ctx, source, queryResultSets[0].sqlText).catch(() => null)
+                : null;
         return {
+            memorySuggestion,
             original: source.pointer,
             sourceMessageId: source.sourceMessageId!,
             results: queryResultSets.map((set, index) => {

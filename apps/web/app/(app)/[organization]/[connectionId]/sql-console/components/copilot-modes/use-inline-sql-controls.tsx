@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef } from 'react';
-import { useAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
+import { applySqlDraftAtom } from '../../memory-run';
 import { useTranslations } from 'next-intl';
 import type { ConnectionType } from '@dory/shared/types/connections';
 import { DEFAULT_INLINE_SQL_ASK_STATE, inlineSqlAskByTabAtom, type EditorSelectionRange } from '../../sql-console.store';
@@ -117,6 +118,7 @@ export function useInlineSqlControls({
 }: Props) {
     const t = useTranslations('SqlConsole');
     const [inlineAskByTab, setInlineAskByTab] = useAtom(inlineSqlAskByTabAtom);
+    const applyDraft = useSetAtom(applySqlDraftAtom);
     const { generateSqlFromPrompt, needsSetup, canManage, consentRequired, clearSetup } = useSqlInlineAskAI();
     const saved = activeTab?.tabType === 'sql' ? inlineAskByTab[activeTab.tabId] : undefined;
     const inlineAskState = saved?.scopeKey === scopeKey ? saved : DEFAULT_INLINE_SQL_ASK_STATE;
@@ -254,6 +256,7 @@ export function useInlineSqlControls({
             const nextSql = editorRef.current?.insertContentWithUndo(generatedBlock, activeTab.tabId) ?? `${getSqlText()}${generatedBlock}`;
             editorRef.current?.flushSave(activeTab.tabId);
             onInsert(activeTab.tabId, nextSql);
+            applyDraft({ tabId: activeTab.tabId, sql: generatedBlock, editor: nextSql, proof: generated.sqlDraftProof, schema: activeSchema });
 
             updateInlineAskState({
                 mode: 'sql',
@@ -293,6 +296,7 @@ export function useInlineSqlControls({
         t,
         updateInlineAskState,
         onInsert,
+        applyDraft,
         enabled,
         snapshot,
     ]);

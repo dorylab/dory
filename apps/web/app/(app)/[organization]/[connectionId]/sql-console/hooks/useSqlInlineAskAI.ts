@@ -51,6 +51,7 @@ export function useSqlInlineAskAI() {
                 },
                 body: JSON.stringify({
                     prompt: trimmedPrompt,
+                    tabId: input.tabId,
                     clarification: input.clarification,
                     editorSql: copilotEnvelope.surface === 'sql' ? copilotEnvelope.context.draft.editorText : '',
                     database,
@@ -70,6 +71,7 @@ export function useSqlInlineAskAI() {
 
             const data = (await res.json().catch(() => null)) as {
                 sql?: string | null;
+                sqlDraftProof?: string;
                 explanation?: string;
                 needsClarification?: boolean;
                 choices?: string[];

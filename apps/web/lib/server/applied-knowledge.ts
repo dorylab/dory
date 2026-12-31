@@ -85,7 +85,11 @@ export async function checkKnowledgeClaims(db: DBService, input: KnowledgeUseCon
     for (const { ref, sourceVersion, reason, setIndex } of claims) {
         if (checked.some(item => item.ref === ref && item.setIndex === setIndex)) continue;
         const read = events.find(event => isTurnRead(event, turn) && event.outputSummary?.ref === ref && event.outputSummary.sourceVersion === sourceVersion);
-        if (!read) throw new DatabaseError('Read the cited document version in this turn before using it in a query.', 409);
+        if (!read)
+            throw new DatabaseError(
+                'TOOL_INPUT_INVALID: usedKnowledgeRefs must match an exact ref and sourceVersion read this turn. The query has not run. Read the applicable asset first. For object documentation or Memory alone, retry with usedKnowledgeRefs: [] and knowledgeNotUsedReason: "No versioned asset applied". Never invent a ref.',
+                409,
+            );
         const current = await currentDefinition(db, input, read);
         if (!current) {
             throw new DatabaseError('The definition changed or is unavailable for this connection. Re-read applicable knowledge before running the query.', 409);

@@ -6,6 +6,8 @@ import { ReactNode } from 'react';
 import Image from 'next/image';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { DropdownMenuItem } from '@/registry/new-york-v4/ui/dropdown-menu';
+import type { Candidate } from '@dory/shared/types/knowledge-candidate';
+import { CandidateCard } from '@/components/knowledge/candidate-card';
 import { MemoryFeedback } from '@/components/knowledge/memory-feedback';
 import type { ChartOverride } from '@dory/shared/types/chat-chart';
 import type { UIMessage } from 'ai';
@@ -83,6 +85,7 @@ export function chatMessageRows(messages: UIMessage[], busy: boolean) {
 type MessageRendererProps = {
     tools?: ReturnType<typeof buildToolCompatibilityIndex>;
     memoryConnections?: string[] | null;
+    candidates?: Candidate[];
     sessionId?: string | null;
     onChartUpdated?: (toolCallId: string, entry: ChartOverride) => void;
     message: UIMessage;
@@ -109,6 +112,7 @@ const MessageRenderer = ({
     tools,
     message,
     memoryConnections,
+    candidates,
     userAttachment,
     approval,
     sessionId,
@@ -736,6 +740,13 @@ const MessageRenderer = ({
                     </MessageContent>
                 </Message>
             </ChatReportContext.Provider>
+            {assistantMessage &&
+                candidates?.map(
+                    candidate =>
+                        (!candidate.connectionId || (memoryConnections !== null && (!memoryConnections || memoryConnections.includes(candidate.connectionId)))) && (
+                            <CandidateCard key={candidate.id} candidate={candidate} />
+                        ),
+                )}
             {isLatestAssistant && !isStreaming && status !== 'error' && memoryConnections !== null && <MemoryFeedback messageId={message.id} connections={memoryConnections} />}
         </div>
     );

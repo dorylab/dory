@@ -1,8 +1,9 @@
-import { and, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notExists, notInArray, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { schema } from '@dory/database/schema';
 import type { AnonymousOwnershipMigration } from './types';
 
-const tables = ['connections', 'connectionIdentities', 'tabs', 'syncOperations', 'knowledgeMemories'];
+const tables = ['connections', 'connectionIdentities', 'tabs', 'syncOperations', 'knowledgeMemories', 'knowledgeObjectBindings', 'knowledgeObjectMemories', 'knowledgeCandidates'];
 
 function buildImportedConnectionName(baseName: string, occupiedNames: Set<string>) {
     const normalizedBaseName = baseName.trim() || 'Imported connection';
@@ -71,6 +72,49 @@ export const connectionsAnonymousOwnershipMigration: AnonymousOwnershipMigration
 
         const connectionIds = sourceConnections.map(connection => connection.id);
 
+        // Never broaden a model-scoped suggestion during a guest upgrade. Only
+        // an unbound suggestion can move with its connection between workspaces.
+        const candidate = schema.knowledgeCandidates;
+        const existingCandidate = alias(candidate, 'destination_candidate');
+        const sameWorkspace = params.sourceOrganizationId === params.targetOrganizationId;
+        const movedCandidates = await tx
+            .update(candidate)
+            .set({ organizationId: params.targetOrganizationId, userId: params.newUserId })
+            .where(
+                and(
+                    eq(candidate.organizationId, params.sourceOrganizationId),
+                    eq(candidate.userId, params.anonymousUserId),
+                    or(
+                        and(
+                            inArray(candidate.connectionId, connectionIds),
+                            sameWorkspace ? undefined : and(isNull(candidate.knowledgeModelId), isNull(candidate.sourceModelId), isNull(candidate.receipt)),
+                        ),
+                        sameWorkspace ? eq(candidate.kind, 'preference') : undefined,
+                    ),
+                    notExists(
+                        tx
+                            .select({ id: existingCandidate.id })
+                            .from(existingCandidate)
+                            .where(
+                                and(
+                                    eq(existingCandidate.organizationId, params.targetOrganizationId),
+                                    eq(existingCandidate.userId, params.newUserId),
+                                    or(
+                                        and(eq(existingCandidate.preferenceKey, candidate.preferenceKey), eq(existingCandidate.status, 'applied')),
+                                        and(
+                                            eq(existingCandidate.ruleHash, candidate.ruleHash),
+                                            eq(existingCandidate.connectionId, candidate.connectionId),
+                                            eq(existingCandidate.objectTarget, candidate.objectTarget),
+                                            sql`${existingCandidate.knowledgeModelId} IS NOT DISTINCT FROM ${candidate.knowledgeModelId}`,
+                                        ),
+                                    ),
+                                ),
+                            ),
+                    ),
+                ),
+            )
+            .returning({ id: candidate.id });
+
         let connectionsMoved = 0;
         if (params.sourceOrganizationId !== params.targetOrganizationId && connectionIds.length > 0) {
             const movedConnections = await tx
@@ -97,6 +141,7 @@ export const connectionsAnonymousOwnershipMigration: AnonymousOwnershipMigration
         // Only the authenticated guest's private document follows a live native
         // connection. Team documents, plugin sources, authors and tokens stay put.
         let personalMemoriesMoved = 0;
+        let objectMemoriesMoved = 0;
         if (connectionIds.length > 0) {
             const memories = schema.knowledgeMemories;
             const existing = tx
@@ -116,6 +161,70 @@ export const connectionsAnonymousOwnershipMigration: AnonymousOwnershipMigration
                 )
                 .returning({ id: memories.id });
             personalMemoriesMoved = moved.length;
+
+            // Knowledge bases stay with their workspace. Never turn a scoped
+            // rule into a general one when a connection changes organizations.
+            const rules = schema.knowledgeObjectMemories;
+            const destination = alias(rules, 'destination_rule');
+            const duplicates = tx
+                .select({ id: destination.id })
+                .from(destination)
+                .where(
+                    and(
+                        eq(destination.organizationId, params.targetOrganizationId),
+                        eq(destination.userId, params.newUserId),
+                        eq(destination.visibility, 'personal'),
+                        eq(destination.connectionId, rules.connectionId),
+                        eq(destination.objectTarget, rules.objectTarget),
+                        sql`${destination.knowledgeModelId} IS NOT DISTINCT FROM ${rules.knowledgeModelId}`,
+                        eq(destination.ruleHash, rules.ruleHash),
+                    ),
+                );
+            const transferred = await tx
+                .update(rules)
+                .set({ organizationId: params.targetOrganizationId, userId: params.newUserId, updatedAt: rules.updatedAt })
+                .where(
+                    and(
+                        eq(rules.organizationId, params.sourceOrganizationId),
+                        eq(rules.userId, params.anonymousUserId),
+                        eq(rules.visibility, 'personal'),
+                        inArray(rules.connectionId, connectionIds),
+                        params.sourceOrganizationId === params.targetOrganizationId ? undefined : isNull(rules.knowledgeModelId),
+                        notExists(duplicates),
+                    ),
+                )
+                .returning({ id: rules.id });
+            objectMemoriesMoved = transferred.length;
+            // A binding is meaningful only in its original knowledge base. Keep
+            // the destination user's existing entries (including removals).
+            if (params.sourceOrganizationId === params.targetOrganizationId) {
+                const entries = schema.knowledgeObjectBindings;
+                const existing = alias(entries, 'destination_entry');
+                await tx
+                    .update(entries)
+                    .set({ userId: params.newUserId })
+                    .where(
+                        and(
+                            eq(entries.organizationId, params.sourceOrganizationId),
+                            eq(entries.userId, params.anonymousUserId),
+                            inArray(entries.connectionId, connectionIds),
+                            notExists(
+                                tx
+                                    .select({ id: existing.id })
+                                    .from(existing)
+                                    .where(
+                                        and(
+                                            eq(existing.organizationId, params.targetOrganizationId),
+                                            eq(existing.userId, params.newUserId),
+                                            eq(existing.knowledgeModelId, entries.knowledgeModelId),
+                                            eq(existing.connectionId, entries.connectionId),
+                                            eq(existing.objectTarget, entries.objectTarget),
+                                        ),
+                                    ),
+                            ),
+                        ),
+                    );
+            }
         }
 
         const sourceIdentities =
@@ -191,6 +300,8 @@ export const connectionsAnonymousOwnershipMigration: AnonymousOwnershipMigration
                 connectionsMoved,
                 connectionIdentitiesMoved,
                 personalMemoriesMoved,
+                objectMemoriesMoved,
+                candidatesMoved: movedCandidates.length,
                 tabsMoved,
                 syncOperationsMoved,
             },

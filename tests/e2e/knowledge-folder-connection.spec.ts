@@ -108,7 +108,7 @@ test('local folder connections sync nested Markdown, preserve IDs and expose onl
         await manage(basename(folder));
         await source.getByRole('link', { name: 'View in documents' }).click();
         await expect(tree.getByRole('button', { name: 'Actions for ' + secondName })).toBeVisible();
-        const search = page.getByRole('searchbox', { name: 'Search knowledge bases, files or queries' });
+        const search = page.getByRole('searchbox', { name: 'Search knowledge bases, files, tables or queries' });
         await search.fill('other.md');
         await expect(tree.getByRole('button').filter({ hasText: model.name + ' / other.md' })).toBeVisible();
         await expect(tree).toContainText(secondName + ' / other.md');

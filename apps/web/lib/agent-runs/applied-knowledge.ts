@@ -13,7 +13,7 @@ export const usedKnowledgeRefs = z
     .max(12)
     .optional()
     .describe(
-        'Only versioned definitions actually used in this query. Copy ref and sourceVersion from the current read. State the applied rule in the user’s language. For a batch, specify the zero-based result set index for every use.',
+        'Copy exact ref and sourceVersion pairs only from assets or rules read this turn and used in this query. Object documentation and Memory have no such pair. For those alone use []. State the applied rule in the user’s language. For a batch, specify the zero-based result set index for every use.',
     );
 
 const applied = z.object({

@@ -164,27 +164,30 @@ test('rejects local Codex Agent commands', () => {
 });
 
 test('parses local runtime commands', () => {
-    assert.deepEqual(parseArgs(['runtime', 'run', '--data', 'standalone', '--config', '/tmp/runtime.json', '--codex-agent', '--url', 'https://dory.test', '--codex-config', '/tmp/mcp.json']), {
-        command: 'runtime',
-        options: {
-            action: 'run',
-            serviceConfigPath: '/tmp/runtime.json',
-            codexAgent: true,
-            url: 'https://dory.test',
-            name: undefined,
-            codexConfigPath: '/tmp/mcp.json',
-            mcpHttp: false,
-            host: '127.0.0.1',
-            port: undefined,
-            origin: undefined,
-            token: undefined,
-            allowRemote: false,
-            data: 'standalone',
-            userDataDir: undefined,
-            pglitePath: undefined,
-            databaseUrl: undefined,
+    assert.deepEqual(
+        parseArgs(['runtime', 'run', '--data', 'standalone', '--config', '/tmp/runtime.json', '--codex-agent', '--url', 'https://dory.test', '--codex-config', '/tmp/mcp.json']),
+        {
+            command: 'runtime',
+            options: {
+                action: 'run',
+                serviceConfigPath: '/tmp/runtime.json',
+                codexAgent: true,
+                url: 'https://dory.test',
+                name: undefined,
+                codexConfigPath: '/tmp/mcp.json',
+                mcpHttp: false,
+                host: '127.0.0.1',
+                port: undefined,
+                origin: undefined,
+                token: undefined,
+                allowRemote: false,
+                data: 'standalone',
+                userDataDir: undefined,
+                pglitePath: undefined,
+                databaseUrl: undefined,
+            },
         },
-    });
+    );
     assert.deepEqual(parseArgs(['runtime', 'status']).command, 'runtime');
     assert.deepEqual(parseArgs(['runtime', 'restart']).command, 'runtime');
     assert.deepEqual(parseArgs(['runtime', 'stop']).command, 'runtime');
@@ -192,27 +195,46 @@ test('parses local runtime commands', () => {
 });
 
 test('parses local runtime install capabilities', () => {
-    assert.deepEqual(parseArgs(['runtime', 'install', '--codex-agent', '--url', 'https://dory.test', '--name', 'Work Mac', '--mcp-http', '--host', '0.0.0.0', '--port', '3318', '--allow-remote', '--token', 'dory_mcp_token']), {
-        command: 'runtime',
-        options: {
-            action: 'install',
-            serviceConfigPath: undefined,
-            codexAgent: true,
-            url: 'https://dory.test',
-            name: 'Work Mac',
-            codexConfigPath: undefined,
-            mcpHttp: true,
-            host: '0.0.0.0',
-            port: 3318,
-            origin: undefined,
-            token: 'dory_mcp_token',
-            allowRemote: true,
-            data: undefined,
-            userDataDir: undefined,
-            pglitePath: undefined,
-            databaseUrl: undefined,
+    assert.deepEqual(
+        parseArgs([
+            'runtime',
+            'install',
+            '--codex-agent',
+            '--url',
+            'https://dory.test',
+            '--name',
+            'Work Mac',
+            '--mcp-http',
+            '--host',
+            '0.0.0.0',
+            '--port',
+            '3318',
+            '--allow-remote',
+            '--token',
+            'dory_mcp_token',
+        ]),
+        {
+            command: 'runtime',
+            options: {
+                action: 'install',
+                serviceConfigPath: undefined,
+                codexAgent: true,
+                url: 'https://dory.test',
+                name: 'Work Mac',
+                codexConfigPath: undefined,
+                mcpHttp: true,
+                host: '0.0.0.0',
+                port: 3318,
+                origin: undefined,
+                token: 'dory_mcp_token',
+                allowRemote: true,
+                data: undefined,
+                userDataDir: undefined,
+                pglitePath: undefined,
+                databaseUrl: undefined,
+            },
         },
-    });
+    );
 });
 
 test('parses MCP token create scopes', () => {
@@ -246,6 +268,15 @@ test('parses local AI bridge login scope flag', () => {
 });
 
 test('memory read uses a connection and bridge credentials, never storage identity', () => {
+    const scoped = parseArgs(['memory', 'read', '--connection', 'a', '--work-id', 'work', '--database', 'store', '--schema', 'web', '--table', 'orders']);
+    assert.ok(scoped.command === 'memory-read');
+    assert.equal(scoped.workId, 'work');
+    assert.deepEqual(scoped.target, { database: 'store', schema: 'web', table: 'orders' });
+    const view = parseArgs(['memory', 'read', '--connection', 'a', '--catalog', 'warehouse', '--database', 'store', '--view', 'summary']);
+    assert.ok(view.command === 'memory-read');
+    assert.deepEqual(view.target, { catalog: 'warehouse', database: 'store', table: 'summary', objectType: 'view' });
+    assert.throws(() => parseArgs(['memory', 'read', '--connection', 'a', '--database', 'store', '--table', 'orders', '--view', 'summary']), /--table or --view/);
+    assert.throws(() => parseArgs(['memory', 'read', '--connection', 'a', '--table', 'orders']), /--database/);
     assert.deepEqual(parseArgs(['memory', 'read', '--url', 'https://dory.test', '--connection', 'a', '--cursor', 'page2', '--max-chars', '500']), {
         command: 'memory-read',
         connectionId: 'a',

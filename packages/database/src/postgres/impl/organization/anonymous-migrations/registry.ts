@@ -60,7 +60,7 @@ export const anonymousOwnershipNoMigratePolicies: AnonymousOwnershipTablePolicy[
 // inventory explicit so a new ownership-scoped table requires a policy decision.
 const sourceScopedResources = [
     {
-        tables: ['knowledgeMemoryClaims'],
+        tables: ['knowledgeMemoryClaims', 'knowledgeCandidateDecisions'],
         reason: 'Suggestion and learning tokens are valid only for their original workspace, connection and user.',
     },
     {

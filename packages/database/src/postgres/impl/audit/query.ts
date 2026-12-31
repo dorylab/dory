@@ -461,7 +461,9 @@ export class PgAuditQueryRepository {
 }
 
 export type MemoryHistoryRow = {
+    auditId?: string;
     sessionId: string;
+    tabId?: string | null;
     setIndex: number;
     sql: string;
     database: string | null;
@@ -501,6 +503,7 @@ export async function memoryHistory(db: Pick<PostgresDBClient, 'select'>, input:
         .select({
             id: queryAudit.id,
             sessionId: sql<string>`${queryAudit.queryId}`,
+            tabId: queryAudit.tabId,
             sql: queryAudit.sqlText,
             database: queryAudit.databaseName,
             dialect: sql<string | null>`${queryAudit.extraJson}->>'driverType'`,
@@ -569,5 +572,10 @@ export async function memoryHistory(db: Pick<PostgresDBClient, 'select'>, input:
 
     const end = rows[limit - 1];
     const nextCursor = rows.length > limit && end ? Buffer.from(JSON.stringify([end.timestamp, end.id])).toString('base64url') : null;
-    return { rows: rows.slice(0, limit).map(({ sessionId, sql, database, dialect, createdAt }) => ({ sessionId, setIndex: 0, sql, database, dialect, createdAt })), nextCursor };
+    return {
+        rows: rows
+            .slice(0, limit)
+            .map(({ id, sessionId, tabId, sql, database, dialect, createdAt }) => ({ auditId: id, sessionId, tabId, setIndex: 0, sql, database, dialect, createdAt })),
+        nextCursor,
+    };
 }

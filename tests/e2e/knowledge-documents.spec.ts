@@ -168,7 +168,7 @@ test('shared rules and optional document templates', async ({ page, request }) =
         await expect(editor.getByRole('combobox')).toHaveCount(0);
         await expect(editor.getByLabel('Markdown content')).toHaveValue(/已验证查询/);
         await page.goto(url);
-        const search = page.getByRole('searchbox', { name: 'Search knowledge bases, files or queries' });
+        const search = page.getByRole('searchbox', { name: 'Search knowledge bases, files, tables or queries' });
         for (const term of ['rules.md', 'Analysis rules']) {
             await search.fill(term);
             await expect(
@@ -266,7 +266,9 @@ test('switches knowledge bases, protects edits and resolves global search result
         const otherModel = tree.getByRole('button', { name: b!.name, exact: true }).locator('xpath=ancestor::li[1]');
         await expect(otherModel.getByRole('button', { name: 'RULES.md', exact: true })).toBeVisible();
         const entries = otherModel.locator(':scope > ul > li');
-        await expect(entries.first()).toContainText('Verified Queries');
+        await expect(entries.nth(0)).toContainText('Data dictionary');
+        await expect(otherModel.getByRole('button', { name: 'Memory', exact: true })).toHaveCount(0);
+        await expect(entries.nth(1)).toContainText('Verified Queries');
         await expect(page).toHaveURL(new RegExp(a!.id));
         await tree.getByRole('button', { name: 'Collapse ' + b!.name, exact: true }).click();
         await page.getByRole('button', { name: 'Actions for RULES.md' }).click();
@@ -283,7 +285,7 @@ test('switches knowledge bases, protects edits and resolves global search result
         await expect(page).toHaveURL(new RegExp(b!.id));
         await page.goto('/' + org + '/knowledge');
         await expect(page).toHaveURL(new RegExp(b!.id));
-        const search = page.getByRole('searchbox', { name: 'Search knowledge bases, files or queries' });
+        const search = page.getByRole('searchbox', { name: 'Search knowledge bases, files, tables or queries' });
         await search.fill(term + '.md');
         const files = tree.getByRole('button').filter({ hasText: term + '.md' });
         await expect(files).toHaveCount(2);

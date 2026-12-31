@@ -7,10 +7,11 @@ import type {
     SchemaEvidence,
     KnowledgeInspection,
 } from '@dory/shared/types/knowledge-document-draft';
+import type { KnowledgeTarget, ObjectMemory } from '@dory/shared/types/knowledge-object';
 import { newEntityId } from '@dory/shared/id';
 import { sql } from 'drizzle-orm';
 import type { SyncRule } from '@dory/shared/utils/knowledge-sync-selection';
-import { type AnyPgColumn, check, index, integer, jsonb, pgTable, pgView, foreignKey, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, check, index, integer, jsonb, pgTable, pgView, foreignKey, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { savedQueries, type SnapshotQueryContext } from './saved-queries';
 import { connections } from './connections';
@@ -290,6 +291,9 @@ export const knowledgeSources = pgTable(
             .references(() => knowledgeModels.id, { onDelete: 'cascade' }),
         // Retain the source id when a native or installed connection is removed.
         connectionId: text('connection_id'),
+        // Only bound dictionary documents carry a target. schemaEvidence
+        // can describe several tables and is not an object identity.
+        objectTarget: jsonb('object_target').$type<Omit<KnowledgeTarget, 'connectionId'>>(),
         currentRevision: integer('current_revision'),
         folderId: text('folder_id').references(() => knowledgeFolders.id),
         generationBatchId: text('generation_batch_id').references(() => knowledgeDocumentBatches.id),
@@ -315,10 +319,90 @@ export const knowledgeSources = pgTable(
             sql`${table.systemRole} IS NULL OR (${table.systemRole} = 'analysis_rules' AND ${table.fileName} = 'RULES.md' AND ${table.format} = 'markdown' AND ${table.folderId} IS NULL AND ${table.connectionId} IS NULL)`,
         ),
         uniqueIndex('uidx_knowledge_sources_folder_file').on(table.knowledgeModelId, sql`coalesce(${table.folderId}, '')`, table.fileName),
+        uniqueIndex('uidx_knowledge_sources_object')
+            .on(table.knowledgeModelId, table.connectionId, table.objectTarget)
+            .where(sql`${table.objectTarget} IS NOT NULL`),
+        check(
+            'knowledge_object_document',
+            sql`${table.objectTarget} IS NULL OR (${table.connectionId} IS NOT NULL AND ${table.format} = 'markdown' AND ${table.systemRole} IS NULL AND ${table.folderId} IS NULL)`,
+        ),
         index('idx_knowledge_sources_org_model').on(table.organizationId, table.knowledgeModelId),
         index('idx_knowledge_sources_connection').on(table.connectionId),
     ],
 );
+
+// Entries outlive their last document or memory. A removed entry suppresses
+// implicit re-enrollment and can point to a detached Markdown document.
+export const knowledgeObjectBindings = pgTable(
+    'knowledge_object_bindings',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        organizationId: text('organization_id').notNull(),
+        knowledgeModelId: text('knowledge_model_id')
+            .notNull()
+            .references(() => knowledgeModels.id, { onDelete: 'cascade' }),
+        connectionId: text('connection_id').notNull(),
+        userId: text('user_id'),
+        objectTarget: jsonb('object_target').$type<Omit<KnowledgeTarget, 'connectionId'>>().notNull(),
+        removedAt: timestamp('removed_at', { withTimezone: true }),
+        previousSourceId: text('previous_source_id').references(() => knowledgeSources.id, { onDelete: 'set null' }),
+    },
+    t => [
+        check('knowledge_binding_previous_shared', sql`${t.previousSourceId} IS NULL OR ${t.userId} IS NULL`),
+        uniqueIndex('knowledge_binding_shared')
+            .on(t.organizationId, t.knowledgeModelId, t.connectionId, t.objectTarget)
+            .where(sql`${t.userId} IS NULL`),
+        uniqueIndex('knowledge_binding_personal')
+            .on(t.organizationId, t.knowledgeModelId, t.connectionId, t.userId, t.objectTarget)
+            .where(sql`${t.userId} IS NOT NULL`),
+    ],
+);
+
+// knowledgeModelId is an applicability restriction, never an owner. Deleting
+// a base must not turn its private rules into cross-base rules.
+export const knowledgeObjectMemories = pgTable(
+    'knowledge_object_memories',
+    {
+        id: text('id')
+            .primaryKey()
+            .$defaultFn(() => newEntityId()),
+        organizationId: text('organization_id').notNull(),
+        userId: text('user_id').notNull(),
+        visibility: text('visibility').$type<NonNullable<ObjectMemory['visibility']>>().notNull().default('personal'),
+        knowledgeModelId: text('knowledge_model_id').references(() => knowledgeModels.id, { onDelete: 'cascade' }),
+        connectionId: text('connection_id').notNull(),
+        ...knowledgeSourceKeys('connection_id'),
+        objectTarget: jsonb('object_target').$type<Omit<KnowledgeTarget, 'connectionId'>>().notNull(),
+        text: text('content_text').notNull(),
+        ruleHash: text('rule_hash').notNull(),
+        origin: text('origin').$type<ObjectMemory['origin']>().notNull(),
+        revision: integer('revision').notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .notNull()
+            .defaultNow()
+            .$onUpdateFn(() => new Date()),
+    },
+    t => [
+        check('knowledge_object_memory_visibility', sql`${t.visibility} IN ('personal','team')`),
+        uniqueIndex('knowledge_object_memory_rule')
+            .on(t.organizationId, t.userId, t.connectionId, t.objectTarget, sql`coalesce(${t.knowledgeModelId}, '')`, t.ruleHash)
+            .where(sql`${t.visibility} = 'personal'`),
+        uniqueIndex('knowledge_object_team_rule')
+            .on(t.organizationId, t.connectionId, t.objectTarget, sql`coalesce(${t.knowledgeModelId}, '')`, t.ruleHash)
+            .where(sql`${t.visibility} = 'team'`),
+        check('knowledge_object_memory_revision', sql`${t.revision} > 0`),
+        check('knowledge_object_memory_origin', sql`${t.origin} in ('manual','sql','chat')`),
+    ],
+);
+
+// Retain a receipt, not the prior text. A retry must not resurrect a deleted
+// rule or reapply a change to a different scope.
+export const knowledgeObjectMemoryRequests = pgTable('knowledge_object_memory_requests', {
+    key: text('request_key').primaryKey(),
+    fingerprint: text('fingerprint').notNull(),
+    memoryId: text('memory_id').references(() => knowledgeObjectMemories.id, { onDelete: 'set null' }),
+    revision: integer('revision').notNull(),
+});
 
 export const knowledgeConnectorItems = pgTable(
     'knowledge_connector_items',

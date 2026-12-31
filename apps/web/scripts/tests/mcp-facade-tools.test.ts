@@ -914,6 +914,7 @@ test('dory_create_work returns and records relevant semantic model context', asy
             db: {
                 works,
                 knowledge: {
+                    listModels: async () => [{ id: 'model-1', dataSources: [{ connectionId: 'conn-1' }] }],
                     searchCatalog: async () => ({
                         bases: [{ id: 'model-1', name: 'Commerce', connectionIds: ['conn-1'], rulesId: 'rules', guideExcerpt: '' }],
                         verified: [{ id: 'q', knowledgeModelId: 'model-1', sourceConnectionId: 'conn-1', title: 'Show sales', question: 'Sales', savedQueryId: 'sq', revision: 1 }],
@@ -927,7 +928,10 @@ test('dory_create_work returns and records relevant semantic model context', asy
         ['read'],
     );
 
-    const output = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', userQuestion: 'Show sales' })) as any;
+    const automatic = await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', userQuestion: 'Show sales' });
+    assert.equal((automatic as { semanticContext: unknown }).semanticContext, null);
+    assert.equal(works.knowledgeUsage.length, 0);
+    const output = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', knowledgeModelId: 'model-1', userQuestion: 'Show sales' })) as any;
     assert.match(output.semanticContext, /SUM\(orders\.amount\)/);
     assert.equal(output.firstReadRef, 'dory://knowledge/model-1/queries/q');
     assert.equal(output.knowledgeCandidates[0].ref, output.firstReadRef);
@@ -947,13 +951,16 @@ test('dory_create_work fails open when semantic context resolution fails', async
         {
             db: {
                 works,
-                knowledge: { listAnalysisRuleCandidates: async () => Promise.reject(new Error('semantic resolver unavailable')) },
+                knowledge: {
+                    listModels: async () => [{ id: 'model-1', dataSources: [{ connectionId: 'conn-1' }] }],
+                    listAnalysisRuleCandidates: async () => Promise.reject(new Error('semantic resolver unavailable')),
+                },
             },
         } as unknown as WebActionServices,
         ['read'],
     );
 
-    const output = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', userQuestion: 'Show revenue' })) as any;
+    const output = (await getTool('dory_create_work').execute(ctx, { connectionId: 'conn-1', knowledgeModelId: 'model-1', userQuestion: 'Show revenue' })) as any;
     assert.equal(output.workId, 'work-1');
     assert.match(output.semanticContext, /could not be loaded/);
     assert.deepEqual(output.semanticModelsUsed, []);
@@ -1952,4 +1959,86 @@ test('memory requires explicit personal consent, follows the credential and neve
     await assert.rejects(run('alice', authorized, { userId: 'bob' }));
     assert.equal(reads.includes('restricted'), false);
     assert.doesNotMatch(JSON.stringify(works.activities), /🌍|hidden-document-id|Team|nextCursor|revision/);
+});
+
+test('object memory follows the Work base, connection and personal grant, with full text available via a bound cursor', async () => {
+    const { readMcpMemory } = await import('@/lib/server/mcp/memory');
+    const target = { connectionId: 'a', database: 'sales', schema: 'public', table: 'orders' };
+    const contentText = 'Net revenue. '.repeat(600);
+    const works = createWorksMock();
+    const db = {
+        works,
+        connections: { getById: async () => ({ connection: { type: 'postgres' } }) },
+        knowledge: {
+            listModels: async () => ['finance', 'ops'].map(id => ({ id, name: id, dataSources: [{ connectionId: 'a' }] })),
+            memory: { read: async () => null },
+            objects: {
+                readContext: async () => ({
+                    documents: [
+                        { knowledgeModelId: 'finance', sourceId: 'net', target, contentText, revision: 2 },
+                        { knowledgeModelId: 'ops', sourceId: 'gross', target, contentText: 'Gross', revision: 4 },
+                        { knowledgeModelId: 'finance', sourceId: 'other', target: { ...target, schema: 'other' }, contentText: 'Wrong schema', revision: 1 },
+                    ],
+                    memories: [
+                        { id: 'p', target, knowledgeModelId: null, text: 'Private', revision: 3, visibility: 'personal' },
+                        { id: 't', target, knowledgeModelId: null, text: 'Common', revision: 2, visibility: 'team' },
+                    ],
+                }),
+            },
+        },
+    };
+    const read = (modelIds: string[], personal: boolean, input: Record<string, unknown> = {}) => {
+        const scopes = personal ? ['read', 'memory:read:self'] : ['read'];
+        const ctx = createContext({ db, knowledgeAccess: { disabled: false, modelIds, connectionIds: ['a'] } } as unknown as WebActionServices, scopes, {
+            userId: 'alice',
+            actor: { type: 'mcp', id: 'token', scopes, metadata: { principalType: 'user', principalId: 'alice', allowedConnectionIds: ['a'] } },
+            access: { isMember: true, permissions: getOrganizationPermissionMap('owner') },
+        });
+        return readMcpMemory(ctx, { connectionId: 'a', workId: 'work', target: { database: 'sales', schema: 'public', table: 'orders' }, ...input });
+    };
+    const first = await read(['finance'], false, { maxChars: 10 });
+    assert.deepEqual(
+        first.documents.map(row => [row.scope, row.markdown]),
+        [
+            ['team', 'Common'],
+            ['team', 'Net '],
+        ],
+    );
+    assert.ok(first.nextCursor);
+    const next = await read(['finance'], false, { cursor: first.nextCursor });
+    assert.equal(next.documents[0]?.markdown, contentText.slice(4));
+    assert.equal(next.documents[0]?.object?.modelName, 'finance');
+    await assertRejectsCode(() => read(['finance'], false, { cursor: first.nextCursor, workId: 'other' }), 'STALE_CURSOR');
+    await assertRejectsCode(() => read(['finance'], false, { connectionId: 'denied' }), 'FORBIDDEN');
+    assert.deepEqual(
+        (await read(['finance', 'ops'], false)).documents.map(d => d.markdown),
+        ['Common'],
+    );
+    assert.deepEqual(
+        (await read([], true)).documents.map(d => d.markdown),
+        ['Private', 'Common'],
+    );
+    const scopes = ['read', 'memory:read:self'];
+    const ctx = createContext({ db } as unknown as WebActionServices, scopes, {
+        userId: 'alice',
+        actor: { type: 'mcp', id: 'token', scopes, metadata: { principalType: 'user', principalId: 'alice', allowedConnectionIds: ['a'] } },
+        access: { isMember: true, permissions: getOrganizationPermissionMap('owner') },
+    });
+    const input = { connectionId: 'a', target: { database: 'sales', schema: 'public', table: 'orders' } };
+    const tool = getTool('dory_read_memory');
+    const result = await tool.execute(ctx, input);
+    assert.match(JSON.stringify(result), /Private/);
+    assert.doesNotMatch(JSON.stringify(result), /Gross|Net revenue/);
+    assert.doesNotMatch(JSON.stringify([works.activities, works.events]), /Private|Common|orders|Net revenue|Gross|markdown|nextCursor/);
+    await assertRejectsCode(() => readMcpMemory({ ...ctx, access: { ...ctx.access, isMember: false } }, input), 'FORBIDDEN');
+    await assertRejectsCode(() => readMcpMemory({ ...ctx, actor: { ...ctx.actor, scopes: ['write', 'memory:read:self'] } }, input), 'FORBIDDEN');
+    await assertRejectsCode(
+        () => readMcpMemory({ ...ctx, services: { ...ctx.services, agentTurn: { workId: 'id', requestId: 'req', responseMessageId: 'response' } } }, input),
+        'FORBIDDEN',
+    );
+    await assertRejectsCode(
+        () => readMcpMemory({ ...ctx, services: { ...ctx.services, analysisScope: { connectionIds: ['a'], databasesByConnection: { a: 'other' } } } }, input),
+        'FORBIDDEN',
+    );
+    await assert.rejects(tool.execute(ctx, { ...input, target: { ...input.target, objectType: 'schema' } }));
 });

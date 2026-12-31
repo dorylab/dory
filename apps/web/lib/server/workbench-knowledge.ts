@@ -5,12 +5,13 @@ import { getDBService, type DBService } from '@dory/database';
 import { hasActionScope, type ActionContext } from '@dory/actions';
 import type { KnowledgeCitation } from '@dory/shared/types/knowledge-citation';
 import type { WebActionServices } from '@/lib/actions/server/types';
-import { resolveOrganizationAccess } from './authz';
 import { knowledgeSourceAgentAssetRef, MAX_SOURCE_CHARS, readAgentAsset, searchAgentAssets } from './agent-assets';
 import { isPluginConnection } from '@getdory/app-protocol';
-import type { MemoryDocument } from '@dory/shared/types/knowledge-memory';
-import { memoryPrompt, readMemoryContext } from './knowledge-memory/context';
+import type { KnowledgeTarget } from '@dory/shared/types/knowledge-object';
+import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
+import { memoryPrompt, readMemoryContext, type ContextDocument } from './knowledge-memory/context';
 import { type KnowledgeAccess } from './knowledge-access';
+import { createRelationResolver } from './knowledge-memory/targets';
 
 export type WorkbenchEvidence = { citation: KnowledgeCitation; text: string; relatedRefs: string[] };
 export type WorkbenchKnowledgeScope = {
@@ -41,8 +42,18 @@ export function actionKnowledgeScope(ctx: ActionContext<WebActionServices>): Kno
 
 export type WorkbenchActor = ActionContext<WebActionServices>;
 
+function selectedModels(access?: KnowledgeAccess) {
+    const ids = access?.modelIds ?? (access?.modelId ? [access.modelId] : []);
+    return !access?.disabled && ids.length === 1 && (!access?.modelId || ids[0] === access.modelId) ? ids : [];
+}
+
 // Private context is separate from the verified assets that can appear in shared citations.
-export async function loadWorkbenchMemory(actor: WorkbenchActor | undefined, connectionId: string | undefined, question: string): Promise<MemoryDocument[]> {
+export async function loadWorkbenchMemory(
+    actor: WorkbenchActor | undefined,
+    connectionId: string | undefined,
+    question: string,
+    targets?: KnowledgeTarget[],
+): Promise<ContextDocument[]> {
     if (!actor || !connectionId || !question.trim()) return [];
     const { actor: principal, services, organizationId, userId, access, currentConnectionId } = actor;
     const selection = services.knowledgeAccess;
@@ -57,22 +68,38 @@ export async function loadWorkbenchMemory(actor: WorkbenchActor | undefined, con
         !access.permissions.connection?.read ||
         !access.permissions.data?.read ||
         (currentConnectionId && currentConnectionId !== connectionId) ||
+        (services.analysisScope && !services.analysisScope.connectionIds.includes(connectionId)) ||
         (allowed && !allowed.includes(connectionId)) ||
         selection?.disabled ||
         services.analysisScope?.knowledgeMode === 'none'
     )
         return [];
     try {
+        let defaultDatabase = '';
+        let dialect = '';
         if (isPluginConnection(connectionId)) {
             const { resolveSnapshotSource } = await import('./apps/snapshot-source');
             if ((await resolveSnapshotSource(actor, connectionId)).id !== connectionId) return [];
-        } else if (!(await services.db.connections.getById(organizationId, connectionId))) return [];
+        } else {
+            const source = await services.db.connections.getById(organizationId, connectionId);
+            if (!source) return [];
+            defaultDatabase = source.connection?.database ?? '';
+            dialect = source.connection?.type ?? '';
+        }
         const granted = selection?.authorizedSourceIds;
         const teamSources = granted ? granted.filter(id => !allowed || allowed.includes(id)) : allowed;
         const includeTeam =
             !!access.permissions.knowledge?.read &&
             (!selection?.connectionIds || selection.connectionIds.includes(connectionId)) &&
             (!teamSources || teamSources.includes(connectionId));
+        const resolveRelation = createRelationResolver({ organizationId, userId });
+        const applicable: KnowledgeTarget[] = [];
+        for (const input of targets?.slice(0, 12) ?? []) {
+            const t = { ...input, database: input.database || defaultDatabase };
+            if (t.connectionId !== connectionId || !isAnalysisDatabaseAllowed(services.analysisScope, connectionId, t.database)) continue;
+            const relation = isPluginConnection(connectionId) ? t : await resolveRelation(t, dialect);
+            if (relation) applicable.push(relation);
+        }
         return await readMemoryContext(services.db, {
             organizationId,
             userId,
@@ -80,8 +107,9 @@ export async function loadWorkbenchMemory(actor: WorkbenchActor | undefined, con
             question,
             includePersonal: true,
             includeTeam,
+            targets: applicable,
             allowedConnectionIds: includeTeam ? teamSources : allowed,
-            modelIds: selection?.modelIds ?? (selection?.modelId ? [selection.modelId] : undefined),
+            modelIds: selectedModels(selection),
         });
     } catch (error) {
         console.warn('[copilot] Memory unavailable', error instanceof Error ? error.name : 'Error');
@@ -91,18 +119,17 @@ export async function loadWorkbenchMemory(actor: WorkbenchActor | undefined, con
 
 export async function loadWorkbenchKnowledge(scope: WorkbenchKnowledgeScope, question: string): Promise<WorkbenchEvidence[]> {
     const { organizationId, userId, connectionId, access } = scope;
-    if (!organizationId || !userId || !connectionId || !question.trim() || access?.disabled || (access?.connectionIds && !access.connectionIds.includes(connectionId))) return [];
+    if (
+        !organizationId ||
+        !userId ||
+        !connectionId ||
+        !question.trim() ||
+        !access ||
+        !selectedModels(access).length ||
+        (access.connectionIds && !access.connectionIds.includes(connectionId))
+    )
+        return [];
     try {
-        if (!access) {
-            const membership = await resolveOrganizationAccess(organizationId, userId);
-            if (
-                (membership?.sourceScope && !membership.sourceScope.read.includes(connectionId)) ||
-                !membership?.isMember ||
-                !membership.permissions.knowledge?.read ||
-                !membership.permissions.connection.read
-            )
-                return [];
-        }
         const db = scope.db ?? (await getDBService());
         if (!(await db.connections.getById(organizationId, connectionId))) return [];
         const knowledgeAccess = { ...access, disabled: false, connectionIds: [connectionId] };
@@ -153,7 +180,7 @@ export async function loadWorkbenchKnowledge(scope: WorkbenchKnowledgeScope, que
     }
 }
 
-export function workbenchKnowledgePrompt(evidence: WorkbenchEvidence[], task: 'preserve' | 'generate' | 'insight', memory: MemoryDocument[] = []) {
+export function workbenchKnowledgePrompt(evidence: WorkbenchEvidence[], task: 'preserve' | 'generate' | 'insight', memory: ContextDocument[] = []) {
     if (!evidence.length && !memory.length) return '';
     const instruction =
         task === 'preserve'

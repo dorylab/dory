@@ -1,16 +1,21 @@
 'use client';
 
-import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { useMemo, useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
+import type { KnowledgeTarget } from '@dory/shared/types/knowledge-object';
+import type { SQLTab } from '@dory/shared/types/tabs';
 import { useTranslations } from 'next-intl';
-import TableStructure from './components/structure';
-import TableStats from './components/stats';
-import { TableOverview } from './components/overview';
+
+import { useSqlSource } from '@/components/app-workspace/sql-source';
+import { confirmObjectLeave } from '@/components/knowledge/object-documentation';
 import TableDataPreview from './components/data-preview';
+import { TableKnowledge } from './components/knowledge';
+import { TableOverview } from './components/overview';
+import TableStats from './components/stats';
+import TableStructure from './components/structure';
+
 import type { TableSubTab } from './types';
 import { supportsTableStats } from './utils';
-import type { SQLTab } from '@dory/shared/types/tabs';
 
 type TableViewTabsProps = {
     activeTab?: SQLTab;
@@ -18,6 +23,7 @@ type TableViewTabsProps = {
     databaseName?: string;
     tableName?: string;
     driver?: string;
+    knowledgeObject?: KnowledgeTarget;
     inspectorPortalMode?: 'preview' | 'viewport';
     activeSubTab?: TableSubTab;
     initialSubTab?: TableSubTab;
@@ -30,6 +36,7 @@ export function TableViewTabs({
     databaseName,
     tableName,
     driver,
+    knowledgeObject,
     inspectorPortalMode,
     activeSubTab,
     initialSubTab = 'overview',
@@ -38,7 +45,14 @@ export function TableViewTabs({
     const t = useTranslations('TableBrowser');
     const source = useSqlSource();
     const subTabs = useMemo<TableSubTab[]>(
-        () => (source ? ['data', 'structure'] : supportsTableStats(driver) ? ['overview', 'data', 'structure', 'stats'] : ['overview', 'data', 'structure']),
+        () =>
+            source?.snapshot
+                ? ['data', 'structure']
+                : source
+                  ? ['data', 'structure', 'knowledge']
+                  : supportsTableStats(driver)
+                    ? ['overview', 'data', 'structure', 'stats', 'knowledge']
+                    : ['overview', 'data', 'structure', 'knowledge'],
         [driver, source],
     );
     const contentKey = useMemo(() => `${databaseName ?? ''}:${tableName ?? ''}`, [databaseName, tableName]);
@@ -51,6 +65,7 @@ export function TableViewTabs({
     const currentTab = source && !subTabs.includes(activeSubTab ?? localTab) ? 'data' : (activeSubTab ?? localTab);
 
     const handleTabChange = (value: string) => {
+        if (currentTab === 'knowledge' && value !== 'knowledge' && !confirmObjectLeave()) return;
         const next = (subTabs.find(tab => tab === value) ?? 'data') as TableSubTab;
         setLocalTabState({ key: contentKey, tab: next });
         onSubTabChange?.(next);
@@ -70,6 +85,15 @@ export function TableViewTabs({
                         tableName={tableName}
                         inspectorPortalMode={inspectorPortalMode}
                         paginationPortalContainer={paginationPortalContainer}
+                        driver={driver}
+                    />
+                </TabsContent>
+                <TabsContent value="knowledge" className="h-full mt-0">
+                    <TableKnowledge
+                        knowledgeObject={knowledgeObject}
+                        connectionId={source?.connectionId ?? activeTab?.connectionId ?? connectionId}
+                        databaseName={databaseName}
+                        tableName={tableName}
                         driver={driver}
                     />
                 </TabsContent>

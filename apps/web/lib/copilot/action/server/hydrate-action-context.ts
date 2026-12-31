@@ -3,16 +3,27 @@ import 'server-only';
 import { inferSqlDraftContext } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/infer-sql-context';
 import { buildSchemaContext, buildSchemaContextForTables, getDefaultSchemaSampleLimits } from '@/lib/ai/prompts';
 import type { ActionContext } from '../types';
+import { knowledgeTarget } from '@/lib/knowledge-target';
+import { queryTargets } from '@/lib/server/knowledge-memory/targets';
 
 import { actionKnowledgeScope, loadWorkbenchKnowledge, loadWorkbenchMemory, type WorkbenchActor } from '@/lib/server/workbench-knowledge';
 
 export async function hydrateActionContext(ctx: ActionContext, actor?: WorkbenchActor): Promise<ActionContext> {
-    const question = [ctx.instruction, ...(ctx.candidateTables ?? []).map(table => table.name), ctx.sql].filter(Boolean).join(' ');
+    const hydrated = await hydrateSchemaAndTables(ctx);
+    const { connectionId, database, dialect, candidateTables } = hydrated;
+    const question = [ctx.instruction, ...(candidateTables ?? []).map(table => table.name), ctx.sql].filter(Boolean).join(' ');
+    const targets = !connectionId
+        ? []
+        : candidateTables?.length
+          ? candidateTables
+                .slice(0, 12)
+                .map(t => knowledgeTarget({ connectionId, database: t.database ?? database ?? '', schema: t.schema ?? hydrated.activeSchema, table: t.name }, dialect))
+          : await queryTargets(connectionId, database ?? '', dialect, ctx.sql);
     const [knowledge, memory] = await Promise.all([
         loadWorkbenchKnowledge({ ...ctx, access: actor && actionKnowledgeScope(actor), db: actor?.services.db }, question),
-        loadWorkbenchMemory(actor, ctx.connectionId, question),
+        loadWorkbenchMemory(actor, ctx.connectionId, question, targets),
     ]);
-    return hydrateSchemaAndTables({ ...ctx, knowledge, memory });
+    return { ...hydrated, knowledge, memory };
 }
 
 async function hydrateSchemaAndTables(ctx: ActionContext): Promise<ActionContext> {

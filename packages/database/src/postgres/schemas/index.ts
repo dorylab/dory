@@ -37,6 +37,7 @@ import * as artifactsSchema from './artifacts';
 import * as findingsSchema from './findings';
 import * as knowledgeSchema from './knowledge';
 import * as memorySchema from './knowledge-memory';
+import * as candidateSchema from './knowledge-candidates';
 import * as writebackSchema from './knowledge-writeback';
 import * as userExtensionsSchema from './user-extensions';
 export * from './knowledge-writeback';
@@ -69,6 +70,7 @@ export * from './artifacts';
 export * from './findings';
 export * from './knowledge';
 export * from './knowledge-memory';
+export * from './knowledge-candidates';
 
 export const schema = {
     ...workWriteSchema,
@@ -104,6 +106,7 @@ export const schema = {
     ...findingsSchema,
     ...knowledgeSchema,
     ...memorySchema,
+    ...candidateSchema,
     ...writebackSchema,
     ...userExtensionsSchema,
 };

@@ -1,18 +1,19 @@
 'use client';
 
-import type { KnowledgeInspectionStatus } from '@dory/shared/types/knowledge-document-draft';
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
-import { Database, LoaderCircle } from 'lucide-react';
-import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { toast } from 'sonner';
-
-import { executeActionClient } from '@/lib/actions/client';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { Textarea } from '@/registry/new-york-v4/ui/textarea';
+import type { KnowledgeInspectionStatus } from '@dory/shared/types/knowledge-document-draft';
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
+import { Database, LoaderCircle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { toast } from 'sonner';
+
+import { executeActionClient } from '@/lib/actions/client';
+import { useCurrentOrganizationAccess } from '../components/organization-context';
 
 type Props = { organizationId: string; knowledgeModelId: string; sources: { name: string; connectionId: string }[] };
 type Preview = { checkedAt: string; expectedRevision: number; contentText: string; sourceId: string; connectionId: string };
@@ -21,6 +22,7 @@ export function StructureChecks({ organizationId, knowledgeModelId, sources }: P
     const t = useTranslations('Knowledge.Structure');
     const label = useTranslations('KnowledgeProposal');
     const client = useQueryClient();
+    const userId = useCurrentOrganizationAccess().data?.userId;
     const [open, setOpen] = useState(false);
     const [selected, setSelected] = useState('');
     const [draft, setDraft] = useState<Preview | null>(null);
@@ -32,7 +34,7 @@ export function StructureChecks({ organizationId, knowledgeModelId, sources }: P
     const links = useQueries({
         // Desktop permits four simultaneous private requests. Large bases check additional sources on selection.
         queries: sources.map(({ connectionId }, index) => ({
-            enabled: sources.length <= 3 || index === active,
+            enabled: open && (sources.length <= 3 || index === active),
             meta: { silentError: true },
             queryKey: [...key, connectionId],
             queryFn: ({ signal }: { signal: AbortSignal }) =>
@@ -49,8 +51,12 @@ export function StructureChecks({ organizationId, knowledgeModelId, sources }: P
     const status = query.data;
     const busy = query.isFetching || status?.state === 'checking';
     const check = useMutation({
-        mutationFn: () => executeActionClient<KnowledgeInspectionStatus>('knowledge.inspectSchema', { ...binding, manual: true }, { organizationId }),
-        onSuccess: data => client.setQueryData([...key, data.connectionId], data),
+        mutationFn: () =>
+            executeActionClient<KnowledgeInspectionStatus & { missingObjectKeys?: string[] }>('knowledge.inspectSchema', { ...binding, manual: true }, { organizationId }),
+        onSuccess: ({ missingObjectKeys, ...data }) => {
+            client.setQueryData([...key, data.connectionId], data);
+            if (userId && missingObjectKeys) client.setQueryData(['dictionary-missing', organizationId, userId, knowledgeModelId, data.connectionId], missingObjectKeys);
+        },
     });
     const schedule = useMutation({
         mutationFn: (daily: boolean) => executeActionClient('knowledge.scheduleSchema', { ...binding, daily }, { organizationId }),

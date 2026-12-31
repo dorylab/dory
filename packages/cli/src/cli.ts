@@ -65,7 +65,7 @@ Usage:
 Hosted Dory bridge compatibility:
   dory mcp bridge --url <dory-origin>
   dory mcp login --url <dory-origin> [--personal-memory]
-  dory memory read --url <dory-origin> --connection <id> [--cursor <nextCursor>] [--max-chars <2-20000>]
+  dory memory read --url <dory-origin> --connection <id> [--work-id <id>] [--database <db> [--catalog <name>] [--schema <name>] [--table <name> | --view <name>]] [--cursor <nextCursor>] [--max-chars <2-20000>]
   dory mcp status --url <dory-origin>
   dory mcp logout --url <dory-origin>
 
@@ -349,8 +349,14 @@ async function runDoctor(args: ProfileOptions) {
     checks.push(doctorCheck('data_mode', 'pass', data));
 
     if (data === 'self-hosted') {
-        checks.push(args.databaseUrl ? doctorCheck('database_url', 'pass', '--database-url configured') : doctorCheck('database_url', 'fail', '--data self-hosted requires --database-url'));
-        checks.push(process.env.DS_SECRET_KEY ? doctorCheck('ds_secret_key', 'pass', 'DS_SECRET_KEY configured') : doctorCheck('ds_secret_key', 'fail', 'DS_SECRET_KEY must match the Web deployment'));
+        checks.push(
+            args.databaseUrl ? doctorCheck('database_url', 'pass', '--database-url configured') : doctorCheck('database_url', 'fail', '--data self-hosted requires --database-url'),
+        );
+        checks.push(
+            process.env.DS_SECRET_KEY
+                ? doctorCheck('ds_secret_key', 'pass', 'DS_SECRET_KEY configured')
+                : doctorCheck('ds_secret_key', 'fail', 'DS_SECRET_KEY must match the Web deployment'),
+        );
         checks.push(
             process.env.BETTER_AUTH_SECRET
                 ? doctorCheck('better_auth_secret', 'pass', 'BETTER_AUTH_SECRET configured')
@@ -376,16 +382,31 @@ async function runDoctor(args: ProfileOptions) {
         };
     } else {
         try {
-            const options = canBootstrap ? bootstrapOptions(args) : { profile: data === 'desktop' ? ('desktop' as const) : ('headless' as const), userDataDir: args.userDataDir, pglitePath: args.pglitePath, databaseUrl: args.databaseUrl };
+            const options = canBootstrap
+                ? bootstrapOptions(args)
+                : {
+                      profile: data === 'desktop' ? ('desktop' as const) : ('headless' as const),
+                      userDataDir: args.userDataDir,
+                      pglitePath: args.pglitePath,
+                      databaseUrl: args.databaseUrl,
+                  };
             detectedProfile = serverCore.resolveDoryStorageProfile(options);
             storage = publicProfile(detectedProfile);
-            checks.push(doctorCheck('user_data_dir', detectedProfile.existed.userDataDir ? 'pass' : 'warn', detectedProfile.userDataDir, { exists: detectedProfile.existed.userDataDir }));
+            checks.push(
+                doctorCheck('user_data_dir', detectedProfile.existed.userDataDir ? 'pass' : 'warn', detectedProfile.userDataDir, { exists: detectedProfile.existed.userDataDir }),
+            );
             if (detectedProfile.dbType === 'pglite') {
-                checks.push(doctorCheck('pglite_path', detectedProfile.existed.pglitePath ? 'pass' : 'warn', detectedProfile.pglitePath ?? '', { exists: detectedProfile.existed.pglitePath }));
+                checks.push(
+                    doctorCheck('pglite_path', detectedProfile.existed.pglitePath ? 'pass' : 'warn', detectedProfile.pglitePath ?? '', {
+                        exists: detectedProfile.existed.pglitePath,
+                    }),
+                );
             } else {
                 checks.push(doctorCheck('postgres_storage', 'pass', 'Using Postgres app storage'));
             }
-            checks.push(doctorCheck('secrets', detectedProfile.existed.secretsPath ? 'pass' : 'warn', detectedProfile.secretsPath, { exists: detectedProfile.existed.secretsPath }));
+            checks.push(
+                doctorCheck('secrets', detectedProfile.existed.secretsPath ? 'pass' : 'warn', detectedProfile.secretsPath, { exists: detectedProfile.existed.secretsPath }),
+            );
         } catch (error) {
             checks.push(doctorCheck('storage_detect', 'fail', error instanceof Error ? error.message : String(error)));
         }
@@ -471,7 +492,7 @@ async function runHostedBridgeCommand(args: Extract<ReturnType<typeof parseArgs>
         try {
             const response = await remote.client.callTool({
                 name: 'dory_read_memory',
-                arguments: { connectionId: args.connectionId, cursor: args.cursor, maxChars: args.maxChars },
+                arguments: { connectionId: args.connectionId, workId: args.workId, target: args.target, cursor: args.cursor, maxChars: args.maxChars },
             });
             if (!response.structuredContent) throw new Error('Memory is unavailable on this MCP endpoint.');
             printJson(response.structuredContent);
@@ -800,15 +821,17 @@ async function run() {
         }
         printJson({
             ok: true,
-            tokens: (await serverCore.listDoryMcpTokens(runtime.db, runtime.identity.organizationId, runtime.identity.userId)).map((token: Awaited<ReturnType<typeof runtime.db.mcp.listTokens>>[number]) => ({
-                id: token.id,
-                name: token.name,
-                tokenPrefix: token.tokenPrefix,
-                enabled: token.enabled,
-                createdAt: token.createdAt,
-                revokedAt: token.revokedAt ?? null,
-                lastUsedAt: token.lastUsedAt ?? null,
-            })),
+            tokens: (await serverCore.listDoryMcpTokens(runtime.db, runtime.identity.organizationId, runtime.identity.userId)).map(
+                (token: Awaited<ReturnType<typeof runtime.db.mcp.listTokens>>[number]) => ({
+                    id: token.id,
+                    name: token.name,
+                    tokenPrefix: token.tokenPrefix,
+                    enabled: token.enabled,
+                    createdAt: token.createdAt,
+                    revokedAt: token.revokedAt ?? null,
+                    lastUsedAt: token.lastUsedAt ?? null,
+                }),
+            ),
         });
         await serverCore.shutdownDoryRuntime();
         return;

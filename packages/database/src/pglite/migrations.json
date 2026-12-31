@@ -1295,5 +1295,47 @@
     "bps": true,
     "folderMillis": 1798651220000,
     "hash": "2fcef36bcba093b2e2da10b4feb9fc715c162a8d2295dd456b4bfe6134269f89"
+  },
+  {
+    "sql": [
+      "ALTER TABLE knowledge_sources ADD COLUMN object_target jsonb,\n    ADD CONSTRAINT knowledge_object_document CHECK (object_target IS NULL OR (connection_id IS NOT NULL AND format = 'markdown' AND system_role IS NULL AND folder_id IS NULL));\n",
+      "\nCREATE UNIQUE INDEX uidx_knowledge_sources_object ON knowledge_sources(knowledge_model_id, connection_id, object_target) WHERE object_target IS NOT NULL;\n",
+      "\nCREATE TABLE knowledge_object_memories (\n    id text PRIMARY KEY,\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    knowledge_model_id text REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    connection_id text NOT NULL,\n    native_connection_id text GENERATED ALWAYS AS (CASE WHEN left(connection_id, 4) <> 'app_' THEN connection_id END) STORED REFERENCES connections(id) ON DELETE CASCADE,\n    app_connection_id text GENERATED ALWAYS AS (CASE WHEN left(connection_id, 4) = 'app_' THEN connection_id END) STORED REFERENCES knowledge_app_sources(id) ON DELETE CASCADE,\n    object_target jsonb NOT NULL,\n    content_text text NOT NULL,\n    rule_hash text NOT NULL,\n    origin text NOT NULL,\n    revision integer NOT NULL,\n    updated_at timestamptz NOT NULL DEFAULT now(),\n    CONSTRAINT knowledge_object_memory_revision CHECK (revision > 0),\n    CONSTRAINT knowledge_object_memory_origin CHECK (origin IN ('manual','sql','chat'))\n);\n",
+      "\nCREATE UNIQUE INDEX knowledge_object_memory_rule ON knowledge_object_memories(organization_id, user_id, connection_id, object_target, coalesce(knowledge_model_id, ''), rule_hash);\n",
+      "\nCREATE TABLE knowledge_object_memory_requests (\n    request_key text PRIMARY KEY,\n    fingerprint text NOT NULL,\n    memory_id text REFERENCES knowledge_object_memories(id) ON DELETE SET NULL,\n    revision integer NOT NULL\n);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651221000,
+    "hash": "b47c49acbe5adee97a380dea3dd1b26e731a859af61baad0f1f52be5f638822d"
+  },
+  {
+    "sql": [
+      "-- A null user identifies a shared entry. Personal entries never transfer their\n-- author, activity or existence when someone adds the same object to the team.\nCREATE TABLE knowledge_object_bindings (\n    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n    organization_id text NOT NULL,\n    knowledge_model_id text NOT NULL REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    connection_id text NOT NULL,\n    user_id text,\n    object_target jsonb NOT NULL,\n    removed_at timestamptz,\n    previous_source_id text REFERENCES knowledge_sources(id) ON DELETE SET NULL,\n    CONSTRAINT knowledge_binding_previous_shared CHECK (previous_source_id IS NULL OR user_id IS NULL)\n);\n",
+      "\nCREATE UNIQUE INDEX knowledge_binding_shared ON knowledge_object_bindings(organization_id, knowledge_model_id, connection_id, object_target) WHERE user_id IS NULL;\n",
+      "\nCREATE UNIQUE INDEX knowledge_binding_personal ON knowledge_object_bindings(organization_id, knowledge_model_id, connection_id, user_id, object_target) WHERE user_id IS NOT NULL;\n",
+      "\nALTER TABLE knowledge_object_memories ADD COLUMN visibility text NOT NULL DEFAULT 'personal',\n    ADD CONSTRAINT knowledge_object_memory_visibility CHECK (visibility IN ('personal', 'team'));\n",
+      "\nDROP INDEX knowledge_object_memory_rule;\n",
+      "\nCREATE UNIQUE INDEX knowledge_object_memory_rule ON knowledge_object_memories(organization_id, user_id, connection_id, object_target, coalesce(knowledge_model_id, ''), rule_hash) WHERE visibility = 'personal';\n",
+      "\nCREATE UNIQUE INDEX knowledge_object_team_rule ON knowledge_object_memories(organization_id, connection_id, object_target, coalesce(knowledge_model_id, ''), rule_hash) WHERE visibility = 'team';\n",
+      "\n-- Only explicitly scoped legacy records can supply a knowledge base. Keep\n-- connection-wide memories and all legacy Markdown/version rows in place.\nWITH old_objects AS (\n    SELECT organization_id, knowledge_model_id, connection_id, NULL::text AS user_id, object_target\n    FROM knowledge_sources WHERE connection_id IS NOT NULL AND object_target IS NOT NULL\n    UNION\n    SELECT organization_id, knowledge_model_id, connection_id, user_id, object_target\n    FROM knowledge_object_memories WHERE knowledge_model_id IS NOT NULL\n    UNION\n    SELECT organization_id, knowledge_model_id, connection_id, NULL::text, '{\"objectType\":\"connection\",\"database\":\"\",\"schema\":null,\"table\":null}'::jsonb\n    FROM knowledge_memories WHERE knowledge_model_id IS NOT NULL\n)\nINSERT INTO knowledge_object_bindings (organization_id, knowledge_model_id, connection_id, user_id, object_target)\nSELECT DISTINCT o.organization_id, o.knowledge_model_id, o.connection_id, o.user_id, path.target\nFROM old_objects o\nJOIN knowledge_models m ON m.id = o.knowledge_model_id AND m.organization_id = o.organization_id\nCROSS JOIN LATERAL (VALUES\n    (o.object_target),\n    ('{\"objectType\":\"connection\",\"database\":\"\",\"schema\":null,\"table\":null}'::jsonb),\n    (CASE WHEN o.object_target->>'database' <> '' THEN jsonb_build_object('database', o.object_target->>'database', 'schema', NULL, 'table', NULL) END),\n    (CASE WHEN o.object_target->>'schema' IS NOT NULL THEN jsonb_build_object('objectType','schema','database',o.object_target->>'database','schema',o.object_target->>'schema','table',NULL) END)\n) path(target)\nWHERE path.target IS NOT NULL\nON CONFLICT DO NOTHING;\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651222000,
+    "hash": "85b3700c8d61208337925ec854222a2974a5e2ce4326665572a4a165d615ed3c"
+  },
+  {
+    "sql": [
+      "CREATE TABLE knowledge_learning_candidates (\n    id text PRIMARY KEY,\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    kind text NOT NULL,\n    scope text NOT NULL,\n    connection_id text,\n    native_connection_id text GENERATED ALWAYS AS (CASE WHEN left(connection_id, 4) <> 'app_' THEN connection_id END) STORED REFERENCES connections(id) ON DELETE CASCADE,\n    app_connection_id text GENERATED ALWAYS AS (CASE WHEN left(connection_id, 4) = 'app_' THEN connection_id END) STORED REFERENCES knowledge_app_sources(id) ON DELETE CASCADE,\n    object_target jsonb,\n    knowledge_model_id text REFERENCES knowledge_models(id) ON DELETE CASCADE,\n    source_model_id text REFERENCES knowledge_models(id) ON DELETE SET NULL,\n    preference_key text,\n    content_text text NOT NULL,\n    rule_hash text NOT NULL,\n    revision integer NOT NULL DEFAULT 1,\n    origin text NOT NULL,\n    impact text NOT NULL,\n    status text NOT NULL DEFAULT 'pending',\n    muted boolean NOT NULL DEFAULT false,\n    skipped integer NOT NULL DEFAULT 0,\n    remind_after timestamptz,\n    created_at timestamptz NOT NULL DEFAULT now(),\n    receipt jsonb,\n    CONSTRAINT knowledge_candidate_state CHECK (\n        revision > 0 AND skipped >= 0 AND origin IN ('chat','sql') AND impact IN ('hint','risk','result')\n        AND status IN ('pending','documented','applied','ignored') AND (status <> 'applied' OR kind = 'preference')\n    ),\n    CONSTRAINT knowledge_candidate_scope CHECK (\n        (kind = 'preference' AND scope = 'personal' AND preference_key IS NOT NULL AND connection_id IS NULL AND object_target IS NULL AND knowledge_model_id IS NULL AND source_model_id IS NULL)\n        OR (connection_id IS NOT NULL AND object_target IS NOT NULL AND preference_key IS NULL AND\n            ((kind = 'object' AND scope = 'object' AND knowledge_model_id IS NULL)\n             OR (kind = 'business' AND ((scope = 'unassigned' AND knowledge_model_id IS NULL) OR (scope = 'model' AND knowledge_model_id IS NOT NULL)))))\n    )\n);\n",
+      "\nCREATE INDEX idx_candidate_owner ON knowledge_learning_candidates(organization_id, user_id, connection_id, status, created_at);\n",
+      "\nCREATE INDEX idx_candidate_rule ON knowledge_learning_candidates(organization_id, user_id, rule_hash);\n",
+      "\nCREATE UNIQUE INDEX uidx_candidate_applied_preference ON knowledge_learning_candidates(organization_id, user_id, preference_key) WHERE status = 'applied';\n",
+      "\nCREATE TABLE knowledge_candidate_sources (\n    candidate_id text NOT NULL REFERENCES knowledge_learning_candidates(id) ON DELETE CASCADE,\n    source_key text NOT NULL,\n    PRIMARY KEY (source_key, candidate_id)\n);\n",
+      "\nCREATE INDEX idx_candidate_sources_candidate ON knowledge_candidate_sources(candidate_id);\n",
+      "\nCREATE TABLE knowledge_candidate_decisions (\n    organization_id text NOT NULL,\n    user_id text NOT NULL,\n    work_id text NOT NULL,\n    analysis_id text NOT NULL,\n    knowledge_model_id text,\n    candidate_id text NOT NULL REFERENCES knowledge_learning_candidates(id) ON DELETE CASCADE,\n    revision integer NOT NULL,\n    choice text NOT NULL DEFAULT 'pending',\n    created_at timestamptz NOT NULL DEFAULT now(),\n    PRIMARY KEY (organization_id, user_id, work_id, analysis_id),\n    CONSTRAINT knowledge_candidate_choice CHECK (choice IN ('pending','use','skip','mute'))\n);\n",
+      "\nCREATE INDEX idx_candidate_decisions_candidate ON knowledge_candidate_decisions(candidate_id);\n"
+    ],
+    "bps": true,
+    "folderMillis": 1798651223000,
+    "hash": "d9fda3e80708302e0c872348c59b35051016bee44ddfb38a02ee1855e1a02597"
   }
 ]

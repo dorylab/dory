@@ -10,6 +10,8 @@ import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFoo
 import { Popover, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
 import { createChatTransport, reconcileFinish, syncHistory } from '@/lib/chat-context/transport';
 import { useResumeDatabase, type RestartDatabase } from '@/components/work-documents/resume-database';
+import { useKnowledgeChoice } from './knowledge-choice';
+import { knowledgeCancelled } from '@/lib/chat-context/knowledge-choice';
 import { Chat, useChat } from '@ai-sdk/react';
 import type { WorkReasoningEffort } from '@dory/shared/types/chat';
 import type { SqlHandoffPreview } from '@dory/shared/types/sql-handoff';
@@ -40,6 +42,8 @@ import { databaseSelectionsSchema } from '@/lib/work-documents/schema';
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
 import { Suggestion } from '@/components/ai-elements/suggestion';
 import { apiFetchSessionDetail } from '@/app/(app)/[organization]/[connectionId]/chatbot/core/api';
+import { CandidateReview, useCandidateReview } from '@/components/knowledge/candidate-review';
+import { useMessageCandidates } from '@/components/knowledge/candidate-client';
 import { receiveMemoryFeedback } from '@/components/knowledge/memory-feedback';
 import MessageRenderer, { chatMessageRows } from '@/app/(app)/[organization]/[connectionId]/chatbot/thread/message-render';
 
@@ -163,7 +167,7 @@ export function DataAgent() {
     }, [state.handoff, state.chat, organization, setState]);
     const [newId, setNewId] = useState(() => crypto.randomUUID());
     const [busy, setBusy] = useState(false);
-    const [choosingDatabase, setChoosingDatabase] = useState(false);
+    const [needsInput, setNeedsInput] = useState<AgentWorkSummary['needsInput']>();
     const chats = useRef(new Map<string, Chat<UIMessage>>());
     const [sharing, setSharing] = useState(false);
     const openDocument = useQuery({
@@ -302,6 +306,9 @@ export function DataAgent() {
         knowledgeIds: value.knowledgeModelIds ?? null,
         databases: value.databasesByConnection ?? {},
     });
+    const chooseKnowledge = useKnowledgeChoice(chatId, id => {
+        void setState({ project: projectId, ...scopeState({ ...selectedScope, knowledgeMode: 'manual', knowledgeModelId: id, knowledgeModelIds: [id] }) });
+    });
     const openChat = (id: string | null, targetProjectId: string | null, locate?: WorkHistoryMatch, branch?: ChatSubmission, sharedWork?: string) => {
         if (editingReport) return;
         setBusy(false);
@@ -380,7 +387,7 @@ export function DataAgent() {
     const visibleWorks = works.map((item): AgentWorkSummary => {
         const status = chats.current.get(item.id)?.status;
         const current = item.id === chatId;
-        if (current && choosingDatabase) return { ...item, needsInput: 'database' };
+        if (current && needsInput) return { ...item, needsInput };
         if ((current && busy) || status === 'submitted' || status === 'streaming') return { ...item, status: 'running', needsInput: undefined, unreadRequestId: undefined };
         if (current && reading) return { ...item, unreadRequestId: undefined };
         if (item.needsInput || item.unreadRequestId || item.status === 'running') return item;
@@ -495,6 +502,7 @@ export function DataAgent() {
                         }
                     >
                         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+                            {chooseKnowledge.dialog}
                             {search.panel}
                             {error ? (
                                 <p role="alert" className="p-4 text-sm text-destructive">
@@ -516,6 +524,7 @@ export function DataAgent() {
                                     key={`${projectId ?? ''}:${chatId}`}
                                     chatId={chatId}
                                     chats={chats.current}
+                                    transportFetch={chooseKnowledge.transport}
                                     savedEffort={session?.workReasoningEffort}
                                     savedModelId={session || chatId !== newId ? workSelectionKey(session?.workModelConfigId ?? null, session?.workModelId) : undefined}
                                     initialMessages={history.data?.messages ?? []}
@@ -536,7 +545,7 @@ export function DataAgent() {
                                     onDraftChange={setDirtyDraft}
                                     blocked={!canEdit || editingReport}
                                     ready={databases.ready && options.isSuccess && !unavailable}
-                                    onChoosingDatabase={setChoosingDatabase}
+                                    onNeedsInput={setNeedsInput}
                                     onBusy={value => {
                                         if (activeChatId.current === chatId) setBusy(value);
                                     }}
@@ -766,6 +775,7 @@ function AgentConversation({
     persisted,
     chatId,
     chats,
+    transportFetch,
     savedEffort,
     savedModelId,
     initialMessages,
@@ -788,7 +798,7 @@ function AgentConversation({
     scopePicker,
     sourceNames,
     onMessages,
-    onChoosingDatabase,
+    onNeedsInput,
     onBusy,
     onStarted,
     reports,
@@ -796,6 +806,7 @@ function AgentConversation({
 }: {
     chatId: string;
     chats: Map<string, Chat<UIMessage>>;
+    transportFetch: typeof fetch;
     persisted: boolean;
     savedModelId?: string | null;
     savedEffort?: WorkReasoningEffort | null;
@@ -819,7 +830,7 @@ function AgentConversation({
     scopePicker: ReactNode;
     sourceNames: Record<string, string>;
     onMessages: (messages: UIMessage[]) => void;
-    onChoosingDatabase: (pending: boolean) => void;
+    onNeedsInput: (value: AgentWorkSummary['needsInput']) => void;
     onBusy: (busy: boolean) => void;
     onStarted: () => void;
     reports: WorkDocumentSummary[];
@@ -914,10 +925,6 @@ function AgentConversation({
     const [turnPending, setTurnPending] = useState(false);
     const acceptSubmission = useRef<((accepted: boolean) => void) | null>(null);
     const { handle: chooseDatabase, dialog: databaseDialog, pending: databasePending } = useResumeDatabase();
-    useEffect(() => {
-        onChoosingDatabase(databasePending);
-        return () => onChoosingDatabase(false);
-    }, [databasePending, onChoosingDatabase]);
     if (!chats.has(chatId)) {
         chats.set(
             chatId,
@@ -925,7 +932,7 @@ function AgentConversation({
                 id: chatId,
                 messages: initialMessages,
                 onData: part => receiveMemoryFeedback(client, part),
-                transport: createChatTransport(),
+                transport: createChatTransport(transportFetch),
                 onFinish: event => {
                     const chat = chats.get(chatId);
                     if (chat)
@@ -960,6 +967,7 @@ function AgentConversation({
         }
     }, [messages, status]);
     const busy = status === 'submitted' || status === 'streaming';
+    const candidatesFor = useMessageCandidates(messages, busy, scope.knowledgeMode === 'none' || scope.connectionMode === 'none' ? 'preferences' : true);
     useEffect(() => {
         onBusy(busy);
     }, [busy, onBusy]);
@@ -974,7 +982,7 @@ function AgentConversation({
                 const metadata = {
                     references: message.references?.length
                         ? message.references
-                        : !message.retryWriteRequestId && documentId && reportRevision && !message.sourceMessageId && !message.regenerateMessageId
+                        : !message.retryWriteRequestId && !message.candidateChoice && documentId && reportRevision && !message.sourceMessageId && !message.regenerateMessageId
                           ? [{ kind: 'report' as const, id: documentId, title: reports.find(item => item.id === documentId)?.title ?? 'Report', revision: reportRevision }]
                           : [],
                     mentionSpans: message.mentionSpans,
@@ -1005,6 +1013,7 @@ function AgentConversation({
                         headers: { 'x-dory-organization-id': organizationId },
                         body: {
                             chatId,
+                            candidateChoice: message.candidateChoice,
                             queued: message.queued,
                             regenerateMessageId: message.regenerateMessageId,
                             analysisScope: selection,
@@ -1012,7 +1021,11 @@ function AgentConversation({
                             retryWriteRequestId: message.retryWriteRequestId,
                             projectId: project?.id ?? null,
                             projectRevision: project?.revision,
-                            documentId: message.retryWriteRequestId ? undefined : message.sourceMessageId || message.regenerateMessageId ? null : documentId,
+                            documentId: message.retryWriteRequestId
+                                ? undefined
+                                : message.sourceMessageId || message.regenerateMessageId || message.candidateChoice
+                                  ? null
+                                  : documentId,
                             ...workSelectionFields(modelId),
                             workReasoningEffort: effort,
                             resumeMessageId,
@@ -1027,13 +1040,16 @@ function AgentConversation({
                     .finally(async () => {
                         const failure = chats.get(chatId)?.error;
                         let sent = !failure && !rejected;
+                        if (!sent && message.candidateChoice && acceptSubmission.current) {
+                            setMessages(previous => discardRejectedChatTurn(previous, messageId));
+                        }
                         if (!sent && message.sqlHandoffId && acceptSubmission.current) {
                             sent = await isHandoffBound(client, organizationId, chatId, messageId, message.sqlHandoffId).catch(() => false);
                             if (!sent) setMessages(previous => discardRejectedChatTurn(previous, messageId));
                         }
                         setPendingSql(null);
                         if (failure) void client.invalidateQueries({ queryKey: ['data-agent', organization] });
-                        if (failure && chooseDatabase(failure, resumeMessageId)) {
+                        if (failure && (failure.message === knowledgeCancelled || chooseDatabase(failure, resumeMessageId))) {
                             setMessages(previous => discardRejectedChatTurn(previous, messageId));
                             clearError();
                         }
@@ -1116,6 +1132,13 @@ function AgentConversation({
             ? [...writes.messages, { id: preparing.id, role: 'user', parts: [{ type: 'text', text: preparing.text }], metadata: preparing }]
             : writes.messages;
     const latest = messages.at(-1);
+    const review = useCandidateReview(latest, scope, busy);
+    const waitingForInsight = (message: UIMessage) => (message.metadata as ChatMetadata | undefined)?.candidateReview?.waiting;
+    const waiting = !!(review.pending && review.candidate && latest && waitingForInsight(latest));
+    useEffect(() => {
+        onNeedsInput(databasePending ? 'database' : waiting ? 'definition' : undefined);
+        return () => onNeedsInput(undefined);
+    }, [databasePending, waiting, onNeedsInput]);
     const completion = latest && getChatCompletion(latest);
     const turns = useWorkTurn(organizationId, chatId, busy, messages, setMessages);
     const accessKey = JSON.stringify([permissions, access.data?.sourceScope]);
@@ -1154,7 +1177,7 @@ function AgentConversation({
         context: queueContext,
         busy,
         blocked: queueBlocked,
-        waiting: writes.queueBlocked,
+        waiting: writes.queueBlocked || review.pending,
         needReview: Boolean(writes.hasPending || turns.turn?.approval || turns.turn?.status === 'unknown'),
         readOnly: writes.composer.choice.mode === 'read' && readOnlyPrompt(messages.findLast(item => item.role === 'user')),
         verify: verifyQueuedAccess,
@@ -1181,7 +1204,7 @@ function AgentConversation({
         if (message.role !== 'assistant') return {};
         const prompt = originalQuestion(messages, message.id);
         if (!prompt) return {};
-        const draft = queueBlocked || writes.queueBlocked || busy || queue.hasDrafts || handoffDraft ? null : regenerationDraft(messages, message.id);
+        const draft = queueBlocked || writes.queueBlocked || busy || queue.hasDrafts || handoffDraft || waitingForInsight(message) ? null : regenerationDraft(messages, message.id);
         return {
             onOriginal: () => onLocate({ sessionId: chatId, messageId: prompt.id }),
             onRegenerate: draft ? () => void submit(draft) : undefined,
@@ -1229,6 +1252,7 @@ function AgentConversation({
                                     )}
                                 <WorkSqlMessage.Provider value={message.id}>
                                     <MessageRenderer
+                                        candidates={candidatesFor(message.id).filter(candidate => message.id !== latest?.id || candidate.id !== review.candidate?.id)}
                                         approval={writes.approvalFor(message.id)}
                                         tools={tools}
                                         sessionId={chatId}
@@ -1268,13 +1292,33 @@ function AgentConversation({
                                         suggestionsDisabled={Boolean(preparing) || busy || blocked || !ready || !!reportTarget || missingTarget || !!answerSource}
                                         onOpenReport={onOpenReport}
                                         onContinue={
-                                            reportTarget || missingTarget || answerSource
+                                            reportTarget || missingTarget || answerSource || waitingForInsight(message)
                                                 ? undefined
                                                 : messageId => void submit({ text: t('ContinueUnfinished'), files: [] }, messageId)
                                         }
                                         onCopySql={sql => navigator.clipboard.writeText(sql)}
                                     />
                                 </WorkSqlMessage.Provider>
+                                {review.active && message.id === latest?.id && (
+                                    <CandidateReview
+                                        review={review}
+                                        responseId={message.id}
+                                        disabled={
+                                            blocked ||
+                                            busy ||
+                                            !ready ||
+                                            !!preparing ||
+                                            turnPending ||
+                                            turns.external ||
+                                            !!turns.turn?.approval ||
+                                            !!writes.hasPending ||
+                                            !!reportTarget ||
+                                            missingTarget ||
+                                            !!answerSource
+                                        }
+                                        submit={submit}
+                                    />
+                                )}
                                 {queueEnabled && index < messages.length && (
                                     <WorkTurnActions
                                         {...questionActions(message)}
@@ -1286,10 +1330,10 @@ function AgentConversation({
                                         onSuggestion={value => setText(previous => (previous ? previous + '\n' + value : value))}
                                     />
                                 )}
-                                {message.role === 'assistant' && index < messages.length && (!busy || index < messages.length - 1) && (
+                                {message.role === 'assistant' && !waitingForInsight(message) && index < messages.length && (!busy || index < messages.length - 1) && (
                                     <MessageProposal message={message} previous={messages[index - 1]} chatId={chatId} />
                                 )}
-                                {index < messages.length && (
+                                {index < messages.length && !waitingForInsight(message) && (
                                     <AgentMessageReports
                                         message={message}
                                         messages={messages}

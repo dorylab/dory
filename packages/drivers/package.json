@@ -11,6 +11,7 @@
         "./connection-app/sample": "./src/connection-app/sample.ts",
         "./connection-app": "./src/connection-app/index.ts",
         "./core": "./src/core/index.ts",
+        "./core/schema-graph": "./src/core/schema-graph.ts",
         "./core/driver-types": "./src/core/registry/driver-types.ts",
         "./core/tls": "./src/core/tls.ts",
         "./core/ssh": "./src/core/ssh/ssh-tunnel.ts",

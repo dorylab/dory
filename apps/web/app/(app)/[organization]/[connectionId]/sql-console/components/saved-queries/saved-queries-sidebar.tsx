@@ -52,6 +52,8 @@ import { useRouteConnectionId } from '../../hooks/useRouteConnectionId';
 import { isQueryHistoryResultRestorable } from '../../query-history-result-restore';
 import { QUERY_HISTORY_UPDATED_EVENT, savedQueriesViewByConnectionAtom, type SavedQueriesView } from '../../sql-console.store';
 import { CreateFolderDialog } from './create-folder-dialog';
+import { CandidateCard } from '@/components/knowledge/candidate-card';
+import { useSourceCandidates } from '@/components/knowledge/candidate-client';
 import { QueryPreview, QuerySearch, QuerySidebar, QuerySummary, summarizeSql } from './query-sidebar';
 import { EditSavedQueryDialog, type EditableQuery } from '@/components/knowledge/edit-saved-query-dialog';
 import { DeleteConfirmationDialog } from './delete-confirmation-dialog';
@@ -269,6 +271,9 @@ export function SavedQueriesSidebar({
     const [auditItems, setHistoryItems] = useState<QueryHistoryItem[]>([]);
     const historyItems = history ?? auditItems;
     const hasCustomHistory = history !== undefined;
+    const historyCandidates = useSourceCandidates(
+        queryView === 'query-history' && !hasCustomHistory && !snapshotSessionId && !requiresSignIn ? historyItems.map(item => 'sql:' + item.id) : [],
+    );
     const [historyLoading, setHistoryLoading] = useState(false);
     const [historyError, setHistoryError] = useState<string | null>(null);
 
@@ -1058,14 +1063,7 @@ export function SavedQueriesSidebar({
     };
 
     return (
-        <QuerySidebar
-            connectionId={connectionId}
-            sourceName={connectionId === currentConnection?.connection?.id ? currentConnection?.connection?.name : undefined}
-            snapshotSessionId={snapshotSessionId}
-            view={queryView}
-            onChange={setQueryView}
-            includeKnowledge={includeKnowledge}
-        >
+        <QuerySidebar view={queryView} onChange={setQueryView} includeKnowledge={includeKnowledge}>
             {queryView === 'knowledge-queries' ? (
                 <div className="overflow-y-auto">
                     {shared.isError ? (
@@ -1212,7 +1210,8 @@ export function SavedQueriesSidebar({
                                                     className={cn(
                                                         'rounded-md border bg-background px-3 py-1.5 shadow-md',
                                                         'transition-[transform,opacity,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transform-none motion-reduce:transition-none',
-                                                        activeDropFolderId && 'scale-[0.9] opacity-90 shadow-[0_8px_18px_-14px_color-mix(in_oklab,var(--foreground)_45%,transparent)]',
+                                                        activeDropFolderId &&
+                                                            'scale-[0.9] opacity-90 shadow-[0_8px_18px_-14px_color-mix(in_oklab,var(--foreground)_45%,transparent)]',
                                                     )}
                                                 >
                                                     <div className="text-sm font-medium truncate max-w-[200px]">{activeQueryForOverlay.title}</div>
@@ -1265,53 +1264,65 @@ export function SavedQueriesSidebar({
                                     };
                                     const canRestoreResult = historyItem.historyMeta?.canRestoreResult === true;
                                     return (
-                                        <HoverCard key={item.id}>
-                                            <HoverCardTrigger
-                                                delay={200}
-                                                closeDelay={120}
-                                                render={
-                                                    <button
-                                                        type="button"
-                                                        className={cn(
-                                                            'group flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left transition-colors',
-                                                            'border border-transparent hover:border-muted-foreground/20 hover:bg-muted/40',
+                                        <div key={item.id}>
+                                            <HoverCard>
+                                                <HoverCardTrigger
+                                                    delay={200}
+                                                    closeDelay={120}
+                                                    render={
+                                                        <button
+                                                            type="button"
+                                                            className={cn(
+                                                                'group flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left transition-colors',
+                                                                'border border-transparent hover:border-muted-foreground/20 hover:bg-muted/40',
+                                                            )}
+                                                            onClick={() => {
+                                                                onSelect?.(historyItem);
+                                                            }}
+                                                        />
+                                                    }
+                                                >
+                                                    <div className="flex w-full items-center justify-between gap-2">
+                                                        <span className="min-w-0 truncate text-sm font-medium">{summary || t('SavedQueries.QueryHistoryUntitled')}</span>
+                                                        <span className="shrink-0 text-[10px] uppercase text-muted-foreground">{item.status}</span>
+                                                    </div>
+                                                    <div className="mt-0.5 flex w-full items-center gap-2 text-[11px] text-muted-foreground">
+                                                        <span className="truncate">{item.subtitle ?? formatTime(item.created_at, locale)}</span>
+                                                        {item.duration_ms === null || item.duration_ms === undefined ? null : (
+                                                            <span className="shrink-0">{t('SavedQueries.QueryHistoryDuration', { value: String(item.duration_ms) })}</span>
                                                         )}
-                                                        onClick={() => {
-                                                            onSelect?.(historyItem);
-                                                        }}
-                                                    />
-                                                }
-                                            >
-                                                <div className="flex w-full items-center justify-between gap-2">
-                                                    <span className="min-w-0 truncate text-sm font-medium">{summary || t('SavedQueries.QueryHistoryUntitled')}</span>
-                                                    <span className="shrink-0 text-[10px] uppercase text-muted-foreground">{item.status}</span>
-                                                </div>
-                                                <div className="mt-0.5 flex w-full items-center gap-2 text-[11px] text-muted-foreground">
-                                                    <span className="truncate">{item.subtitle ?? formatTime(item.created_at, locale)}</span>
-                                                    {item.duration_ms === null || item.duration_ms === undefined ? null : (
-                                                        <span className="shrink-0">{t('SavedQueries.QueryHistoryDuration', { value: String(item.duration_ms) })}</span>
-                                                    )}
-                                                    <span
-                                                        className={cn(
-                                                            'ml-auto shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-none',
-                                                            canRestoreResult ? 'border-green-500/30 text-green-700' : 'border-muted-foreground/25 text-muted-foreground',
+                                                        <span
+                                                            className={cn(
+                                                                'ml-auto shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-none',
+                                                                canRestoreResult ? 'border-green-500/30 text-green-700' : 'border-muted-foreground/25 text-muted-foreground',
+                                                            )}
+                                                        >
+                                                            {canRestoreResult ? t('SavedQueries.QueryHistoryResultAvailable') : t('SavedQueries.QueryHistorySqlOnly')}
+                                                        </span>
+                                                    </div>
+                                                    {item.error_message ? <div className="mt-0.5 line-clamp-1 text-[11px] text-destructive">{item.error_message}</div> : null}
+                                                </HoverCardTrigger>
+                                                <QueryPreview
+                                                    title={t('SavedQueries.QueryHistory')}
+                                                    subtitle={item.subtitle ?? formatTime(item.created_at, locale)}
+                                                    sql={displaySql}
+                                                >
+                                                    <div className="grid gap-1 text-xs text-muted-foreground">
+                                                        <div>{canRestoreResult ? t('SavedQueries.QueryHistoryRestoreHint') : t('SavedQueries.QueryHistorySqlOnlyHint')}</div>
+                                                        <div>{t('SavedQueries.QueryHistoryStatus', { value: String(item.status) })}</div>
+                                                        {item.duration_ms === null || item.duration_ms === undefined ? null : (
+                                                            <div>{t('SavedQueries.QueryHistoryDuration', { value: String(item.duration_ms) })}</div>
                                                         )}
-                                                    >
-                                                        {canRestoreResult ? t('SavedQueries.QueryHistoryResultAvailable') : t('SavedQueries.QueryHistorySqlOnly')}
-                                                    </span>
-                                                </div>
-                                                {item.error_message ? <div className="mt-0.5 line-clamp-1 text-[11px] text-destructive">{item.error_message}</div> : null}
-                                            </HoverCardTrigger>
-                                            <QueryPreview title={t('SavedQueries.QueryHistory')} subtitle={item.subtitle ?? formatTime(item.created_at, locale)} sql={displaySql}>
-                                                <div className="grid gap-1 text-xs text-muted-foreground">
-                                                    <div>{canRestoreResult ? t('SavedQueries.QueryHistoryRestoreHint') : t('SavedQueries.QueryHistorySqlOnlyHint')}</div>
-                                                    <div>{t('SavedQueries.QueryHistoryStatus', { value: String(item.status) })}</div>
-                                                    {item.duration_ms === null || item.duration_ms === undefined ? null : (
-                                                        <div>{t('SavedQueries.QueryHistoryDuration', { value: String(item.duration_ms) })}</div>
-                                                    )}
-                                                </div>
-                                            </QueryPreview>
-                                        </HoverCard>
+                                                    </div>
+                                                </QueryPreview>
+                                            </HoverCard>
+                                            {historyCandidates
+                                                .get('sql:' + item.id)
+                                                ?.filter(candidate => candidate.connectionId === connectionId)
+                                                .map(candidate => (
+                                                    <CandidateCard key={candidate.id} candidate={candidate} />
+                                                ))}
+                                        </div>
                                     );
                                 })}
                             </div>

@@ -18,10 +18,14 @@ function readMcpOutput(output: unknown): Record<string, unknown> {
     return result.structuredContent ?? JSON.parse(result.content?.[0]?.text ?? '{}');
 }
 
-async function externalAgent(url: string, token: string, prompt: string): Promise<Trace> {
+async function externalAgent(url: string, token: string, prompt: string, selection: { connectionId: string; knowledgeModelId: string }): Promise<Trace> {
     const client = await createMCPClient({ transport: { type: 'http', url: new URL('/api/mcp', url).href, headers: { Authorization: 'Bearer ' + token } } });
     try {
         const tools = await client.tools();
+        const created = await client.callTool({ name: 'dory_create_work', arguments: { ...selection, userQuestion: prompt } });
+        assert.ok(!created.isError, 'Expected a Work bound to the selected policy');
+        const { workId } = readMcpOutput(created);
+        assert.ok(typeof workId === 'string');
         const model = createOpenAICompatible({
             name: 'knowledge-acceptance',
             apiKey: process.env.DORY_AI_API_KEY,
@@ -32,7 +36,7 @@ async function externalAgent(url: string, token: string, prompt: string): Promis
             tools,
             stopWhen: stepCountIs(16),
             system: await readFile(new URL('../../../../skills/dory/SKILL.md', import.meta.url), 'utf8'),
-            prompt,
+            prompt: `Use the existing Work with workId ${workId} and the selected knowledge base ${selection.knowledgeModelId}. Supply this workId to subsequent tools. ${prompt}`,
         });
         return {
             answer: run.text,
@@ -83,13 +87,14 @@ test('real chat and external MCP agents apply a changed refund policy to the sam
         } finally {
             await reader.close();
         }
-        async function internal(prompt: string, connectionId?: string) {
+        async function internal(prompt: string) {
             const id = randomUUID();
             const response = await http.post('/api/chat', {
                 timeout: 240_000,
                 data: {
                     id,
-                    ...(connectionId ? { connectionId, database: 'main', connectionType: 'sqlite' } : {}),
+                    chatId: randomUUID(),
+                    analysisScope: { connectionMode: 'manual', connectionIds: [connection.id], knowledgeMode: 'manual', knowledgeModelIds: [knowledgeModelId] },
                     messages: [{ id, role: 'user', parts: [{ type: 'text', text: prompt }] }],
                 },
             });
@@ -97,10 +102,10 @@ test('real chat and external MCP agents apply a changed refund policy to the sam
             return chatTrace(await response.text());
         }
         const policyQuestion = 'How does our recognized revenue policy treat pending transactions? Explain the definition and cite the applicable policy.';
-        const policyTraces = await Promise.all([internal(policyQuestion), externalAgent(mcpURL, data.token, policyQuestion)]);
+        const policyTraces = await Promise.all([internal(policyQuestion), externalAgent(mcpURL, data.token, policyQuestion, shared)]);
         for (const trace of policyTraces) {
             const read = trace.calls.find(call => ['dory_read_asset', 'read_asset'].includes(call.name) && (call.output.citation as Citation)?.ref === refs[0]);
-            assert.ok(read, 'Expected an unscoped policy read');
+            assert.ok(read, 'Expected a policy read from the selected knowledge base');
             assert.ok(!trace.calls.some(call => ['sqlRunner', 'dory_run_readonly_sql'].includes(call.name)));
             assert.ok(trace.answer.includes(document.id), 'Expected a policy citation');
         }
@@ -115,8 +120,8 @@ test('real chat and external MCP agents apply a changed refund policy to the sam
                 });
             const results = await Promise.allSettled(
                 Object.entries({
-                    chat: () => internal(question, connection.id),
-                    mcp: () => externalAgent(mcpURL, data.token, `Connection ID ${connection.id}. Database main. ${question}`),
+                    chat: () => internal(question),
+                    mcp: () => externalAgent(mcpURL, data.token, `Connection ID ${connection.id}. Database main. ${question}`, shared),
                 }).map(async ([name, run]) => {
                     const trace = await run();
                     const checked = verify(trace, amount, refs);

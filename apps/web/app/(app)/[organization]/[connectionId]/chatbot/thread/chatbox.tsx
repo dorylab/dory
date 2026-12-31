@@ -34,6 +34,7 @@ import type { CopilotEnvelopeV1 } from '../copilot/types/copilot-envelope';
 import { createChatTransport, reconcileFinish, syncHistory } from '@/lib/chat-context/transport';
 import { useResumeDatabase, type RestartDatabase } from '@/components/work-documents/resume-database';
 import { apiFetchSessionDetail, apiGetOrCreateCopilotSession } from '../core/api';
+import { useMessageCandidates } from '@/components/knowledge/candidate-client';
 import { receiveMemoryFeedback } from '@/components/knowledge/memory-feedback';
 import { useQueryClient } from '@tanstack/react-query';
 import MessageRenderer, { chatMessageRows } from './message-render';
@@ -118,6 +119,7 @@ const ChatBotComp = ({
     });
 
     const busy = status === 'submitted' || status === 'streaming';
+    const candidatesFor = useMessageCandidates(messages, busy, knowledgeMode !== 'none');
     const reports = useChatReports(params.organization, sessionId ?? null, busy);
     const activityRef = useRef(false);
     const submitInFlightRef = useRef(false);
@@ -383,6 +385,7 @@ const ChatBotComp = ({
                     {chatMessageRows(renderedMessages, busy).map(({ key, message, thread, tools }, messageIndex) => (
                         <div key={key}>
                             <MessageRenderer
+                                candidates={candidatesFor(message.id)}
                                 approval={writes.approvalFor(message.id)}
                                 tools={tools}
                                 sessionId={sessionId}

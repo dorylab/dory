@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
-import type { SqlHandoffHistoryEntry } from '@dory/shared/types/sql-handoff';
+import type { SqlHandoffHistoryEntry, SqlHandoffRun } from '@dory/shared/types/sql-handoff';
+import type { Candidate } from '@dory/shared/types/knowledge-candidate';
 import { test } from './fixtures';
 import { createWorkbenchConnection, mockWorkbenchApis } from './helpers/workbench';
 
@@ -13,9 +14,34 @@ test('Work lets the user select an executed statement and review it before sendi
     const original = { connectionId, tabId: 'tab', sessionId: 'original', setIndex: 0, sql: 'SELECT count(*) AS n FROM prs', rowCount: 1, resultSetId: 'old', database: 'main' };
     const revised = 'SELECT count(distinct author) AS n FROM prs';
     const batch = 'SELECT 1; ' + revised;
-    const session = { id: chatId, type: 'global', title: 'PR authors', scope: { connectionIds: [connectionId] } };
+    const model = { id: 'engineering', name: 'Engineering metrics', connectionIds: [connectionId] };
+    const models = [{ id: 'operations', name: 'Operations', connectionIds: [connectionId] }, model];
+    const session = { id: chatId, type: 'global', title: 'PR authors', scope: { connectionIds: [connectionId], knowledgeMode: 'manual', knowledgeModelIds: [model.id] } };
     const result = { ...original, tabId: 'handoff_old', sessionId: 'revised-session', setIndex: 1, sql: revised, resultSetId: 'new' };
     const sourceArtifactId = 'artifact_old';
+    const target = { connectionId, database: 'main', schema: null, table: 'prs' };
+    const corrected = 'Use COUNT(DISTINCT author) to count distinct values of author.';
+    const edited = 'Count each PR author only once per reporting period.';
+    let saves = 0;
+    let learned = false;
+    const candidate: Candidate = {
+        id: 'insight-pr',
+        target,
+        knowledgeModelId: model.id,
+        sourceModelId: model.id,
+        connectionId,
+        kind: 'business',
+        scope: 'model',
+        impact: 'result',
+        status: 'pending',
+        muted: false,
+        origin: 'sql',
+        createdAt: new Date().toISOString(),
+        sourceKeys: ['handoff:' + sourceMessageId],
+        text: corrected,
+        revision: 1,
+    };
+    let prepared = 0;
     const preview = {
         chatId,
         chatTitle: session.title,
@@ -38,7 +64,7 @@ test('Work lets the user select an executed statement and review it before sendi
     });
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     await page.route('**/api/data-agent', route =>
-        route.fulfill({ json: { connections: [{ id: connectionId, name: 'Github', type: 'postgres' }], models: [], sessions: [session] } }),
+        route.fulfill({ json: { connections: [{ id: connectionId, name: 'Github', type: 'clickhouse' }], models, sessions: [session] } }),
     );
     await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [] } }));
     await page.route('**/api/chat/run-activity?*', route => route.fulfill({ json: { work: { workId, title: session.title, status: 'completed' }, events: [] } }));
@@ -97,7 +123,36 @@ test('Work lets the user select an executed statement and review it before sendi
     await page.route('**/api/actions/execute', route => {
         const { actionId, input } = route.request().postDataJSON();
         const reply = (data: unknown) => route.fulfill({ json: { ok: true, data } });
+        if (actionId === 'knowledge.list' && input?.connectionId === connectionId) return reply({ models });
+        if (actionId === 'knowledge.listCandidates') return reply(learned && input.sourceKeys?.includes('handoff:' + sourceMessageId) ? [candidate] : []);
+        if (actionId === 'knowledge.updateCandidate') {
+            expect(input).toEqual({ action: 'edit', id: candidate.id, expectedRevision: 1, text: edited });
+            saves++;
+            candidate.text = edited;
+            candidate.revision++;
+            return reply(candidate);
+        }
         if (actionId === 'work.runHandoffSql') {
+            if (input.sql === revised) {
+                learned = true;
+                expect(input).toEqual({ workId, chatId, sourceMessageId, sourceArtifactId, sql: revised });
+                return reply({
+                    sourceMessageId,
+                    original,
+                    results: [{ pointer: { ...result, setIndex: 0, sessionId: 'single', resultSetId: 'single-result' }, limited: false, preview: [{ n: 7 }] }],
+                    memorySuggestion: {
+                        candidateId: candidate.id,
+                        sourceKey: candidate.sourceKeys[0],
+                        connectionId,
+                        target,
+                        origin: 'sql',
+                        key: 'suggest:' + 'c'.repeat(64),
+                        revision: null,
+                        knowledgeModelId: model.id,
+                        text: corrected,
+                    },
+                } satisfies SqlHandoffRun);
+            }
             expect(input).toEqual({ workId, chatId, sourceMessageId, sourceArtifactId, sql: batch });
             return reply({
                 sourceMessageId,
@@ -109,6 +164,7 @@ test('Work lets the user select an executed statement and review it before sendi
             });
         }
         if (actionId === 'work.prepareSqlHandoff') {
+            prepared++;
             expect(input).toEqual({ source: 'work', workId, chatId, sourceMessageId, items: [{ sourceArtifactId, result, executedSql: batch }] });
             return reply(preview);
         }
@@ -165,11 +221,29 @@ test('Work lets the user select an executed statement and review it before sendi
     const handoff = editor.getByRole('button', { name: 'Hand off to Agent' });
     await expect(handoff).toBeDisabled();
     await expect(editor.locator('.monaco-editor')).toBeVisible();
+    // The completed correction is saved privately even before handoff.
+    const suggestion = editor.getByTestId('candidate');
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText(revised);
+    await expect(suggestion).toHaveCount(0);
+    await editor.getByRole('button', { name: 'Run SQL' }).click();
+    await expect(suggestion).toContainText(corrected);
+    await expect(suggestion).toContainText('Only visible to you');
+    await suggestion.getByRole('button', { name: 'Edit', exact: true }).click();
+    await suggestion.getByRole('textbox').fill(edited);
+    await suggestion.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(suggestion).toContainText(edited);
+    await expect(page.locator('[data-work-message="answer"]').getByTestId('candidate')).toContainText(edited);
+    expect(saves).toBe(1);
+    expect(prepared).toBe(0);
+    expect(sent).toBeUndefined();
     await editor.locator('.view-lines').click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.insertText(batch);
     await editor.getByRole('button', { name: 'Run SQL' }).click();
     await expect(editor.getByRole('checkbox')).toHaveCount(2);
+    await expect(suggestion).toHaveCount(0);
     await expect(handoff).toBeDisabled();
     await editor.getByRole('checkbox').last().click();
     await handoff.click();

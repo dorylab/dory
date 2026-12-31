@@ -1,17 +1,20 @@
-import { z } from 'zod';
 import type { ActionContext } from '@dory/actions';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
-import { resolveKnowledgeAccess, allowsKnowledgeModel } from '@/lib/server/knowledge-access';
+import { z } from 'zod';
+
 import { knowledgePlugins } from '@/lib/server/apps/work-agent';
+import { allowsKnowledgeModel, resolveKnowledgeAccess } from '@/lib/server/knowledge-access';
 import { denyKnowledgeSource, openKnowledgeCatalog, schemaAccess } from '@/lib/server/knowledge-metadata';
-import { inspectKnowledgeSchema, knowledgeInspection, schemaPreview } from '@/lib/server/knowledge-schema-checks';
 import { safeBusinessText } from '@/lib/server/knowledge-proposal';
+import { inspectKnowledgeSchema, knowledgeInspection, schemaPreview } from '@/lib/server/knowledge-schema-checks';
 import { refreshMaintenance } from '@/lib/server/maintenance';
 import { analysisScopeSchema } from '@/lib/work-documents/schema';
+
 import { defineWebAction } from '../../define-web-action';
 import { readArtifact, readConnection, readData, readKnowledge, writeKnowledge } from '../../policies';
 import { allowedSources } from '../../source-access';
 import type { WebActionServices } from '../../types';
+import { dictionaryObjects, missingObjectKeys, objectTargetSchema } from './object-target';
 
 const id = z.string().min(1).max(512);
 const binding = z.object({ knowledgeModelId: id, connectionId: id });
@@ -36,6 +39,7 @@ const write = {
 };
 const preview = binding.extend({ sourceId: id });
 const inspection = z.object({
+    missingObjectKeys: z.array(z.string()).optional(),
     connectionId: id,
     daily: z.boolean(),
     checkedAt: z.string().nullable(),
@@ -131,12 +135,17 @@ export const knowledgeMetadataActions = [
     defineWebAction({
         ...read,
         id: 'knowledge.metadata',
-        inputSchema: binding.extend({ database: z.string().max(1024).optional() }),
-        outputSchema: z.object({ databases: z.array(z.object({ value: z.string(), label: z.string() })), tables: z.array(z.object({ name: z.string() })) }),
+        inputSchema: binding.extend({ database: z.string().max(1024).optional(), includeObjects: z.boolean().optional() }),
+        outputSchema: z.object({
+            databases: z.array(z.object({ value: z.string(), label: z.string() })),
+            tables: z.array(z.object({ name: z.string(), target: objectTargetSchema.optional() })),
+            schemas: z.array(z.string()).optional(),
+        }),
         handler: async (ctx, input) => {
             const scope = { ...owner(ctx), ...input };
             const catalog = await openKnowledgeCatalog(ctx.services.db, scope, { write: false, access: access(ctx), signal: ctx.signal });
             if (input.database === undefined) return { databases: await catalog.databases(), tables: [] };
+            if (input.includeObjects) return { databases: [], ...(await dictionaryObjects(catalog, input.connectionId, input.database)) };
             const { names } = await catalog.tables(input.database);
             return { databases: [], tables: names.map(name => ({ name })) };
         },
@@ -150,7 +159,17 @@ export const knowledgeMetadataActions = [
             const scope = { ...owner(ctx), ...input };
             await schemaAccess(ctx.services.db, scope, true, access(ctx));
             await inspectKnowledgeSchema(ctx.services.db, scope, input.manual ? 'manual' : 'auto', ctx.signal);
-            return knowledgeInspection(ctx.services.db, scope);
+            const result = await knowledgeInspection(ctx.services.db, scope);
+            if (!input.manual) return result;
+            const entries = await ctx.services.db.knowledge.objects.list(scope);
+            if (!entries.length) return { ...result, missingObjectKeys: [] };
+            const catalog = await openKnowledgeCatalog(ctx.services.db, scope, { write: false, access: access(ctx), signal: ctx.signal });
+            const missing = await missingObjectKeys(
+                catalog,
+                input.connectionId,
+                entries.map(item => item.target),
+            ).catch(() => undefined);
+            return { ...result, missingObjectKeys: missing };
         },
     }),
     defineWebAction({

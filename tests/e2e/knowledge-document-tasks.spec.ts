@@ -83,6 +83,8 @@ test('schema checks are on demand by default and enabling or disabling the daily
         const { id } = await action<{ id: string }>('knowledge.createKnowledgeSource', { knowledgeModelId, connectionId, fileName: 'Revenue.md', contentText });
         await page.goto('/' + model.organizationId + '/knowledge/' + model.id);
         const open = page.getByRole('button', { name: 'Schema checks', exact: true });
+        await expect(open).toHaveCount(0);
+        await page.getByRole('navigation', { name: 'Directory' }).getByRole('button', { name: 'Data dictionary', exact: true }).click();
         await open.click();
         const dialog = page.getByRole('dialog', { name: 'Schema checks' });
         const daily = dialog.getByRole('checkbox', { name: 'Check this source daily' });

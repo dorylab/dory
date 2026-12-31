@@ -1,10 +1,11 @@
 'use client';
 
 import type { MemorySuggestion } from '@dory/shared/types/knowledge-memory';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { refreshCandidates } from '@/components/knowledge/candidate-client';
 import { useQueryState } from 'nuqs';
 import { useOrganizationId } from '@/app/(app)/[organization]/components/organization-context';
-import { eligibleMemoryRun, memoryNoticeAtom, type MemoryRun } from '../memory-run';
+import { appliedDraftsAtom, eligibleMemoryRun, memoryNoticeAtom, proofForExecution, type MemoryRun } from '../memory-run';
 import { useSqlSource } from '@/components/app-workspace/sql-source';
 import { sqlSourceResult } from '@/lib/apps/sql-source';
 import { useAppError } from '@/lib/apps/client';
@@ -69,19 +70,22 @@ export function useSqlQueryRunner({
     const store = useStore();
     const organizationId = useOrganizationId();
     const [knowledgeMode] = useQueryState('knowledgeMode');
+    const cache = useQueryClient();
     const { mutate: suggestMemory } = useMutation({
         retry: false,
         networkMode: 'always',
         gcTime: 0,
-        mutationFn: ({ connectionId, sessionId, organizationId }: MemoryRun) =>
+        mutationFn: ({ run, sqlDraftProof }: { run: MemoryRun; sqlDraftProof?: string }) =>
             executeActionClient<MemorySuggestion | null>(
                 'knowledge.suggestMemory',
-                { connectionId, sessionId, setIndex: 0 },
-                { organizationId, currentConnectionId: connectionId },
+                { connectionId: run.connectionId, sessionId: run.sessionId, setIndex: 0, sqlDraftProof },
+                { organizationId: run.organizationId, currentConnectionId: run.connectionId },
             ),
-        onSuccess: (suggestion, run) => {
+        onSuccess: (suggestion, { run, sqlDraftProof }) => {
+            if (suggestion?.candidateId) void refreshCandidates(cache, run.organizationId, run.userId);
             if (
                 !suggestion ||
+                (sqlDraftProof && store.get(appliedDraftsAtom)[run.tabId]?.proof !== sqlDraftProof) ||
                 suggestion.connectionId !== run.connectionId ||
                 store.get(activeTabIdAtom) !== run.tabId ||
                 store.get(sessionIdByTabAtom)[run.tabId] !== run.sessionId
@@ -119,6 +123,8 @@ export function useSqlQueryRunner({
             const tabId = tab.tabId;
             const sql = editorRef.current?.getValue(tabId) ?? (tab.tabType === 'sql' ? (tab.content ?? '') : '');
             const sqlText = (options?.sqlOverride ?? (tab.tabType === 'sql' ? (sql ?? '') : '')).trim();
+            const draft = store.get(appliedDraftsAtom)[tabId];
+            const sqlDraftProof = proofForExecution(draft, sql, sqlText, activeSchema);
             let database: string | null = null;
 
             if (options?.databaseOverride) {
@@ -286,7 +292,8 @@ export function useSqlQueryRunner({
                     store.get(sessionIdByTabAtom)[tabId] === sessionId
                 ) {
                     const run = { organizationId, userId, connectionId: queryConnectionId, tabId, sessionId };
-                    if (eligibleMemoryRun(run, finalPayload, streamFinished)) suggestMemory(run);
+                    if (sqlDraftProof && store.get(appliedDraftsAtom)[tabId] === draft && eligibleMemoryRun(run, finalPayload, streamFinished))
+                        suggestMemory({ run, sqlDraftProof });
                 }
             } catch (e: unknown) {
                 console.error('[SQLConsoleClient.runQuery] error:', e);

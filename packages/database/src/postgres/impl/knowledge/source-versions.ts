@@ -81,6 +81,7 @@ export async function amendSourceVersion(
         expectedRevision?: number;
     },
     meta: RevisionMeta,
+    objectTarget?: LocalSource['objectTarget'],
 ) {
     const [before] = await tx
         .select()
@@ -107,7 +108,7 @@ export async function amendSourceVersion(
     }
     const [updated] = await tx
         .update(sources)
-        .set({ ...value, connectionId, folderId: change.folderId, currentRevision: revision + 1 })
+        .set({ ...value, connectionId, folderId: change.folderId, objectTarget, currentRevision: revision + 1 })
         .where(eq(sources.id, before.id))
         .returning();
     return snapshot(tx, updated!, revision + 1, meta);

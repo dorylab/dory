@@ -167,6 +167,14 @@ test('a failed writeback upgrade keeps the original workspace and retries a sing
         );
         assert.equal((await db.execute(sql`SELECT to_regclass('knowledge_memories') AS name`)).rows[0]?.name, null);
         await db.execute(sql`DROP TABLE knowledge_memory_versions`);
+        await db.execute(sql`CREATE TABLE knowledge_candidate_sources (sentinel integer)`);
+        await assert.rejects(migratePgliteDB(), /CREATE TABLE knowledge_candidate_sources/);
+        assert.equal(
+            (await readdir(directory)).some(name => name.includes('.broken-')),
+            false,
+        );
+        assert.equal((await db.execute(sql`SELECT to_regclass('knowledge_learning_candidates') AS name`)).rows[0]?.name, null);
+        await db.execute(sql`DROP TABLE knowledge_candidate_sources`);
         await migratePgliteDB();
         await migratePgliteDB();
         assert.deepEqual((await db.execute(sql`SELECT content_text,revision FROM knowledge_source_versions WHERE source_id='doc'`)).rows, [

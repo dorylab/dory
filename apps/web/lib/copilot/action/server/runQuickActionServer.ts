@@ -6,6 +6,7 @@ import { isAiSetupError, runLLMJson } from './llm-json';
 
 import { toActionContext } from './to-action-context';
 import { withSqlMemoryReview } from './review-memory';
+import { withSqlDraftProof } from '@/lib/server/knowledge-memory/sql-draft';
 import { hydrateActionContext } from './hydrate-action-context';
 import { ActionContext, ActionIntent, ActionResult } from '../types';
 import type { CopilotFixInput } from '@/app/(app)/[organization]/[connectionId]/chatbot/copilot/types/copilot-fix-input';
@@ -61,11 +62,11 @@ export async function runQuickActionServer(
         throw new Error(translate(locale, 'SqlConsole.Copilot.Errors.NotApplicable'));
     }
 
-    if (intent === 'fix-sql-error' || intent === 'optimize-performance' || !ctx.instruction?.trim()) {
-        const result = await action.run({ ...ctx, knowledge: undefined, memory: undefined });
-        return reviewPreservedSql(ctx, result, intent);
-    }
-    return withSqlMemoryReview(ctx, input.clarification, action.run);
+    const preserve = intent === 'fix-sql-error' || intent === 'optimize-performance' || !ctx.instruction?.trim();
+    const result = preserve
+        ? await reviewPreservedSql(ctx, await action.run({ ...ctx, knowledge: undefined, memory: undefined }), intent)
+        : await withSqlMemoryReview(ctx, input.clarification, action.run);
+    return options?.actor?.actor.type === 'user' ? withSqlDraftProof(ctx, input.meta?.tabId, result) : result;
 }
 
 async function reviewPreservedSql(ctx: ActionContext, result: ActionResult, intent: ActionIntent): Promise<ActionResult> {

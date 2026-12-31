@@ -1,8 +1,10 @@
 import { ActionError, isAgentActor, type ActionContext, type ActionId, type ActionPermissionRequirement } from '@dory/actions';
 import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
+
 import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
 import { verifiedWriteDatabases } from '@/lib/connection/work-write-target';
 import { allowsKnowledgeModel } from '@/lib/server/knowledge-access';
+
 import { normalizeConnectionTestPayload } from './domains/connection/payload';
 import { allowedSources } from './source-access';
 import type { WebActionServices } from './types';
@@ -85,11 +87,29 @@ export const agentActionPolicies: Partial<Record<ActionId, AgentActionPolicy>> =
     'connection.update': approve,
 
     'knowledge.readMemory': handoff('Open Memory in the signed-in workspace.', 'read'),
+    'knowledge.addObjects': handoff('Add objects in the data dictionary.', 'write'),
+    'knowledge.removeObject': handoff('Remove the object in the data dictionary.', 'write'),
+    'knowledge.objectModels': handoff('Open the object in Knowledge.', 'read'),
+    'knowledge.searchObjects': handoff('Search the data dictionary in Knowledge.', 'read'),
+    'knowledge.relinkObjectDocument': handoff('Review the original document in Knowledge.', 'write'),
+    'knowledge.deleteObjectDocument': handoff('Manage the document in Knowledge.', 'write'),
+    'knowledge.readObject': handoff('Open the table in Knowledge.', 'read'),
+    'knowledge.listObjects': handoff('Open the data dictionary in Knowledge.', 'read'),
+    'knowledge.describeObject': handoff('Open the table in Knowledge.', 'read'),
+    'knowledge.saveObjectDocument': handoff('Edit the document in Knowledge.', 'write'),
+    'knowledge.saveObjectMemory': handoff('Review the suggestion in Knowledge.', 'write'),
+    'knowledge.deleteObjectMemory': handoff('Manage personal notes in Knowledge.', 'write'),
     'knowledge.memoryVersions': handoff('Open Memory in the signed-in workspace.', 'read'),
     'knowledge.saveMemory': handoff('Open Memory in the signed-in workspace.', 'write'),
     'knowledge.restoreMemory': handoff('Open Memory in the signed-in workspace.', 'write'),
     'knowledge.publishMemory': handoff('Open Memory in the signed-in workspace.', 'write'),
     'knowledge.suggestMemory': handoff('Open Memory in the signed-in workspace.', 'write'),
+    'knowledge.listCandidates': handoff('Open the original analysis in the signed-in workspace.', 'read'),
+    'knowledge.getCandidateDecision': handoff('Open the original analysis in the signed-in workspace.', 'read'),
+    'knowledge.updateCandidate': review,
+    'knowledge.candidateTargets': handoff('Choose a document in the signed-in workspace.', 'read'),
+    'knowledge.previewCandidateMerge': review,
+    'knowledge.confirmCandidateMerge': review,
     'knowledge.dismissMemory': handoff('Open Memory in the signed-in workspace.', 'write'),
     'knowledge.previewMemoryLearning': handoff('Open Memory in the signed-in workspace.', 'read'),
     'knowledge.generateMemoryLearning': handoff('Open Memory in the signed-in workspace.', 'write'),

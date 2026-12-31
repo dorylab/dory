@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { and, desc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
+import type { Candidate } from '@dory/shared/types/knowledge-candidate';
 
 import { chatSessions } from '../../schemas/chat';
 import { knowledgeModels, knowledgeSources as sources } from '../../schemas/knowledge';
@@ -13,6 +14,7 @@ import { assertDestination, localDocument, lockDirectory } from './directory';
 import { SqlHandoffStore, type Owner, visibleChat } from './handoffs';
 import { createSourceVersion, amendSourceVersion, type DocumentScope } from './source-versions';
 import { validateKnowledgeSource } from './validation';
+import { candidateTargets, confirmCandidateDocument, type MergeWrite } from './candidate-documents';
 
 type Request = Owner & { requestId: string; knowledgeModelId: string };
 type Confirm = Request & {
@@ -78,6 +80,14 @@ async function replay(db: Reader, input: Request, fingerprint: string) {
 }
 
 export class KnowledgeWritebackStore extends SqlHandoffStore {
+    candidateTargets(owner: Owner, candidate: Candidate, models: { id: string; name: string }[]) {
+        return candidateTargets(this.db, owner, candidate, models);
+    }
+
+    confirmCandidateDocument(input: MergeWrite) {
+        return confirmCandidateDocument(this.db, input);
+    }
+
     async listVersions(input: DocumentScope) {
         return this.db
             .select({ ...summary, hasSql: sql<boolean>`${versions.sqlExample} IS NOT NULL` })
@@ -165,6 +175,7 @@ export class KnowledgeWritebackStore extends SqlHandoffStore {
                         eq(sources.knowledgeModelId, knowledgeModelId),
                         sourceId ? ne(sources.id, sourceId) : undefined,
                         isNull(sources.systemRole),
+                        isNull(sources.objectTarget),
                         or(isNull(sources.connectionId), eq(sources.connectionId, connectionId)),
                         sql`trim(regexp_replace(${sources.contentText}, '[[:space:]]+', ' ', 'g'))=${value.contentText.trim().replace(/\s+/g, ' ')}`,
                     ),

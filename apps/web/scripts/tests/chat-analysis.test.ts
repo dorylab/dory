@@ -93,7 +93,7 @@ async function fixture(progressCheckpoints = false, selectedDatabase?: string) {
     await database.insert(schema.organizations).values({ id: scope.organizationId, ownerUserId: scope.userId, name: 'Test' });
     await database.insert(schema.organizationMembers).values({ ...scope, role: 'owner', status: 'active' });
     await chat.createGlobalSession({ ...scope, id: 'chat', connectionId: 'connection' });
-    const start = (requestId: string, connectionIds?: string[], databasesByConnection?: Record<string, string | string[]>) =>
+    const start = (requestId: string, connectionIds?: string[], databasesByConnection?: Record<string, string | string[]>, knowledgeModelId?: string) =>
         works.startChatTurn({
             ...scope,
             requestId,
@@ -104,7 +104,7 @@ async function fixture(progressCheckpoints = false, selectedDatabase?: string) {
                 progressCheckpoints,
                 database: selectedDatabase,
                 chatId: 'chat',
-                ...(connectionIds ? { analysisScope: { connectionIds, ...(databasesByConnection ? { databasesByConnection } : {}) } } : {}),
+                ...(connectionIds ? { analysisScope: { connectionIds, knowledgeModelId, ...(databasesByConnection ? { databasesByConnection } : {}) } } : {}),
             },
         });
     const makeAnalysis = (
@@ -113,11 +113,14 @@ async function fixture(progressCheckpoints = false, selectedDatabase?: string) {
         connectionIds?: string[],
         databasesByConnection?: Record<string, string | string[]>,
         reportRequested = false,
+        inspectMemory?: Parameters<typeof createChatAnalysis>[0]['inspectMemory'],
+        knowledgeModelId?: string,
     ) => {
         // Match the request-local lifecycle: resolving an old Run must not restart its turn.
         let work: ReturnType<typeof start> | undefined;
         return createChatAnalysis({
             progressCheckpoints,
+            inspectMemory,
             database: selectedDatabase,
             reportRequested,
             db,
@@ -129,6 +132,7 @@ async function fixture(progressCheckpoints = false, selectedDatabase?: string) {
                 ? {
                       analysisScope: {
                           connectionIds: connectionIds ?? ['connection'],
+                          knowledgeModelId,
                           ...(databasesByConnection ? { databasesByConnection } : {}),
                       },
                   }
@@ -145,7 +149,7 @@ async function fixture(progressCheckpoints = false, selectedDatabase?: string) {
                 role: 'owner',
                 permissions: getOrganizationPermissionMap('owner'),
             },
-            resolveWork: () => (work ??= start(requestId, connectionIds, databasesByConnection)),
+            resolveWork: () => (work ??= start(requestId, connectionIds, databasesByConnection, knowledgeModelId)),
         });
     };
     return {
@@ -913,6 +917,197 @@ function successfulIdQuery(input: Parameters<typeof queryReadOnlyExecuteAction.h
     };
 }
 
+test('Work isolates orders definitions before retrieval, applies the selected revision and never combines two bases', async t => {
+    const { default: Sqlite } = await import('better-sqlite3');
+    const { createTurnMemory } = await import('@/lib/server/knowledge-memory/turn');
+    const { relationCatalog } = await import('@/lib/server/knowledge-memory/targets');
+    t.mock.method(relationCatalog, 'load', async () => ({ tables: [{ name: 'orders' }, { name: 'customers' }], views: [] }));
+    const { knowledgeChoices, singleKnowledgeScope } = await import('@/lib/server/knowledge-selection');
+    const { resolveSemanticModelContext } = await import('@/lib/server/semantic-model-context');
+    const f = await fixture(true);
+    t.after(f.close);
+    const rows = new Sqlite(':memory:');
+    t.after(() => {
+        rows.close();
+    });
+    rows.exec('CREATE TABLE orders (paid_amount INTEGER, refund_amount INTEGER); INSERT INTO orders VALUES (100,20), (80,0)');
+    const connectionId = 'sales';
+    const connection = { id: connectionId, organizationId: scope.organizationId, name: 'Sales', type: 'sqlite', engine: 'sqlite' };
+    await f.database.insert(schema.connections).values(connection);
+    Object.defineProperty(f.db, 'connections', { value: { getById: async () => ({ connection }) } });
+    const create = (name: string) => f.db.knowledge.createModel({ ...scope, name, connectionIds: [connectionId] });
+    const finance = await create('Finance');
+    const ops = await create('Operations');
+    await f.database.update(schema.knowledgeModelSources).set({ schemaCheckedAt: new Date() });
+    const target = { connectionId, database: 'main', table: 'orders', schema: null };
+    const update = (knowledgeModelId: string, contentText: string, expectedRevision: number | null = null) =>
+        f.db.knowledge.objects.saveDocument({ ...scope, target, knowledgeModelId, contentText, expectedRevision });
+    const net = 'SUM(paid_amount - refund_amount)';
+    const gross = 'SUM(paid_amount)';
+    const initialFinance = await update(finance.id, net);
+    const initialOps = await update(ops.id, gross);
+    const question = '上个月销售额是多少？';
+    const sources = [connectionId];
+    const auto = { connectionIds: sources, knowledgeMode: 'auto' as const };
+    const rules = t.mock.method(f.db.knowledge, 'listAnalysisRuleCandidates');
+    const search = t.mock.method(f.db.knowledge, 'searchCatalog');
+    const objects = t.mock.method(f.db.knowledge.objects, 'readContext');
+    const choices = await knowledgeChoices(f.db, { ...scope, scope: auto, question, tableConnections: sources, allowed: sources });
+    assert.deepEqual(new Set(choices.map(c => c.id)), new Set([finance.id, ops.id]));
+    for (const candidate of [auto, { ...auto, knowledgeMode: 'manual' as const, knowledgeModelIds: [finance.id, ops.id] }]) {
+        const initial = await resolveSemanticModelContext(f.db, { ...scope, scope: singleKnowledgeScope(candidate), question });
+        assert.equal(initial.context, null);
+    }
+    assert.equal(search.mock.callCount() + rules.mock.callCount() + objects.mock.callCount(), 0);
+    const totals: number[] = [];
+    const calculate = async (id: string, expected: string, revision: number) => {
+        const turn = createTurnMemory(f.db, { ...scope, includeTeam: true, includePersonal: true, allowedConnectionIds: sources, modelIds: [id], question }, 'zh');
+        await turn.inspect(connectionId, false, { operation: 'describe_table', database: 'main', table: 'customers' });
+        assert.doesNotMatch(turn.instruction(), /paid_amount/);
+        await assert.rejects(turn.inspect(connectionId, true, { database: 'main', sql: 'SELECT * FROM orders' }), /Review/);
+        const context = turn.instruction();
+        const formulas = context.match(/SUM\(paid_amount(?: - refund_amount)?\)/g);
+        assert.ok(formulas);
+        assert.deepEqual(formulas, [expected]);
+        assert.ok(context.includes('"revision":' + revision));
+        // Execute only the fixture's two known expressions. No live provider or user data.
+        const sql = 'SELECT ' + (formulas[0] === net ? net : gross) + ' FROM orders';
+        await turn.inspect(connectionId, true, { database: 'main', sql });
+        totals.push(rows.prepare(sql).pluck().get() as number);
+    };
+    await calculate(finance.id, net, initialFinance.revision);
+    await calculate(ops.id, gross, initialOps.revision);
+    const newOps = await update(ops.id, net, initialOps.revision);
+    await calculate(ops.id, net, newOps.revision);
+    await calculate(finance.id, net, initialFinance.revision);
+    assert.deepEqual(totals, [160, 180, 160, 160]);
+    // Object documentation can inform SQL but cannot attest an asset read.
+    // Reject even a plausible ref containing a real source ID, then retry without it.
+    const analysis = f.makeAnalysis('object-claim', undefined, sources, { [connectionId]: 'main' }, false, undefined, finance.id);
+    const query = { connectionId, database: 'main', sql: 'SELECT ' + net + ' AS id FROM orders', workspaceMode: 'none' };
+    const execute = t.mock.method(queryReadOnlyExecuteAction, 'handler', async (_ctx: unknown, input: Parameters<typeof queryReadOnlyExecuteAction.handler>[1]) => ({
+        ...successfulIdQuery(input),
+        results: [[rows.prepare(input.sql).get()]],
+    }));
+    const claim = { ref: 'dory://knowledge/' + finance.id + '/sources/' + initialFinance.sourceId, sourceVersion: initialFinance.revision, reason: 'Metric definition' };
+    await assert.rejects(
+        async () => analysis.tools.sqlRunner!.execute!({ ...query, usedKnowledgeRefs: [claim] }, call('object-unread')),
+        /TOOL_INPUT_INVALID: usedKnowledgeRefs.*knowledgeNotUsedReason/,
+    );
+    assert.equal(execute.mock.callCount(), 0);
+    analysis.prepareRetry('object-unread');
+    const retry = await analysis.tools.sqlRunner!.execute!({ ...query, usedKnowledgeRefs: [], knowledgeNotUsedReason: 'No versioned asset applied' }, call('object-corrected'));
+    assert.equal(execute.mock.callCount(), 1);
+    assert.doesNotMatch(JSON.stringify(retry), /appliedKnowledge|dory:\/\/knowledge/);
+    const revoked = createTurnMemory(
+        f.db,
+        { ...scope, question, modelIds: [ops.id], references: [target], includePersonal: true, includeTeam: true, allowedConnectionIds: [] },
+        'zh',
+    );
+    assert.deepEqual(await revoked.definitions(connectionId), []);
+    assert.equal(revoked.instruction(), '');
+});
+
+test('confirmed table memory reaches a fresh Work before SQL and distinguishes stories from snapshots', async t => {
+    const { default: Sqlite } = await import('better-sqlite3');
+    const { createTurnMemory } = await import('@/lib/server/knowledge-memory/turn');
+    const { relationCatalog } = await import('@/lib/server/knowledge-memory/targets');
+    t.mock.method(relationCatalog, 'load', async () => ({ tables: [{ name: 'rankings' }], views: [] }));
+    const { detectSqlCorrection, suggestSqlCorrection } = await import('@/lib/server/knowledge-memory/sql-correction');
+    const f = await fixture();
+    t.after(f.close);
+    const rows = new Sqlite(':memory:');
+    t.after(() => {
+        rows.close();
+    });
+    rows.exec('CREATE TABLE rankings (story_id INTEGER); INSERT INTO rankings VALUES (10), (20), (10), (30)');
+    const connectionId = 'news',
+        database = 'hacker_news';
+    const connection = { id: connectionId, organizationId: scope.organizationId, name: 'News', type: 'sqlite', engine: 'sqlite' };
+    await f.database.insert(schema.connections).values(connection);
+    Object.defineProperty(f.db, 'connections', { value: { getById: async () => ({ connection }) } });
+    const base = await f.db.knowledge.createModel({ ...scope, name: 'News', connectionIds: [connectionId] });
+    // Suppress the unrelated background catalog refresh for this isolated, in-memory source.
+    await f.database.update(schema.knowledgeModelSources).set({ schemaCheckedAt: new Date() });
+    const target = { connectionId, database, table: 'rankings', schema: null };
+    const owner = { ...scope, knowledgeModelId: base.id, target };
+    const turnScope = {
+        ...scope,
+        includeTeam: true,
+        includePersonal: true,
+        allowedConnectionIds: [connectionId],
+        modelIds: [base.id],
+        question: 'Count independent stories and snapshot rows.',
+    };
+    const initial = 'SELECT count(*) AS id FROM rankings';
+    const revised = 'SELECT count(DISTINCT story_id) AS id FROM rankings';
+    const correction = await detectSqlCorrection({ connectionId, database, dialect: 'sqlite' }, initial, revised);
+    assert.ok(correction);
+    const selection = { connectionIds: [connectionId], knowledgeMode: 'manual' as const, knowledgeModelId: base.id };
+    const suggestion = await suggestSqlCorrection(f.db, scope, correction, 'en', selection);
+    assert.equal(suggestion?.knowledgeModelId, base.id);
+    assert.deepEqual(suggestion?.target, target);
+    assert.match(suggestion!.text, /story_id/);
+    assert.equal(await suggestSqlCorrection(f.db, scope, correction, 'en', selection), null);
+    const readFresh = async () => {
+        const turn = createTurnMemory(f.db, { ...turnScope, references: [target] }, 'en');
+        await turn.definitions(connectionId);
+        return turn.instruction();
+    };
+    assert.equal(await readFresh(), '', 'a suggestion alone has no effect');
+    const saved = await f.db.knowledge.objects.saveMemory({ ...owner, text: suggestion!.text, origin: 'sql', requestId: randomUUID(), expectedRevision: null });
+    assert.match(await readFresh(), /story_id/);
+    const turn = createTurnMemory(f.db, turnScope, 'en');
+    const requestId = 'news-count';
+    const analysis = f.makeAnalysis(requestId, undefined, [connectionId], { [connectionId]: database }, false, turn.inspect);
+    const executed: string[] = [],
+        values: number[] = [];
+    t.mock.method(queryReadOnlyExecuteAction, 'handler', async (_ctx: unknown, input: Parameters<typeof queryReadOnlyExecuteAction.handler>[1]) => {
+        executed.push(input.sql);
+        const result = rows.prepare(input.sql).get() as { id: number };
+        values.push(result.id);
+        return { ...successfulIdQuery(input), results: [[result]] };
+    });
+    let step = 0;
+    const model = new MockLanguageModelV4({
+        doGenerate: async options => {
+            const index = step++;
+            assert.ok(index <= 3);
+            const prompt = JSON.stringify(options.prompt);
+            if (index === 0) assert.doesNotMatch(prompt, /story_id/);
+            if (index === 1) {
+                assert.deepEqual(executed, [], 'the proposed SQL must wait for a model step');
+                assert.match(prompt, /story_id/);
+                assert.match(prompt, /rankings/);
+            }
+            if (index === 3) return { content: [{ type: 'text', text: values.join('/') }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+            const input = { connectionId, database, sql: index === 1 ? revised : initial, workspaceMode: 'none' };
+            return {
+                content: [{ type: 'tool-call', toolCallId: 'sql-' + index, toolName: 'sqlRunner', input: JSON.stringify(input) }],
+                finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                usage,
+                warnings: [],
+            };
+        },
+    });
+    const agent = buildDoryChatAgent({
+        model,
+        requestId,
+        tools: analysis.tools,
+        instructions: 'Query news.',
+        context: {},
+        recordUsage: async () => {},
+        memory: () => ({ instruction: turn.instruction(), blocked: turn.blocked }),
+    });
+    const result = await agent.generate({ prompt: turnScope.question });
+    assert.equal(result.text, '3/4');
+    assert.deepEqual(executed, [revised, initial]);
+    assert.ok(turn.references[0]?.excerpt.includes('story_id'));
+    assert.ok(!JSON.stringify(result.steps.flatMap(step => step.toolResults)).includes(suggestion!.text));
+    await f.db.knowledge.objects.deleteMemory({ ...owner, id: saved.id, expectedRevision: saved.revision });
+    assert.equal(await readFresh(), '');
+});
+
 async function boundMcp(t: TestContext, db: DBService, agentTurn: { workId: string; requestId: string }, workWrite?: import('@/lib/actions/server/types').WorkWriteTurn) {
     // Headless MCP defers AI naming. Never resolve an external provider in this fixture.
     t.mock.method(db.sqlNaming, 'claim', async () => false);
@@ -1056,7 +1251,7 @@ test('SDK and bound MCP require an explicit decision on each applicable query an
     });
     const ref = 'dory://knowledge/' + base.id + '/sources/' + source.id;
     const requestId = 'knowledge-correction';
-    const analysis = f.makeAnalysis(requestId, undefined, [connectionId], { [connectionId]: 'main' });
+    const analysis = f.makeAnalysis(requestId, undefined, [connectionId], { [connectionId]: 'main' }, false, undefined, base.id);
     const read = await analysis.readInitialKnowledge(ref);
     assert.equal(read.state, 'output-available', JSON.stringify(read));
     const executed: string[] = [];
@@ -1099,7 +1294,7 @@ test('SDK and bound MCP require an explicit decision on each applicable query an
     assert.equal(afterSdk?.recoveryActions, 1);
     const completion = () => summarizeChatCompletion({ message: { id: 'answer', role: 'assistant', parts: [] }, actions: afterSdk?.actions ?? [], aborted: false });
     assert.equal(completion().status, 'completed');
-    const { workId } = await f.start(requestId, [connectionId], { [connectionId]: 'main' });
+    const { workId } = await f.start(requestId, [connectionId], { [connectionId]: 'main' }, base.id);
     const mcp = await boundMcp(t, f.db, { workId, requestId });
     const query = { connectionId, workspaceMode: 'none', sql: 'SELECT 43' };
     const [one, two] = await Promise.all([
@@ -2132,7 +2327,7 @@ test('Knowledge-only projects limit rule loading, search and direct SDK and MCP 
         const second = await create('Combined', ['orders', 'ads']);
         const unrelated = await create('Unrelated', ['orders']);
         const ref = (model: typeof first) => 'dory://knowledge/' + model.id + '/sources/' + model.analysisRulesSourceId;
-        const analysisScope = {
+        const eligibleScope = {
             projectId: 'knowledge-only',
             connectionMode: 'none' as const,
             connectionIds: [],
@@ -2140,11 +2335,11 @@ test('Knowledge-only projects limit rule loading, search and direct SDK and MCP 
             knowledgeModelIds: [first.id, second.id],
             knowledgeSourceIds: ['orders', 'ads'],
         };
-        const knowledgeScope = runKnowledgeScope(analysisScope);
+        const eligible = runKnowledgeScope(eligibleScope);
         const semantic = (allowedConnectionIds: string[]) =>
-            resolveSemanticModelContext(f.db, { ...scope, scope: knowledgeScope, question: 'revenue', review: true, allowedConnectionIds });
+            resolveSemanticModelContext(f.db, { ...scope, scope: eligible, question: 'revenue', review: true, allowedConnectionIds });
         const all = await semantic(['orders', 'ads']);
-        assert.deepEqual(new Set(all.models.map(model => model.id)), new Set(analysisScope.knowledgeModelIds));
+        assert.deepEqual(new Set(all.models.map(model => model.id)), new Set(eligibleScope.knowledgeModelIds));
         assert.equal(all.reviewSources?.length, 2);
         assert.doesNotMatch(all.context!, /Unrelated/);
         const narrowed = await semantic(['orders']);
@@ -2153,6 +2348,9 @@ test('Knowledge-only projects limit rule loading, search and direct SDK and MCP 
             [first.id],
         );
         assert.doesNotMatch(narrowed.context!, /Combined|Unrelated/);
+        // The project grants both bases, but this Work turn selected Orders only.
+        const analysisScope = { ...eligibleScope, knowledgeModelIds: [first.id] };
+        const knowledgeScope = runKnowledgeScope(analysisScope);
         const requestId = 'knowledge-only';
         const chat = await f.works.startChatTurn({
             ...scope,
@@ -2223,10 +2421,12 @@ test('Knowledge-only projects limit rule loading, search and direct SDK and MCP 
         assert.ok(!('knowledgeScope' in resumed));
         assert.match(JSON.stringify((await bridgeRead(ref(first))).structuredContent), /Orders revenue/);
         assert.equal((await bridgeRead(ref(unrelated))).isError, true);
-        assert.deepEqual(references(await sdk.tools.search_assets.execute!(search, call('project-search'))), new Set([ref(first), ref(second)]));
+        assert.deepEqual(references(await sdk.tools.search_assets.execute!(search, call('project-search'))), new Set([ref(first)]));
         assert.deepEqual(references(await invoke('dory_search_assets', search, ['orders'])), new Set([ref(first)]));
         assert.deepEqual(references(await invoke('dory_search_assets', { ...search, knowledgeModelId: unrelated.id })), new Set());
-        assert.match(JSON.stringify(await sdk.tools.read_asset.execute!({ ref: ref(second) }, call('read-combined'))), /Combined revenue/);
+        assert.match(JSON.stringify(await sdk.tools.read_asset.execute!({ ref: ref(first) }, call('read-orders'))), /Orders revenue/);
+        await assert.rejects(async () => sdk.tools.read_asset.execute!({ ref: ref(second) }, call('read-combined')));
+        assert.equal((await bridgeRead(ref(second))).isError, true);
         await assert.rejects(async () => sdk.tools.read_asset.execute!({ ref: ref(unrelated) }, call('read-unrelated')));
         await assert.rejects(invoke('dory_read_asset', { ref: ref(unrelated) }));
         await assert.rejects(invoke('dory_read_asset', { ref: ref(second) }, ['orders']));
@@ -2917,7 +3117,7 @@ test('vector evidence binds actual Knowledge use, distinguishes a ranked scope a
             queueMicrotask(() => process.emit('message', { type: 'dory:lance-result', id, result }, undefined));
         },
     });
-    const sdk = f.makeAnalysis(requestId, undefined, [connectionId]);
+    const sdk = f.makeAnalysis(requestId, undefined, [connectionId], undefined, false, undefined, model.id);
     const ref = 'dory://knowledge/' + model.id + '/sources/' + doc.id;
     assert.equal((await sdk.readInitialKnowledge(ref)).state, 'output-available');
     const read = sdk.tools.lanceDB!.execute!;
@@ -2955,7 +3155,7 @@ test('vector evidence binds actual Knowledge use, distinguishes a ranked scope a
         pluginSource: z.object({ scope: z.literal('topK') }),
     }).parse(preview);
     const { appliedFromEvents } = await import('@/lib/agent-runs/applied-knowledge');
-    const { workId } = await f.start(requestId, [connectionId]);
+    const { workId } = await f.start(requestId, [connectionId], undefined, model.id);
     const used = appliedFromEvents(await f.works.listEvents({ ...scope, workId }), workId);
     assert.deepEqual(
         used.map(item => item.artifactId),

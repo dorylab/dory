@@ -28,6 +28,7 @@ test('Work and Report freeze verified SQL and only publish a proposal after a me
         const { getDBService } = await import('@dory/database');
         const schema = await import('@dory/database/postgres/schemas');
         const { editTabId, originalForEdit, getSqlHandoff, prepareSqlHandoff, verifySqlHandoffEvidence } = await import('@/lib/server/sql-handoff');
+        const { isSqlMemoryCorrection } = await import('@/lib/server/knowledge-memory/sql-correction');
         const { resolveOrganizationAccess } = await import('@/lib/server/authz');
         const { createReportUpdateActions } = await import('@/lib/actions/server/domains/report/updates');
         const { executeSqlActionStream } = await import('@/lib/actions/server/domains/query/execute-operation');
@@ -48,6 +49,7 @@ test('Work and Report freeze verified SQL and only publish a proposal after a me
         const file = join(directory, 'pull-requests.sqlite');
         const sqlite = new Database(file);
         sqlite.exec("CREATE TABLE prs(author text); INSERT INTO prs VALUES ('one'), ('one'), ('two')");
+        sqlite.exec('CREATE VIEW authors AS SELECT author FROM prs');
         const beforeSql = 'select count(*) as n from prs';
         const originalRows = sqlite.prepare(beforeSql).all();
         sqlite.close();
@@ -119,6 +121,53 @@ test('Work and Report freeze verified SQL and only publish a proposal after a me
         assert.deepEqual((await originalForEdit(db, owner, origin)).pointer, original);
         await assert.rejects(originalForEdit(db, owner, { ...origin, sourceMessageId: 'another-message' }));
         const revised = 'select count(distinct author) as n from prs';
+        const interactive = { ...ctx, actor: { type: 'user', id: owner.userId }, services: { db, req: {} } };
+        const correct = (sql: string, partialSelection = false) => action<SqlHandoffRun>('work.runHandoffSql', { ...origin, sql, partialSelection }, interactive);
+        assert.equal((await correct(revised, true)).memorySuggestion, null);
+        assert.equal((await correct(beforeSql + ' limit 1')).memorySuggestion, null);
+        const correction = await correct(revised);
+        assert.equal(correction.memorySuggestion?.knowledgeModelId, knowledgeModelId);
+        assert.equal(correction.memorySuggestion?.origin, 'sql');
+        assert.match(correction.memorySuggestion?.text ?? '', /COUNT\(DISTINCT author\)/);
+        const target = { connectionId, database: 'main', schema: null, table: 'prs' };
+        assert.deepEqual(correction.memorySuggestion?.target, target);
+        assert.deepEqual((await db.knowledge.objects.read({ ...owner, target, knowledgeModelId })).memories, []);
+        const repeat = await correct(revised);
+        assert.ok(correction.memorySuggestion?.candidateId);
+        assert.equal(repeat.memorySuggestion?.candidateId, correction.memorySuggestion.candidateId);
+        const learned = await db.knowledge.candidates.list({ ...owner, sourceKeys: ['handoff:answer'] });
+        assert.equal(learned.length, 1);
+        assert.equal(learned[0].scope, 'model');
+        assert.equal(learned[0].id, correction.memorySuggestion.candidateId);
+        await t.test('real SQLite catalog preserves view identity before a Work query and when suggesting a SQL correction', async () => {
+            const { createTurnMemory } = await import('@/lib/server/knowledge-memory/turn');
+            const { detectSqlCorrection, suggestSqlCorrection } = await import('@/lib/server/knowledge-memory/sql-correction');
+            const view = { ...target, table: 'authors', objectType: 'view' as const };
+            const originalSql = 'select count(*) as n from authors';
+            const correctedSql = 'select count(distinct author) as n from authors';
+            const detected = await detectSqlCorrection({ connectionId, database: 'main', dialect: 'sqlite' }, originalSql, correctedSql);
+            assert.ok(detected);
+            const suggestion = await suggestSqlCorrection(db, owner, detected, 'en', scope, [connectionId]);
+            assert.deepEqual(suggestion?.target, view);
+            await db.knowledge.objects.saveDocument({ ...owner, target: view, knowledgeModelId, contentText: 'Count unique authors', expectedRevision: null });
+            const turn = createTurnMemory(
+                db,
+                {
+                    ...owner,
+                    includePersonal: true,
+                    includeTeam: true,
+                    modelIds: [knowledgeModelId],
+                    allowedConnectionIds: [connectionId],
+                    analysisScope: scope,
+                    question: 'How many authors?',
+                },
+                'en',
+            );
+            await assert.rejects(turn.inspect(connectionId, true, { sql: originalSql, database: 'main' }), /Review/);
+            assert.deepEqual(turn.singleTarget, view);
+            assert.match(turn.instruction(), /Count unique authors/);
+            await turn.inspect(connectionId, true, { sql: correctedSql, database: 'main' });
+        });
         const batch = revised + '; select 1';
         const workRun = await action<SqlHandoffRun>('work.runHandoffSql', { ...origin, sql: batch });
         assert.equal(workRun.results.length, 2);
@@ -140,6 +189,15 @@ test('Work and Report freeze verified SQL and only publish a proposal after a me
         const limited = await run('partial', editTabId(original), revised, batch, true);
         await assert.rejects(prepareSqlHandoff(db, owner, { ...input, items: [{ ...item, result: limited }] }));
         const preview = await prepareSqlHandoff(db, owner, input);
+        assert.equal(await isSqlMemoryCorrection(db, owner, preview.evidence), false, 'a selected result from a batch was never prompted');
+        assert.equal(
+            await isSqlMemoryCorrection(db, owner, {
+                ...preview.evidence,
+                items: [{ ...preview.evidence.items[0], result: correction.results[0].pointer }],
+            }),
+            true,
+            'do not repeat the personal suggestion in a later knowledge proposal',
+        );
         assert.equal(preview.evidence.sourceMessageId, sourceMessageId);
         assert.deepEqual(preview.evidence.items[0].result, result);
         assert.ok(!('rows' in preview.evidence.items[0]));

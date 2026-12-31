@@ -16,6 +16,8 @@ import { Button } from '@/registry/new-york-v4/ui/button';
 import { Checkbox } from '@/registry/new-york-v4/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
 import { SqlRevision } from './sql-revision';
+import { refreshCandidates, useCandidateAccess } from '@/components/knowledge/candidate-client';
+import { SqlCandidate } from '@/components/knowledge/memory-suggestion';
 
 const MonacoEditor = dynamic(() => import('@/components/@dory/ui/monaco-editor'), { ssr: false });
 
@@ -164,10 +166,14 @@ function EditDialog({
     const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
     const [sql, setSql] = useState(initial);
     const [selected, setSelected] = useState<string[]>([]);
+    const { member } = useCandidateAccess();
     const source = { workId, chatId, sourceMessageId, sourceArtifactId };
     const run = useMutation({
-        mutationFn: (sql: string) => executeActionClient<SqlHandoffRun>('work.runHandoffSql', { ...source, sql }, { organizationId }),
+        gcTime: 0,
+        mutationFn: (statement: string) =>
+            executeActionClient<SqlHandoffRun>('work.runHandoffSql', { ...source, sql: statement, partialSelection: statement !== sql.trim() || undefined }, { organizationId }),
         onSuccess: result => {
+            if (result.memorySuggestion?.candidateId) void refreshCandidates(client, organizationId, member?.userId);
             const [first] = result.results;
             setSelected(result.results.length === 1 && !first.limited && first.pointer.sql.trim() !== initial.trim() ? [first.pointer.resultSetId] : []);
         },
@@ -278,6 +284,7 @@ function EditDialog({
                         </section>
                     );
                 })}
+                {run.data?.memorySuggestion && <SqlCandidate key={run.data.results[0].pointer.sessionId} suggestion={run.data.memorySuggestion} />}
                 {(run.error || prepare.error) && (
                     <p className="text-sm text-destructive" role="alert">
                         {errorMessage(run.error || prepare.error)}

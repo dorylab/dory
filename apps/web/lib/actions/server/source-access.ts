@@ -1,8 +1,9 @@
-import { memoryFeatures } from '@/lib/server/knowledge-memory/features';
 import { ActionError, isAgentActor, type ActionContext } from '@dory/actions';
 import { isPluginConnection } from '@getdory/app-protocol';
 
+import { memoryFeatures } from '@/lib/server/knowledge-memory/features';
 import { isProductionEnvironment, productionWriteError } from '@/lib/server/production-guard';
+
 import { attachmentReadAccess } from './attachment-access';
 import type { WebActionServices } from './types';
 
@@ -43,6 +44,17 @@ async function assertProductionWriteGuard(ctx: ActionContext<WebActionServices>,
 }
 
 const memoryActions = new Set([
+    'knowledge.readObject',
+    'knowledge.listObjects',
+    'knowledge.objectModels',
+    'knowledge.addObjects',
+    'knowledge.removeObject',
+    'knowledge.deleteObjectDocument',
+    'knowledge.relinkObjectDocument',
+    'knowledge.describeObject',
+    'knowledge.saveObjectDocument',
+    'knowledge.saveObjectMemory',
+    'knowledge.deleteObjectMemory',
     'knowledge.readMemory',
     'knowledge.memoryVersions',
     'knowledge.saveMemory',
@@ -57,7 +69,24 @@ const memoryActions = new Set([
 export async function authorizeSourceAction(ctx: ActionContext<WebActionServices>, action: string, raw: unknown) {
     if (memoryActions.has(action)) {
         if (!memoryFeatures.learning && (action === 'knowledge.previewMemoryLearning' || action === 'knowledge.generateMemoryLearning')) forbidden();
-        const { connectionId, knowledgeModelId } = raw as { connectionId: string; knowledgeModelId?: string | null };
+        const input = raw as {
+            personal?: boolean;
+            visibility?: string;
+            connectionId?: string;
+            target?: { connectionId: string };
+            knowledgeModelId?: string | null;
+            previousKnowledgeModelId?: string | null;
+        };
+        const singleObject = action === 'knowledge.objectModels' || (action.includes('Object') && action !== 'knowledge.listObjects' && action !== 'knowledge.addObjects');
+        const connectionId = singleObject ? input.target?.connectionId : input.connectionId;
+        const writingShared =
+            action === 'knowledge.addObjects' ||
+            action === 'knowledge.relinkObjectDocument' ||
+            action === 'knowledge.deleteObjectDocument' ||
+            (action === 'knowledge.removeObject' && !input.personal) ||
+            input.visibility === 'team';
+        if (writingShared && (!ctx.access.permissions.knowledge?.read || !ctx.access.permissions.knowledge.write)) forbidden();
+        const { knowledgeModelId, previousKnowledgeModelId } = input;
         const allowed = allowedSources(ctx);
         if (
             !ctx.services.req ||
@@ -69,16 +98,17 @@ export async function authorizeSourceAction(ctx: ActionContext<WebActionServices
             (allowed && !allowed.includes(connectionId))
         )
             forbidden();
-        if (knowledgeModelId) {
+        for (const modelId of new Set([knowledgeModelId, previousKnowledgeModelId])) {
+            if (!modelId) continue;
             const { knowledge } = ctx.access.permissions;
-            if (!knowledge.read || (['knowledge.publishMemory', 'knowledge.restoreMemory'].includes(action) && !knowledge.write)) forbidden();
-            if (!(await knowledgeVersionSources(ctx, knowledgeModelId)).has(connectionId)) forbidden();
+            if (!knowledge.read || (['knowledge.publishMemory', 'knowledge.restoreMemory', 'knowledge.saveObjectDocument'].includes(action) && !knowledge.write)) forbidden();
+            if (!(await knowledgeVersionSources(ctx, modelId)).has(connectionId)) forbidden();
         }
         if (isPluginConnection(connectionId)) {
             const { resolveSnapshotSource } = await import('@/lib/server/apps/snapshot-source');
             const source = await resolveSnapshotSource(ctx, connectionId);
             if (source.id !== connectionId) forbidden();
-            if (action === 'knowledge.saveMemory') await ctx.services.db.knowledge.registerSnapshotSource(ctx.organizationId, source);
+            if (action === 'knowledge.saveMemory' || action === 'knowledge.saveObjectMemory') await ctx.services.db.knowledge.registerSnapshotSource(ctx.organizationId, source);
         } else if (!(await ctx.services.db.connections.getById(ctx.organizationId, connectionId))) forbidden();
         return;
     }
@@ -230,6 +260,14 @@ async function authorizeScopedAction(ctx: ActionContext<WebActionServices>, acti
             'report.update',
             'knowledge.list',
             'knowledge.navigation',
+            'knowledge.searchObjects',
+            // Private candidate handlers resolve the owner and source from persisted data.
+            'knowledge.listCandidates',
+            'knowledge.getCandidateDecision',
+            'knowledge.updateCandidate',
+            'knowledge.candidateTargets',
+            'knowledge.previewCandidateMerge',
+            'knowledge.confirmCandidateMerge',
             'knowledge.listPlugins',
             'knowledge.resultTargets',
             // Proposal handlers check the persisted handoff, project and current source grants.

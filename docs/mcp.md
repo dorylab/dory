@@ -284,7 +284,21 @@ Asset and Knowledge reads do not require a Dory Agent Run. Without a `workId`, t
 
 ### Read connection memory
 
+This read covers existing connection documents and authorized object guidance. Private AI insights, review decisions and Agent preferences are excluded, even with `memory:read:self`. A confirmed document edit is visible under the destination document’s permissions.
+
 Call `dory_read_memory` with `connectionId` and the current `workId` when working in a Run. The response lists `visibleScopes` and `documents`. Each document includes its scope, team knowledge base ID if applicable, revision, Markdown, offset and total length. Pass `nextCursor` as `cursor` until it is null. If a revision or visible document changes, start again without a cursor.
+
+To include object guidance, pass a `target` with a database and optional catalog, schema and table. Set `objectType` to `view` for a view. Dory looks up the requested object and its parents. Each returned object has a `kind` of `documentation`, `team` or `personal`. Repeat the same target and Run on every page.
+
+```json
+{
+    "connectionId": "store",
+    "workId": "work-id",
+    "target": { "database": "sales", "schema": "public", "table": "orders" }
+}
+```
+
+For a business definition, ask the user to choose a knowledge base and pass its `knowledgeModelId` when creating the Run. Only one selected, authorized base can contribute documentation or base-specific notes. With no selection or multiple bases, object reads return only applicable cross-base notes and connection context. A standalone connection read without a target retains the existing `Memory.md` export behavior.
 
 Service accounts and automatically selected credentials can only read authorized team memory. Personal notes require explicit consent to `memory:read:self` from their owner. To grant it, use [CLI login with personal memory](../packages/cli/README.md#read-dory-memory) and connect the client through the hosted bridge. Plugin snapshot connections require a live Dory session to read private notes, so external clients can read only their published team memory. Never share these credentials or copy personal notes into reports.
 

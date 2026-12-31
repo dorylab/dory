@@ -51,7 +51,7 @@ export function createChatAnalysis(options: {
     access?: NonNullable<Awaited<ReturnType<typeof resolveOrganizationAccess>>>;
     progressCheckpoints?: boolean;
     knowledgeDisabled?: boolean;
-    inspectMemory?: (connectionId: string, sql: boolean) => Promise<void>;
+    inspectMemory?: (connectionId: string, sql: boolean, input?: Record<string, unknown>) => Promise<void>;
     reportRequested?: boolean;
     workspaceActions?: boolean;
     resolveWork: () => ReturnType<DBService['works']['startChatTurn']>;
@@ -104,7 +104,7 @@ export function createChatAnalysis(options: {
             throw new Error('Choose an explicit connectionId from the selected scope.');
         const base = await context();
         if (requested && ['dory_run_readonly_sql', 'dory_explore_schema', 'dory_get_schema_graph'].includes(name)) {
-            await options.inspectMemory?.(requested, name === 'dory_run_readonly_sql');
+            await options.inspectMemory?.(requested, name === 'dory_run_readonly_sql', record);
         }
         if (
             options.reportRequested &&
@@ -298,7 +298,7 @@ export function createChatAnalysis(options: {
         const sql = definitions.find(item => item.name === 'dory_run_readonly_sql')!;
         tools.sqlRunner = tool({
             description:
-                'Execute a read-only query on one explicitly selected data source. Pass both connectionId and the database name discovered in schema exploration. Never join different connections. Returns saved Artifact IDs for reports. After reading a versioned definition, always pass usedKnowledgeRefs. Include only definitions applied in this query, or pass [] if none applied. Use decimal arithmetic before division, handle zero denominators and verify units. For overall ratios aggregate before dividing. Convert minor currency units to major units once for monetary metrics, including per-order amounts. Include actual coverage bounds and distinct days with aggregate metrics when requested.',
+                'Execute a read-only query on one explicitly selected data source. Pass both connectionId and the database name discovered in schema exploration. Never join different connections. Returns saved Artifact IDs for reports. For usedKnowledgeRefs copy only applied ref and sourceVersion pairs from an asset or rule read this turn. For object documentation or Memory alone, pass [] and explain the absence of a versioned asset in knowledgeNotUsedReason. Use decimal arithmetic before division, handle zero denominators and verify units. For overall ratios aggregate before dividing. Convert minor currency units to major units once for monetary metrics, including per-order amounts. Include actual coverage bounds and distinct days with aggregate metrics when requested.',
             inputSchema:
                 sql.inputSchema instanceof z.ZodObject
                     ? sql.inputSchema.omit({ workId: true, externalSessionId: true, requestId: true, ...(scopedConnection ? { connectionId: true as const } : {}) })

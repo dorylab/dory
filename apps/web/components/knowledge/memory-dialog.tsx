@@ -2,10 +2,9 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { isPluginConnection } from '@getdory/app-protocol';
 import { newEntityId } from '@dory/shared/id';
 import { publishMemoryText, type MemoryDocument, type MemoryVersion } from '@dory/shared/types/knowledge-memory';
-import { BookOpen, History } from 'lucide-react';
+import { History } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { executeActionClient } from '@/lib/actions/client';
@@ -15,28 +14,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { SqlDiff } from '@/components/work-documents/sql-diff';
 import { MarkdownField, MarkdownViewer } from './markdown-field';
 import { type MemoryClient, privateOptions, useMemoryClient, useMemoryDocument } from './memory-client';
-import { LearnFromHistory } from './learn-from-history-dialog';
 
 type Source = { connectionId: string; name: string };
 type Props = { sources: Source[]; modelId?: string; snapshotSessionId?: string };
 
-export function MemoryButton(props: Props) {
-    const t = useTranslations('Memory');
-    const [open, setOpen] = useState(false);
-    if (!props.sources.length) return null;
-    return (
-        <>
-            <Button variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-                <BookOpen />
-                {t('title')}
-            </Button>
-            {open && <MemoryDialog {...props} close={() => setOpen(false)} />}
-        </>
-    );
-}
-
 export function MemoryDialog({ sources, modelId, snapshotSessionId, close }: Props & { close: () => void }) {
     const t = useTranslations('Memory');
+    const exp = useTranslations('Experience');
     const [chosen, choose] = useState(sources[0]?.connectionId);
     const source = sources.find(s => s.connectionId === chosen) ?? sources[0];
     const client = useMemoryClient(source?.connectionId ?? '', snapshotSessionId);
@@ -51,8 +35,8 @@ export function MemoryDialog({ sources, modelId, snapshotSessionId, close }: Pro
         >
             <DialogContent className="flex max-h-[90dvh] flex-col gap-4 overflow-y-auto sm:max-w-3xl" onClick={event => event.stopPropagation()}>
                 <DialogHeader>
-                    <DialogTitle>Memory.md</DialogTitle>
-                    <DialogDescription>{t('description')}</DialogDescription>
+                    <DialogTitle>{exp('history')}</DialogTitle>
+                    <DialogDescription>{exp('historyHint')}</DialogDescription>
                 </DialogHeader>
                 {sources.length > 1 ? (
                     <Select
@@ -96,9 +80,9 @@ function Editor({ client, initialModelId, dirty, setDirty }: { client: MemoryCli
     const { connectionId, permissions, options } = client;
     const [draft, setDraft] = useState<Draft | null>(null);
     const [picked, pick] = useState<{ text: string; target: string; personal: number | null; team: number | null }>();
-    const [replacement, replace] = useState<string>();
+    const [replacement, replace] = useState('');
     const [modelId, chooseModel] = useState(initialModelId);
-    const [mode, change] = useState<'edit' | 'preview' | 'team' | 'learn' | 'personalHistory' | 'teamHistory'>('edit');
+    const [mode, change] = useState<'edit' | 'preview' | 'team' | 'personalHistory' | 'teamHistory'>(initialModelId ? 'team' : 'edit');
     const personal = useMemoryDocument(client);
     const models = useQuery({
         ...privateOptions,
@@ -108,7 +92,7 @@ function Editor({ client, initialModelId, dirty, setDirty }: { client: MemoryCli
     });
     const choices = models.isSuccess ? models.data.models : [];
     const target = choices.find(m => m.id === modelId) ?? choices[0];
-    const inTeam = mode === 'team' || mode === 'teamHistory';
+    const inTeam = !!target && (mode === 'team' || mode === 'teamHistory');
     const team = useMemoryDocument(client, target?.id, undefined, inTeam && !!target);
     const saved = personal.data?.contentText ?? '';
     const revision = personal.data?.revision ?? null;
@@ -118,10 +102,10 @@ function Editor({ client, initialModelId, dirty, setDirty }: { client: MemoryCli
     const selection = picked && picked.target === target?.id && picked.personal === revision && picked.team === teamVersion ? picked.text : '';
     const select = (value: string) => {
         pick(value && target ? { text: value, target: target.id, personal: revision, team: teamVersion } : undefined);
-        replace(undefined);
+        replace('');
     };
-    const after = publishMemoryText(team.data?.contentText ?? '', selection, replacement);
-    const canPublish = !!(permissions?.knowledge.write && target && revision && !dirty);
+    const after = replacement ? publishMemoryText(team.data?.contentText ?? '', selection, replacement) : null;
+    const canPublish = !!(permissions?.knowledge.write && target && revision && team.data?.contentText && !dirty);
     const reset = () => {
         setDraft(null);
         setDirty(false);
@@ -140,7 +124,7 @@ function Editor({ client, initialModelId, dirty, setDirty }: { client: MemoryCli
     const save = useMutation({
         ...privateOptions,
         mutationFn: async () => {
-            if (!draft || conflict) throw new Error();
+            if (!draft || conflict || !revision) throw new Error();
             await client.save(text, draft.revision, 'manual');
         },
         onSuccess: () => done(false),
@@ -171,7 +155,6 @@ function Editor({ client, initialModelId, dirty, setDirty }: { client: MemoryCli
     if (personal.isError) return <p role="alert">{t('unavailable')}</p>;
     if (personal.isPending) return <p role="status">{t('loading')}</p>;
     const busy = save.isPending || publish.isPending;
-    if (mode === 'learn') return <LearnFromHistory client={client} back={() => change('edit')} saved={() => done(false)} />;
     if (mode === 'personalHistory' || (mode === 'teamHistory' && target && team.isSuccess)) {
         return (
             <Versions
@@ -206,11 +189,6 @@ function Editor({ client, initialModelId, dirty, setDirty }: { client: MemoryCli
                     <Button size="sm" variant="ghost" disabled={dirty || busy} onClick={() => change('personalHistory')}>
                         <History />
                         {t('history')} · v{revision}
-                    </Button>
-                )}
-                {!inTeam && permissions?.sql.read && !isPluginConnection(connectionId) && (
-                    <Button size="sm" variant="outline" disabled={dirty || busy} onClick={() => change('learn')}>
-                        {t('learn')}
                     </Button>
                 )}
             </div>
@@ -258,38 +236,19 @@ function Editor({ client, initialModelId, dirty, setDirty }: { client: MemoryCli
                                 <p className="text-muted-foreground text-sm">{t('audience', { name: target.name })}</p>
                                 {selection && canPublish ? (
                                     <>
-                                        {team.data?.contentText && (
-                                            <>
-                                                <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    className="self-start"
-                                                    disabled={busy}
-                                                    onClick={() => replace(replacement === undefined ? '' : undefined)}
-                                                >
-                                                    {t(replacement === undefined ? 'replace' : 'append')}
-                                                </Button>
-                                                {replacement !== undefined && (
-                                                    <label className="text-sm">
-                                                        {t('old')}
-                                                        <MarkdownField
-                                                            className="mt-2 h-28 resize-y font-mono text-sm"
-                                                            readOnly
-                                                            value={team.data.contentText}
-                                                            onSelect={event => {
-                                                                const field = event.currentTarget;
-                                                                replace(field.value.slice(field.selectionStart, field.selectionEnd).trim());
-                                                            }}
-                                                        />
-                                                    </label>
-                                                )}
-                                            </>
-                                        )}
-                                        {after ? (
-                                            <SqlDiff before={team.data?.contentText ?? ''} after={after} />
-                                        ) : (
-                                            <p role="status">{t(replacement === undefined ? 'duplicate' : 'unique')}</p>
-                                        )}
+                                        <label className="text-sm">
+                                            {t('old')}
+                                            <MarkdownField
+                                                className="mt-2 h-28 resize-y font-mono text-sm"
+                                                readOnly
+                                                value={team.data?.contentText ?? ''}
+                                                onSelect={event => {
+                                                    const field = event.currentTarget;
+                                                    replace(field.value.slice(field.selectionStart, field.selectionEnd).trim());
+                                                }}
+                                            />
+                                        </label>
+                                        {after ? <SqlDiff before={team.data?.contentText ?? ''} after={after} /> : <p role="status">{t('unique')}</p>}
                                         <Button className="self-end" disabled={!after || busy || team.isFetching} onClick={() => publish.mutate()}>
                                             {t('publish')}
                                         </Button>
@@ -307,27 +266,30 @@ function Editor({ client, initialModelId, dirty, setDirty }: { client: MemoryCli
                 )
             ) : (
                 <>
-                    <div className="min-h-64 overflow-auto rounded-md border">
-                        {mode === 'edit' ? (
-                            <MarkdownField
-                                aria-label={t('personal')}
-                                placeholder={t('example')}
-                                maxLength={120000}
-                                disabled={busy}
-                                className="min-h-64 resize-y border-0 font-mono"
-                                value={text}
-                                onChange={event => {
-                                    const value = event.target.value;
-                                    setDirty(value !== saved);
-                                    setDraft(value === saved ? null : { value, revision: draft ? draft.revision : revision });
-                                }}
-                            />
-                        ) : (
-                            <div className="p-4 text-sm">
-                                <MarkdownViewer mode="static">{text || t('empty')}</MarkdownViewer>
-                            </div>
-                        )}
-                    </div>
+                    {!revision ? (
+                        <p className="text-sm text-muted-foreground">{t('empty')}</p>
+                    ) : (
+                        <div className="min-h-64 overflow-auto rounded-md border">
+                            {mode === 'edit' ? (
+                                <MarkdownField
+                                    aria-label={t('personal')}
+                                    maxLength={120000}
+                                    disabled={busy || !revision}
+                                    className="min-h-64 resize-y border-0 font-mono"
+                                    value={text}
+                                    onChange={event => {
+                                        const value = event.target.value;
+                                        setDirty(value !== saved);
+                                        setDraft(value === saved ? null : { value, revision: draft ? draft.revision : revision });
+                                    }}
+                                />
+                            ) : (
+                                <div className="p-4 text-sm">
+                                    <MarkdownViewer mode="static">{text || t('empty')}</MarkdownViewer>
+                                </div>
+                            )}
+                        </div>
+                    )}
                     {conflict && (
                         <>
                             <p role="alert">{t('changed')}</p>
@@ -337,15 +299,17 @@ function Editor({ client, initialModelId, dirty, setDirty }: { client: MemoryCli
                             </Button>
                         </>
                     )}
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                        <span className="mr-auto text-xs text-muted-foreground">{t('private')}</span>
-                        <Button variant="outline" onClick={() => change(mode === 'preview' ? 'edit' : 'preview')}>
-                            {t(mode === 'preview' ? 'edit' : 'preview')}
-                        </Button>
-                        <Button disabled={!dirty || busy || !!conflict || (!revision && !text.trim())} onClick={() => save.mutate()}>
-                            {t('save')}
-                        </Button>
-                    </div>
+                    {revision && (
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                            <span className="mr-auto text-xs text-muted-foreground">{t('private')}</span>
+                            <Button variant="outline" onClick={() => change(mode === 'preview' ? 'edit' : 'preview')}>
+                                {t(mode === 'preview' ? 'edit' : 'preview')}
+                            </Button>
+                            <Button disabled={!dirty || busy || !!conflict || !revision} onClick={() => save.mutate()}>
+                                {t('save')}
+                            </Button>
+                        </div>
+                    )}
                 </>
             )}
         </>

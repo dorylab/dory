@@ -2,14 +2,24 @@ import { createHash } from 'node:crypto';
 import type { ActionAccess } from '@dory/actions';
 import type { DBService } from '@dory/database';
 import { catalogTableReference } from '@dory/drivers/core';
-import type { KnowledgeTableSchema } from '@dory/shared/types/knowledge-document-draft';
+import { normalizePostgresFamilyConnectionType } from '@dory/drivers/types';
 import { DatabaseError } from '@dory/shared/errors/DatabaseError';
+import type { KnowledgeTableSchema } from '@dory/shared/types/knowledge-document-draft';
 import { isPluginConnection, tableMetadataSchema } from '@getdory/app-protocol';
 import { z } from 'zod';
 
-import { describeTableOperation, getSchemaGraphOperation, listDatabasesOperation, listTablesOperation, type DoryToolOperationContext } from '@/lib/ai/tools/dory-tool-operations';
-import { knowledgeMetadata, knowledgePlugins } from './apps/work-agent';
+import {
+    describeTableOperation,
+    getSchemaGraphOperation,
+    listDatabasesOperation,
+    listKnowledgeSchemasOperation,
+    listKnowledgeViewsOperation,
+    listTablesOperation,
+    type DoryToolOperationContext,
+} from '@/lib/ai/tools/dory-tool-operations';
+
 import { appPermissions } from './apps/permissions';
+import { knowledgeMetadata, knowledgePlugins } from './apps/work-agent';
 import { resolveBackgroundAccess } from './authz/background';
 import { addConstraints, type TableFacts } from './knowledge-document-draft';
 
@@ -53,20 +63,24 @@ export async function schemaAccess(db: DBService, scope: SchemaScope, write: boo
 // Bind metadata to the observed grants and connection revision. Drivers never supply their own access stamp.
 type Options = { write: boolean; access?: Access; signal?: AbortSignal; op?: DoryToolOperationContext };
 async function liveSchemaAccess(db: DBService, scope: SchemaScope, options: Options) {
-    const { organizationId, userId, connectionId } = scope;
     const { access, source } = await schemaAccess(db, scope, options.write, options.access);
+    return liveSource(db, access, scope.connectionId, options.signal, source.engine);
+}
+
+async function liveSource(db: DBService, access: Access, connectionId: string, signal?: AbortSignal, engine?: string) {
+    const { organizationId, userId } = access;
     const stamp = (revision: string | number | undefined) =>
         createHash('sha256')
             .update(JSON.stringify([organizationId, userId, connectionId, revision, access.role, access.sourceScope?.read.slice().sort() ?? null]))
             .digest('hex');
     if (isPluginConnection(connectionId)) {
-        const target = (await knowledgePlugins(db, access, options.signal)).find(item => item.id === connectionId);
-        if (!target || target.driverId !== source.engine) denyKnowledgeSource();
-        return { access, source, target, identity: stamp(target.revision) };
+        const target = (await knowledgePlugins(db, access, signal)).find(item => item.id === connectionId);
+        if (!target || (engine && target.driverId !== engine)) denyKnowledgeSource();
+        return { access, engine: target.driverId, target, identity: stamp(target.revision) };
     }
     const connection = await db.connections.getById(organizationId, connectionId);
     if (!connection) denyKnowledgeSource();
-    return { access, source, target: null, identity: stamp(connection.connection.configVersion) };
+    return { access, engine: engine ?? connection.connection.type, target: null, identity: stamp(connection.connection.configVersion) };
 }
 
 export async function assertSchemaIdentity(db: DBService, scope: SchemaScope, schemas: { schema?: KnowledgeTableSchema }[], write = true, signal?: AbortSignal) {
@@ -75,8 +89,18 @@ export async function assertSchemaIdentity(db: DBService, scope: SchemaScope, sc
 }
 
 export async function openKnowledgeCatalog(db: DBService, scope: SchemaScope, options: Options) {
-    const { organizationId, userId, connectionId } = scope;
-    const { access, source, target, identity } = await liveSchemaAccess(db, scope, options);
+    return openCatalog(db, scope.connectionId, await liveSchemaAccess(db, scope, options), options);
+}
+
+// Before the first binding there is no model to check. Require both data access and shared knowledge write access.
+export async function openSourceCatalog(db: DBService, access: Access, connectionId: string, signal?: AbortSignal) {
+    if (!access.permissions.knowledge?.read || !access.permissions.knowledge.write || !appPermissions(access).canRead(connectionId)) denyKnowledgeSource();
+    return openCatalog(db, connectionId, await liveSource(db, access, connectionId, signal), { write: true, signal });
+}
+
+async function openCatalog(db: DBService, connectionId: string, live: Awaited<ReturnType<typeof liveSource>>, options: Options) {
+    const { access, engine, target, identity } = live;
+    const { organizationId, userId } = access;
     const signal = options.signal;
     const op = options.op ?? { organizationId, userId, currentConnectionId: connectionId, auditSource: 'dory_schema_metadata' as const };
     if (target) {
@@ -89,6 +113,7 @@ export async function openKnowledgeCatalog(db: DBService, scope: SchemaScope, op
             return envelope.parse(result).data;
         };
         return {
+            schemas: async (_database: string): Promise<string[]> => [],
             databases: async () =>
                 has('listDatabases')
                     ? z
@@ -96,12 +121,14 @@ export async function openKnowledgeCatalog(db: DBService, scope: SchemaScope, op
                           .parse(await read('listDatabases'))
                           .map(({ database }) => ({ label: database, value: database }))
                     : [],
-            async tables(database: string) {
+            async tables(database: string, kind: 'table' | 'view' = 'table') {
+                if (kind === 'view') denyKnowledgeSource();
                 if (has('listDatabases') !== Boolean(database)) throw new Error('Invalid database scope.');
                 const names = z.array(identifier).parse(await read('listTables', database));
                 const known = new Set(names);
                 return {
                     names,
+                    reference: (name: string) => ({ schema: null, name }),
                     async describe(name: string): Promise<TableFacts> {
                         if (!known.has(name)) throw new Error('Table unavailable.');
                         const { columns, origin, coverage } = metadataColumns(await read('describeTable', database, name));
@@ -120,15 +147,24 @@ export async function openKnowledgeCatalog(db: DBService, scope: SchemaScope, op
     }
 
     return {
+        schemas: async (database: string) => (await listKnowledgeSchemasOperation(op, { connectionId, database })).map(s => s.value),
         databases: async () => (await listDatabasesOperation(op, { connectionId })).databases,
-        async tables(database: string) {
+        async tables(database: string, kind: 'table' | 'view' = 'table') {
             signal?.throwIfAborted();
             if (!database) throw new Error('Choose a database.');
             const args = { database, connectionId };
-            const { tables } = await listTablesOperation(op, args);
-            const entries = new Map(tables.map(t => [t.name, { ...catalogTableReference(t, source.engine), comment: t.comment ?? null }]));
+            const tables = kind === 'view' ? await listKnowledgeViewsOperation(op, args) : (await listTablesOperation(op, args)).tables;
+            const entries = new Map(
+                tables.map(t => {
+                    const ref = catalogTableReference(t, normalizePostgresFamilyConnectionType(engine));
+                    // Some drivers return the schema separately, with duplicate short names.
+                    const key = t.schema && !t.name.startsWith(t.schema + '.') ? t.schema + '.' + t.name : t.name;
+                    return [key, { ...ref, comment: t.comment ?? null }] as const;
+                }),
+            );
             return {
                 names: [...entries.keys()],
+                reference: (name: string) => entries.get(name)?.focus,
                 async describe(name: string): Promise<TableFacts> {
                     signal?.throwIfAborted();
                     const entry = entries.get(name);

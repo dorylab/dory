@@ -35,7 +35,6 @@ import { toast } from 'sonner';
 import { executeActionClient } from '@/lib/actions/client';
 import { DataTablePagination } from '@/components/@dory/ui/data-table-pagination';
 
-import { MemoryButton } from '@/components/knowledge/memory-dialog';
 import { useOrganizationId } from '../components/organization-context';
 import { KnowledgeDataSourceAvatars } from './knowledge-data-source-avatars';
 import { KnowledgeDocumentsPanel } from './knowledge-documents-panel';
@@ -393,11 +392,6 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
                         </Button>
                     )}
                 </div>
-                {sources?.length ? (
-                    <div className="px-3 pt-3">
-                        <MemoryButton sources={sources.map(item => ({ connectionId: connectionIdOf(item), name: item.connection.name }))} />
-                    </div>
-                ) : null}
                 <div className="flex items-center gap-2 px-4 py-2 text-sm md:items-start md:gap-3 md:py-5">
                     <LibraryBig aria-hidden="true" className="size-4 shrink-0 text-muted-foreground md:mt-0.5" />
                     <div>
@@ -434,6 +428,7 @@ function KnowledgeLanding({ organizationSlug, navigation }: { organizationSlug: 
                     finalFocus={createTrigger}
                     onCreated={model => {
                         void client.invalidateQueries({ queryKey: ['knowledge-models', organization] });
+                        void client.invalidateQueries({ queryKey: ['knowledge-objects'] });
                         router.push('/' + organizationSlug + '/knowledge/' + model.id);
                     }}
                 />
@@ -461,11 +456,13 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [activeTab, setActiveTab] = useQueryState('tab', parseAsString.withDefault('documents'));
     useEffect(() => {
+        if (activeTab === 'memory') void setActiveTab('dictionary', { history: 'replace' });
         if (activeTab === 'definitions' || activeTab === 'rules') void setActiveTab('documents');
     }, [activeTab, setActiveTab]);
     let section = 'documents';
     if (activeTab === 'sources') section = 'sources';
     if (activeTab === 'queries') section = 'queries';
+    if (activeTab === 'dictionary' || activeTab === 'memory') section = 'dictionary';
     const [selectedQueryId, setSelectedQueryId] = useQueryState('query', parseAsString.withOptions({ history: 'push' }));
     const modelQuery = useQuery({
         queryKey: modelKey(knowledgeModelId),
@@ -505,6 +502,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                 previous => previous && { ...previous, models: previous.models.filter(entry => entry.id !== knowledgeModelId) },
             );
             void queryClient.invalidateQueries({ queryKey: ['knowledge-models', organization] });
+            void queryClient.invalidateQueries({ queryKey: ['knowledge-objects'] });
             setDeleteDialogOpen(false);
             router.replace(`/${organizationSlug}/knowledge`);
             toast.success(t('ModelDeleted'));
@@ -593,13 +591,13 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                     workspace={{
                         navigation,
                         organizationSlug,
-                        section: section === 'documents' ? 'documents' : activeTab,
+                        section,
+                        addQuery: () => setAddingQuery(true),
                         createModel: () => setCreating(true),
                         openSettings: () => setEditingModel(model),
                         header: addContent => (
                             <div className="flex shrink-0 items-center gap-2">
                                 <KnowledgeDataSourceAvatars sources={model.dataSources} />
-                                <MemoryButton sources={model.dataSources} modelId={model.id} />
                                 <div className="flex gap-2">
                                     {addContent}
                                     {navigation.canWrite && (
@@ -732,6 +730,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                     connections={choices}
                     onCreated={created => {
                         void queryClient.invalidateQueries({ queryKey: ['knowledge-models', organization] });
+                        void queryClient.invalidateQueries({ queryKey: ['knowledge-objects'] });
                         router.push('/' + organizationSlug + '/knowledge/' + created.id);
                     }}
                 />
@@ -743,6 +742,7 @@ function KnowledgeModelDetail({ organizationSlug, knowledgeModelId, navigation }
                     onUpdated={updated => {
                         setModel(updated);
                         void queryClient.invalidateQueries({ queryKey: ['knowledge-models', organization] });
+                        void queryClient.invalidateQueries({ queryKey: ['knowledge-objects'] });
                     }}
                 />
                 {addingQuery && model && <AddVerifiedQueryDialog open onOpenChange={setAddingQuery} model={model} sourceType="manual" />}

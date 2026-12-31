@@ -1,7 +1,6 @@
 'use client';
 
 import { SmartCodeBlock } from '@/components/@dory/ui/code-block/code-block';
-import { MemorySuggestionCard } from '@/components/knowledge/memory-suggestion';
 import type { KnowledgeProposal, ProposalResponse, ProposalReview, ProposalPreview, ProposalReceipt } from '@dory/shared/types/knowledge-proposal';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Check, Loader2 } from 'lucide-react';
@@ -116,15 +115,6 @@ function Proposal({ proposal, canWrite, refresh }: CardProps) {
                 {payload.basis} · {payload.fields.join(', ')}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-                <MemorySuggestionCard
-                    source="proposal"
-                    suggestion={{
-                        key: proposal.id,
-                        revision: null,
-                        connectionId: proposal.connectionId,
-                        text: [payload.definition, payload.conditions, payload.exceptions].filter(Boolean).join('\n\n'),
-                    }}
-                />
                 {canWrite ? (
                     <Button size="sm" onClick={() => setOpen(true)}>
                         {t('review')}

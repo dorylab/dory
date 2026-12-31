@@ -182,13 +182,18 @@ When `--scope` is omitted, Dory creates a local token with `read`, `write`, and 
 
 ### Read Dory Memory
 
+This read covers existing connection documents and authorized object guidance. Private AI insights, review decisions and Agent preferences are excluded, even with `memory:read:self`. A confirmed document edit is visible under the destination document’s permissions.
+
 Use an authenticated MCP endpoint. The CLI sends the same `dory_read_memory` request as an external agent. A normal read token can see published memory within its permissions. For personal memory, sign in and approve the additional scope on a private client.
 
 ```sh
 dory mcp login --url https://your-dory-host --personal-memory
 dory memory read --url https://your-dory-host --connection <id>
 dory memory read --url https://your-dory-host --connection <id> --cursor <nextCursor> --max-chars 5000
+dory memory read --url https://your-dory-host --connection <id> --work-id <workId> --database sales --schema public --table orders
 ```
+
+Use `--database` for an object read. Add `--catalog` and `--schema` as needed. Use either `--table` or `--view` for a relation. The response includes guidance for the object and its parents. To read business documentation or notes specific to one knowledge base, supply the ID of a Run created with that base selected. Without a single selected base, only applicable cross-base notes and connection context are available for object reads. Keep the same options when following a cursor.
 
 This login requests `read` and `memory:read:self`. Adding `--local-ai` also requests the usual local AI and write scopes. A login replaces the saved credential for this origin. If set, `DORY_MCP_TOKEN` takes precedence. Keep the credential and personal Markdown private. The command does not infer an owner from local storage.
 

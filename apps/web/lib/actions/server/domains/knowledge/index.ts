@@ -1,45 +1,50 @@
-import { allowedSources } from '../../source-access';
 import type { ActionContext } from '@dory/actions';
-import type { WebActionServices } from '../../types';
-import { knowledgeSourceAgentAssetRef } from '@/lib/server/agent-assets';
-import { actorConnectionIds, allowsKnowledge, resolveKnowledgeAccess } from '@/lib/server/knowledge-access';
 import { isDesktopRuntime } from '@dory/shared/runtime';
 import { z } from 'zod';
 
+import { knowledgeSourceAgentAssetRef } from '@/lib/server/agent-assets';
 import { createGitHubInstallationUrl, githubAppConfigured, signGitHubConnectorState } from '@/lib/server/github-app';
+import { gitHubCatalogue, listGitHubDirectories, listGitHubRepositories, validateGitHubSelection } from '@/lib/server/github-connector';
 import { connectorAccess, desktopBrokerStatus, desktopInstallationUrl, desktopReconnectRepository, desktopReconnectTarget, pickerAccess } from '@/lib/server/github-desktop';
-import { gitHubCatalogue, validateGitHubSelection, listGitHubDirectories, listGitHubRepositories } from '@/lib/server/github-connector';
-import { refreshMaintenance } from '@/lib/server/maintenance';
+import { actorConnectionIds, allowsKnowledge, resolveKnowledgeAccess } from '@/lib/server/knowledge-access';
 import { getKnowledgeConnectorSyncRunner } from '@/lib/server/knowledge-connector-sync';
+import { denyKnowledgeSource, openSourceCatalog } from '@/lib/server/knowledge-metadata';
+import { inspectKnowledgeSchema } from '@/lib/server/knowledge-schema-checks';
 import { assertLinearAdmin, assertLinearAvailable } from '@/lib/server/linear-credentials';
+import { refreshMaintenance } from '@/lib/server/maintenance';
+import { assertNotionAdmin } from '@/lib/server/notion-credentials';
 
 import { defineWebAction } from '../../define-web-action';
 import { readKnowledge, writeKnowledge } from '../../policies';
-import { inspectKnowledgeSchema } from '@/lib/server/knowledge-schema-checks';
-import { knowledgeMetadataActions } from './metadata';
-import { knowledgeProposalActions } from './proposals';
-import { memoryActions } from './memory';
-import { memoryLearningActions } from './memory-learning';
-import { knowledgeHistoryActions } from './history';
-import { documentGenerationTaskActions } from './document-generation-tasks';
+import { allowedSources } from '../../source-access';
+import type { WebActionServices } from '../../types';
 import { documentGenerationActions } from './document-generation';
+import { documentGenerationTaskActions } from './document-generation-tasks';
 import { folderConnectorActions } from './folder-connectors';
 import { assertGitHubSession, githubSessionInput, reconnectGitHubConnectorAction } from './github-session';
-import { unifiedQueryActions } from './unified-queries';
-import { notionKnowledgeActions, notionSelectionFields } from './notion';
-import { assertNotionAdmin } from '@/lib/server/notion-credentials';
+import { knowledgeHistoryActions } from './history';
 import { linearKnowledgeActions } from './linear';
+import { memoryActions } from './memory';
+import { candidateActions } from './candidates';
+import { candidateMergeActions } from './candidate-merge';
+import { memoryLearningActions } from './memory-learning';
+import { knowledgeMetadataActions } from './metadata';
+import { notionKnowledgeActions, notionSelectionFields } from './notion';
+import { objectTargetSchema, validateObjectBatch } from './object-target';
+import { objectActions } from './objects';
+import { knowledgeProposalActions } from './proposals';
 import {
     knowledgeConnectorSchema,
-    syncSelectionSchema,
-    syncEntrySchema,
     knowledgeModelOutputSchema,
     knowledgeSourceRelationTypeSchema,
     knowledgeSourceSchema,
     knowledgeSourceSummarySchema,
     knowledgeVerifiedQuerySchema,
     snapshotQueryContextSchema,
+    syncEntrySchema,
+    syncSelectionSchema,
 } from './shared';
+import { unifiedQueryActions } from './unified-queries';
 
 const modelIdInput = z.object({ knowledgeModelId: z.string().min(1) });
 const readActors = ['user', 'agent', 'mcp', 'automation'] as const;
@@ -106,18 +111,36 @@ async function inspectBindings<T extends { id: string; dataSources: { connection
     return model;
 }
 
+async function validateInitialObject(ctx: ActionContext<WebActionServices>, target: z.infer<typeof objectTargetSchema> | undefined, connectionIds: string[]) {
+    if (!target) return {};
+    if (!ctx.services.req || ctx.runtime === 'headless' || ctx.actor.type !== 'user' || ctx.actor.id !== ctx.userId || !connectionIds.includes(target.connectionId))
+        denyKnowledgeSource();
+    const access = { ...ctx.access, organizationId: ctx.organizationId, userId: ctx.userId };
+    const catalog = await openSourceCatalog(ctx.services.db, access, target.connectionId, ctx.signal);
+    await validateObjectBatch(catalog, target.connectionId, [target]);
+    return { initialObject: { userId: ctx.userId, target } };
+}
+
 export const knowledgeCreateAction = defineWebAction({
     id: 'knowledge.create',
     domain: 'knowledge',
     kind: 'command',
     risk: 'write',
     requiresConfirmation: false,
-    inputSchema: z.object({ name: z.string().trim().min(1).max(160), description: z.string().max(4000).optional(), connectionIds: z.array(z.string().min(1)).min(1).max(50) }),
+    inputSchema: z.object({
+        name: z.string().trim().min(1).max(160),
+        description: z.string().max(4000).optional(),
+        connectionIds: z.array(z.string().min(1)).min(1).max(50),
+        target: objectTargetSchema.optional(),
+    }),
     outputSchema: knowledgeModelOutputSchema,
     permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
-    handler: (ctx, input) => inspectBindings(ctx, ctx.services.db.knowledge.createModel({ organizationId: ctx.organizationId, ...input })),
+    handler: async (ctx, { target, ...input }) => {
+        const initial = await validateInitialObject(ctx, target, input.connectionIds);
+        return inspectBindings(ctx, ctx.services.db.knowledge.createModel({ organizationId: ctx.organizationId, ...input, ...initial }));
+    },
 });
 
 export const knowledgeUpdateAction = defineWebAction({
@@ -161,12 +184,15 @@ export const knowledgeAddDataSourceAction = defineWebAction({
     kind: 'command',
     risk: 'write',
     requiresConfirmation: false,
-    inputSchema: modelIdInput.extend({ connectionId: z.string().min(1) }),
+    inputSchema: modelIdInput.extend({ connectionId: z.string().min(1), target: objectTargetSchema.optional() }),
     outputSchema: knowledgeModelOutputSchema,
     permissions: writeKnowledge,
     scopes: ['knowledge:write'],
     actors: ['user'],
-    handler: (ctx, input) => inspectBindings(ctx, ctx.services.db.knowledge.addDataSource({ organizationId: ctx.organizationId, ...input })),
+    handler: async (ctx, { target, ...input }) => {
+        const initial = await validateInitialObject(ctx, target, [input.connectionId]);
+        return inspectBindings(ctx, ctx.services.db.knowledge.addDataSource({ organizationId: ctx.organizationId, ...input, ...initial }));
+    },
 });
 
 export const knowledgeRemoveDataSourceAction = defineWebAction({
@@ -941,6 +967,9 @@ export const knowledgeActions = [
     knowledgeSearchDirectory,
     knowledgeChangeDirectoryAction,
     ...memoryActions,
+    ...candidateActions,
+    ...candidateMergeActions,
+    ...objectActions,
     ...memoryLearningActions,
     ...knowledgeHistoryActions,
     knowledgeListKnowledgeSourcesAction,

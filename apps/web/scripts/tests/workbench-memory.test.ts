@@ -3,6 +3,7 @@ import { createRequire, registerHooks } from 'node:module';
 import test from 'node:test';
 import type { ActionContext, ActionResult } from '@/lib/copilot/action/types';
 import type { WorkbenchActor } from '@/lib/server/workbench-knowledge';
+import { relationCatalog } from '@/lib/server/knowledge-memory/targets';
 import { model } from './workbench-memory-model.fixture';
 import { getOrganizationPermissionMap } from '@/lib/auth/organization-ac';
 
@@ -43,12 +44,27 @@ function actor() {
         services: {
             req: {},
             db: {
-                connections: { getById: async (org: string, id: string) => org === 'org' && id === 'a' },
+                connections: { getById: async (org: string, id: string) => (org === 'org' && id === 'a' ? { connection: { type: 'postgres' } } : null) },
                 knowledge: {
                     listModels: async () => [
                         { id: 'finance', dataSources: [{ connectionId: 'a' }] },
                         { id: 'restricted', dataSources: [{ connectionId: 'a' }, { connectionId: 'b' }] },
                     ],
+                    objects: {
+                        readContext: async () => ({
+                            documents: [],
+                            memories: [
+                                {
+                                    id: 'example',
+                                    knowledgeModelId: null,
+                                    target: { connectionId: 'a', database: 'news', schema: 'public', table: 'rankings' },
+                                    text: 'Distinct by story_id',
+                                    revision: 1,
+                                    origin: 'sql',
+                                },
+                            ],
+                        }),
+                    },
                     memory: {
                         read: async ({
                             organizationId,
@@ -74,6 +90,11 @@ function actor() {
 
 test('Copilot accepts only interactive, in-scope users, and separately checks every team source', async () => {
     const { context, reads } = actor();
+    assert.deepEqual(await loadWorkbenchMemory(context, 'a', 'revenue'), [personal]);
+    context.services.knowledgeAccess = { disabled: false, connectionIds: ['a'], modelIds: ['finance', 'restricted'] };
+    assert.deepEqual(await loadWorkbenchMemory(context, 'a', 'revenue'), [personal]);
+    context.services.knowledgeAccess = { disabled: false, connectionIds: ['a'], modelIds: ['finance'] };
+    reads.length = 0;
     assert.deepEqual(await loadWorkbenchMemory(context, 'a', 'revenue'), [personal, team]);
     assert.deepEqual(reads, ['org:alice:a:personal', 'org:alice:a:finance']);
     for (const type of ['agent', 'mcp', 'automation'] as const) {
@@ -89,6 +110,19 @@ test('Copilot accepts only interactive, in-scope users, and separately checks ev
     context.access.sourceScope = { read: [], write: [] };
     assert.deepEqual(await loadWorkbenchMemory(context, 'a', 'revenue'), []);
     assert.equal(reads.length, 2);
+});
+
+test('Copilot loads object notes only for the current relation and its allowed database', async t => {
+    t.mock.method(relationCatalog, 'load', async () => ({ tables: [{ name: 'rankings', schema: 'public' }], views: [] }));
+    const { context } = actor();
+    const target = { connectionId: 'a', database: 'news', schema: 'public', table: 'rankings' };
+    const prompt = async (t = target) => workbenchKnowledgePrompt([], 'generate', await loadWorkbenchMemory(context, 'a', 'stories', [t]));
+    assert.match(await prompt(), /Distinct by story_id/);
+    assert.doesNotMatch(await prompt({ ...target, schema: 'archive' }), /Distinct by story_id/);
+    context.services.analysisScope = { connectionIds: ['a'], databasesByConnection: { a: ['archive'] } };
+    assert.doesNotMatch(await prompt(), /Distinct by story_id/);
+    context.services.analysisScope = { connectionIds: ['a'], knowledgeMode: 'none' };
+    assert.equal(await prompt(), '');
 });
 
 test('personal memory follows the actual connection even without a team library and stays outside citations', async () => {

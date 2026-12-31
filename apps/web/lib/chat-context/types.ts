@@ -40,6 +40,7 @@ export type ChatReference = z.infer<typeof chatReferenceSchema>;
 export type ChatContext = z.infer<typeof chatContextSchema>;
 export type MentionSpan = NonNullable<ChatContext['mentionSpans']>[number];
 export type ChatSubmission = Partial<ChatContext> & {
+    candidateChoice?: { responseId: string; id: string; expectedRevision: number; choice: import('@dory/shared/types/knowledge-candidate').CandidateChoice };
     retryWriteRequestId?: string;
     queued?: boolean;
     regenerateMessageId?: string;
@@ -50,6 +51,9 @@ export type ChatSubmission = Partial<ChatContext> & {
     id?: string;
 };
 export type ChatMetadata = Partial<ChatContext> & {
+    candidateReview?: { knowledgeModelId: string | null; waiting?: boolean };
+    requestId?: string;
+    agentRunId?: string;
     branchFrom?: import('@dory/shared/types/work-turn').WorkBranchSource;
     clarifications?: { label: string; answer: string }[];
     steering?: { id: string; text: string };

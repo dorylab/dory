@@ -26,6 +26,13 @@ import { KnowledgeHistoryDialog } from '@/components/knowledge-history-dialog';
 import { parseAsString, useQueryStates } from 'nuqs';
 import { useRouter } from 'next/navigation';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
+import { objectParsers } from './dictionary-location';
+import { objectKey, objectParents, type KnowledgeTarget } from '@dory/shared/types/knowledge-object';
+import { DictionaryTree, KnowledgeObjectsPanel, OtherDictionary, type DictionaryView } from './knowledge-objects-panel';
+import { useBranches, useDictionary } from './dictionary-data';
+import { AddObjectsDialog, RemoveObjectDialog, type Removal } from './dictionary-dialogs';
+import { confirmObjectLeave } from '@/components/knowledge/object-documentation';
+import { objectSourceUrl } from '@/components/knowledge/object-client';
 import { KnowledgeNavigation, TreeDisclosure, treeRowClassName, modelActionParser, serializeKnowledge, type ModelAction, type NavigationIndex } from './knowledge-navigation';
 import { KnowledgeSourcesPanel } from './knowledge-connections-panel';
 import { QUERY_FOLDER, type NavigationHit } from '@dory/shared/utils/knowledge-directory';
@@ -57,7 +64,6 @@ import { buildDocumentDirectory, getRootFolders, ROOT, storedFolderId, type Dire
 import type { KnowledgeModelView } from './knowledge-page.client';
 import { DirectoryFolderIcon, SourceLogo } from './source-logo';
 import dynamic from 'next/dynamic';
-import { StructureChecks } from './structure-checks';
 import { KnowledgeGuide } from './knowledge-guide';
 import { SourceEditor, SourceViewer, UploadSourcesDialog, markdownFileAccept, useAcceptedUploadFiles, type KnowledgeSourceSummary } from './knowledge-sources-panel';
 
@@ -76,6 +82,7 @@ export type BrowserWorkspace = {
     header: (addContent: ReactNode) => ReactNode;
     createModel: () => void;
     openSettings: () => void;
+    addQuery: () => void;
 };
 type Props = {
     workspace: BrowserWorkspace;
@@ -99,8 +106,11 @@ type Destination = {
     manageSource?: string;
     modelAction?: ModelAction;
     folderExpanded?: boolean;
+    object?: KnowledgeTarget | null;
+    editObject?: boolean;
 };
 const locationParsers = {
+    ...objectParsers,
     sourceVersion: parseAsString,
     generationTask: generationTaskParser,
     folder: parseAsString,
@@ -123,6 +133,8 @@ function shouldRestoreMenuFocus() {
 export function DocumentBrowser({ workspace, alternate, model, organization, sources, directory, directoryPending, directoryError, sourcesPending, sourcesError }: Props) {
     const t = useTranslations('Knowledge.Documents');
     const knowledge = useTranslations('Knowledge');
+    const objects = useTranslations('KnowledgeObjects');
+    const dictionaryText = useTranslations('Dictionary');
     const common = useTranslations('Common');
     const client = useQueryClient();
     const data = directory ?? emptyDirectory;
@@ -133,9 +145,29 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
     const router = useRouter();
     const [localAction, setSourceAction] = useState<{ provider?: Provider; connectorId?: string } | null>(null);
     const index = useMemo(() => buildDocumentDirectory(guide, data, sources, rootName), [data, sources, guide, rootName]);
-    const [{ folder: location, file, sourceVersion, query: queryId, manageSource, modelAction, generationTask }, setLocation] = useQueryStates(locationParsers, {
-        history: 'push',
+    const [{ folder: location, file, sourceVersion, query: queryId, manageSource, modelAction, generationTask, object, objectSource }, setLocation] = useQueryStates(
+        locationParsers,
+        {
+            history: 'push',
+        },
+    );
+    const dictionary = useDictionary(modelId, dataSources);
+    const dictionaryActive = workspace.section === 'dictionary';
+    const selectedObject = dictionaryActive ? (object ?? (objectSource ? { connectionId: objectSource, database: '', schema: null, table: null } : null)) : null;
+    const selectedKey = selectedObject && objectKey(selectedObject);
+    const [dictionaryOpen, setDictionaryOpen] = useState(dictionaryActive);
+    const [editObject, setEditObject] = useState<{ key: string; request: number } | null>(null);
+    const [picker, setPicker] = useState<{ parent?: KnowledgeTarget; preselect?: boolean } | null>(null);
+    const [removal, setRemoval] = useState<Removal | null>(null);
+    const removingSelection = !!(removal && selectedObject && [...objectParents(selectedObject), selectedObject].some(item => objectKey(item) === removal.node.key));
+    const branches = useBranches(selectedObject);
+    const revealSelected = useEffectEvent(() => {
+        if (selectedObject) branches.reveal([selectedObject]);
+        if (dictionaryActive) setDictionaryOpen(true);
     });
+    useEffect(() => {
+        revealSelected();
+    }, [dictionaryActive, selectedKey]);
     const taskText = useTranslations('Knowledge.Tasks');
     const generation = useQuery({
         queryKey: documentTaskKey(organization, generationTask ?? ''),
@@ -257,6 +289,9 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
         onError: error => toast.error(error.message),
     });
     function openDestination(destination: Destination, edit = false) {
+        if (!confirmObjectLeave()) return;
+        const editTarget = destination.editObject && destination.object;
+        setEditObject(previous => (editTarget ? { key: objectKey(editTarget), request: (previous?.request ?? 0) + 1 } : null));
         setDirty(false);
         setPending(null);
         setEditingId(edit ? destination.file : null);
@@ -271,10 +306,14 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                     source: destination.source,
                     manageSource: destination.manageSource,
                     modelAction: destination.modelAction,
+                    object: destination.object,
+                    objectSource: destination.object?.connectionId,
                 }),
             );
         } else {
             void setLocation({
+                object: destination.object ?? null,
+                objectSource: destination.object?.connectionId ?? null,
                 generationTask: null,
                 folder,
                 file,
@@ -536,18 +575,53 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
             setPending(dest);
         } else openDestination(dest);
     }
+    function navigateDictionary(id: string, target: KnowledgeTarget | null, edit = false, add = false) {
+        const destination: Destination = { modelId: id, tab: 'dictionary', folder: null, file: null, object: target, editObject: edit, modelAction: add ? 'objects' : undefined };
+        setDrawer(false);
+        if (dirty) setPending(destination);
+        else openDestination(destination);
+    }
+    const canAdd = workspace.navigation.canWrite && data.canWrite && (dictionary.sources.length > 0 || dataSources.length === 0);
+    function addObjects(parent?: KnowledgeTarget, preselect = false) {
+        setDrawer(false);
+        if (!dataSources.length) workspace.openSettings();
+        else setPicker({ parent, preselect });
+    }
+    const view: DictionaryView = {
+        dictionary,
+        active: dictionaryActive,
+        selected: selectedObject,
+        branches,
+        select: target => navigateDictionary(modelId, target),
+        actions: {
+            write: canAdd,
+            add: addObjects,
+            edit: target => navigateDictionary(modelId, target, true),
+            source: target => {
+                const url = objectSourceUrl(workspace.organizationSlug, target, modelId);
+                setDrawer(false);
+                if (dirty) setPendingPath(url);
+                else if (confirmObjectLeave()) router.push(url);
+            },
+            remove: request => {
+                setDrawer(false);
+                setRemoval(request);
+            },
+        },
+    };
     function runModelAction(action: ModelAction) {
         setDrawer(false);
         if (action === 'settings') workspace.openSettings();
+        else if (action === 'objects') addObjects();
         else if (action === 'folder' || action === 'document' || action === 'upload') createInFolder(action, ROOT);
         else if (canConnect(action)) setSourceAction({ provider: action });
     }
     const runRequestedAction = useEffectEvent(runModelAction);
     useEffect(() => {
-        if (!modelAction || directoryPending) return;
+        if (!modelAction || directoryPending || (modelAction === 'objects' && dictionary.pending)) return;
         if (workspace.navigation.canWrite && data.canWrite) runRequestedAction(modelAction);
         void setLocation({ modelAction: null }, { history: 'replace' });
-    }, [modelAction, directoryPending, workspace.navigation.canWrite, data.canWrite, setLocation]);
+    }, [modelAction, directoryPending, dictionary.pending, workspace.navigation.canWrite, data.canWrite, setLocation]);
 
     function canConnect(provider: Provider) {
         if (provider === 'notion') return workspace.navigation.canManageNotion;
@@ -594,6 +668,10 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     {creationItems(selectAction)}
+                    <DropdownMenuItem onClick={() => selectAction('objects')}>
+                        <Database />
+                        {dictionaryText('addObjects')}
+                    </DropdownMenuItem>
                     {sourceMenu(selectAction)}
                 </DropdownMenuContent>
             </DropdownMenu>
@@ -650,6 +728,19 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                 active={modelId}
                 selectedModelId={treeEntry?.kind === 'model' ? treeEntry.id : null}
                 onSelect={selectEntry}
+                onObject={navigateDictionary}
+                renderDictionary={id =>
+                    id === modelId ? (
+                        <DictionaryTree view={view} open={dictionaryOpen} toggle={() => setDictionaryOpen(prev => !prev)} add={canAdd ? () => addObjects() : undefined} />
+                    ) : (
+                        <OtherDictionary
+                            organization={organization}
+                            modelId={id}
+                            select={target => navigateDictionary(id, target)}
+                            add={workspace.navigation.canWrite ? () => navigateDictionary(id, null, false, true) : undefined}
+                        />
+                    )
+                }
                 onManage={(modelId, connectorId) => {
                     const destination = { modelId, folder: connectorId, file: null, manageSource: connectorId };
                     if (dirty) {
@@ -797,6 +888,16 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                             if (kind === 'upload') markdownInput.current?.click();
                             else createInFolder(kind, targetFolder);
                         })}
+                        {canAdd && (
+                            <DropdownMenuItem onClick={() => addObjects()}>
+                                <Database />
+                                {dictionaryText('addObjects')}
+                            </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onClick={workspace.addQuery}>
+                            <IconFileTypeSql />
+                            {knowledge('AddVerifiedQuery')}
+                        </DropdownMenuItem>
                         {sourceMenu(runModelAction)}
                         <DropdownMenuItem onClick={() => setGenerationOpenedAt(Date.now())}>
                             <Database />
@@ -864,6 +965,32 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                                     <button aria-current={isCurrent('folder', QUERY_FOLDER) ? 'page' : undefined} className="text-sm" onClick={() => selectQueries()}>
                                         {knowledge('VerifiedQueries')}
                                     </button>
+                                ) : dictionaryActive ? (
+                                    <>
+                                        <button className="truncate text-sm hover:underline" aria-current={!selectedKey ? 'page' : undefined} onClick={() => view.select(null)}>
+                                            {objects('dictionary')}
+                                        </button>
+                                        {selectedObject &&
+                                            [...objectParents(selectedObject), selectedObject].map(crumb => {
+                                                const key = objectKey(crumb);
+                                                const node = dictionary.nodes.get(key);
+                                                return (
+                                                    node && (
+                                                        <span key={key} className="flex min-w-0 max-w-full items-center gap-1">
+                                                            <ChevronRight size={13} className="shrink-0 text-muted-foreground" />
+                                                            <button
+                                                                title={node.name}
+                                                                className="max-w-48 truncate text-sm hover:underline"
+                                                                aria-current={key === selectedKey ? 'page' : undefined}
+                                                                onClick={() => view.select(node.target)}
+                                                            >
+                                                                {node.name}
+                                                            </button>
+                                                        </span>
+                                                    )
+                                                );
+                                            })}
+                                    </>
                                 ) : (
                                     <span className="text-sm">{knowledge('KnowledgeSources.Tab')}</span>
                                 )}
@@ -882,14 +1009,7 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                             </span>
                         )}
                     </nav>
-                    {workspace.header(
-                        <>
-                            {workspace.navigation.canWrite && data.canWrite && dataSources.length > 0 && (
-                                <StructureChecks key={modelId} organizationId={organization} knowledgeModelId={modelId} sources={dataSources} />
-                            )}
-                            {addContentMenu}
-                        </>,
-                    )}
+                    {workspace.header(addContentMenu)}
                 </header>
                 <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4 sm:p-5">
                     {loadError && (
@@ -898,7 +1018,11 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                         </p>
                     )}
                     {!documentsView && !historyChanged ? (
-                        alternate
+                        dictionaryActive ? (
+                            <KnowledgeObjectsPanel key={editObject?.request} view={view} model={model} initialEdit={!!editObject && editObject.key === selectedKey} />
+                        ) : (
+                            alternate
+                        )
                     ) : selected ? (
                         fileContent(selected)
                     ) : visibleId ? (
@@ -913,10 +1037,25 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                                     {t('MissingFolder')}
                                 </p>
                             )}
-                            {!unknownFolder && children.length > 0 && (
+                            {!unknownFolder && (children.length > 0 || current.id === ROOT) && (
                                 <section>
                                     <h3 className="mb-3 text-sm font-semibold">{t('Folders')}</h3>
                                     <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(8rem,100%),1fr))] gap-2">
+                                        {current.id === ROOT && (
+                                            <li className="rounded-lg border bg-muted/20 hover:bg-accent">
+                                                <button className="flex w-full flex-col items-center gap-1 rounded-lg px-2 py-4" onClick={() => view.select(null)}>
+                                                    <Database className="mb-1 size-16 text-muted-foreground" strokeWidth={1.25} />
+                                                    <span className="text-sm font-medium">{objects('dictionary')}</span>
+                                                    <span className="text-xs text-muted-foreground">
+                                                        {dictionary.pending
+                                                            ? '…'
+                                                            : dictionary.error
+                                                              ? '—'
+                                                              : dictionaryText('summary', { connections: dictionary.roots.length, tables: dictionary.tables })}
+                                                    </span>
+                                                </button>
+                                            </li>
+                                        )}
                                         {children.map(folder => (
                                             <li
                                                 key={folder.id}
@@ -972,6 +1111,36 @@ export function DocumentBrowser({ workspace, alternate, model, organization, sou
                     )}
                 </div>
             </div>
+            {picker && canAdd && dictionary.sources.length > 0 && (
+                <AddObjectsDialog
+                    dictionary={dictionary}
+                    modelId={modelId}
+                    parent={picker.parent}
+                    preselect={picker.preselect}
+                    close={() => setPicker(null)}
+                    added={targets => {
+                        setPicker(null);
+                        branches.reveal(targets);
+                        setDictionaryOpen(true);
+                        view.select(targets.length === 1 ? targets[0] : null);
+                    }}
+                />
+            )}
+            {removal && (
+                <RemoveObjectDialog
+                    modelId={modelId}
+                    removal={removal}
+                    beforeRemove={removingSelection ? confirmObjectLeave : undefined}
+                    close={() => setRemoval(null)}
+                    removed={() => {
+                        setRemoval(null);
+                        if (removingSelection) {
+                            setEditObject(null);
+                            void setLocation({ object: null, objectSource: null });
+                        }
+                    }}
+                />
+            )}
             {(generationOpenedAt !== null || (generationTask && generationDetail && ['ready', 'failed'].includes(generationDetail.status))) && directory && (
                 <GenerateDocumentsDialog
                     key={generationTask ?? generationOpenedAt}

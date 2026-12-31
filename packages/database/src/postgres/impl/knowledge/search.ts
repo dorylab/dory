@@ -36,24 +36,28 @@ function digest(value: SQLWrapper) {
 // Deleted connections leave a scope tombstone. Do not expose such documents
 // through direct references, generation context, or search until relinked.
 export function availableDocument(db: Pick<PostgresDBClient, 'select'>) {
-    return or(
-        isNull(sources.connectionId),
-        exists(
-            db
-                .select({ id: links.connectionId })
-                .from(links)
-                .leftJoin(connections, eq(connections.id, links.nativeConnectionId))
-                .leftJoin(knowledgeAppSources, eq(knowledgeAppSources.id, links.appConnectionId))
-                .where(
-                    and(
-                        eq(links.knowledgeModelId, sources.knowledgeModelId),
-                        eq(links.connectionId, sources.connectionId),
-                        or(
-                            and(eq(connections.organizationId, sources.organizationId), isNull(connections.deletedAt)),
-                            eq(knowledgeAppSources.organizationId, sources.organizationId),
+    // Object Markdown can only be read after resolving its full target.
+    return and(
+        isNull(sources.objectTarget),
+        or(
+            isNull(sources.connectionId),
+            exists(
+                db
+                    .select({ id: links.connectionId })
+                    .from(links)
+                    .leftJoin(connections, eq(connections.id, links.nativeConnectionId))
+                    .leftJoin(knowledgeAppSources, eq(knowledgeAppSources.id, links.appConnectionId))
+                    .where(
+                        and(
+                            eq(links.knowledgeModelId, sources.knowledgeModelId),
+                            eq(links.connectionId, sources.connectionId),
+                            or(
+                                and(eq(connections.organizationId, sources.organizationId), isNull(connections.deletedAt)),
+                                eq(knowledgeAppSources.organizationId, sources.organizationId),
+                            ),
                         ),
                     ),
-                ),
+            ),
         ),
     );
 }

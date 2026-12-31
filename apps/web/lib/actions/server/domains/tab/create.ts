@@ -15,7 +15,7 @@ const tabCreateInputSchema = z.object({
     content: z.string().nullable().optional(),
     databaseName: z.string().nullable().optional(),
     tableName: z.string().nullable().optional(),
-    activeSubTab: z.enum(['overview', 'data', 'structure', 'indexes', 'stats']).nullable().optional(),
+    activeSubTab: z.enum(['overview', 'data', 'structure', 'indexes', 'stats', 'knowledge']).nullable().optional(),
     orderIndex: z.number().int().min(0).nullable().optional(),
     createdAt: z.string().nullable().optional(),
     resultMeta: z.any().optional().nullable(),

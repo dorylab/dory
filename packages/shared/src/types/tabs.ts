@@ -40,7 +40,7 @@ export interface TableTabPayload extends BaseTabPayload {
 
     tableName?: string;
 
-    activeSubTab?: 'overview' | 'data' | 'structure' | 'indexes' | 'stats' | 'overview';
+    activeSubTab?: 'overview' | 'data' | 'structure' | 'indexes' | 'stats' | 'knowledge';
 
     dataView?: {
         limit?: number;

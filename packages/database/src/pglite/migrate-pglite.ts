@@ -36,18 +36,22 @@ export async function migratePgliteDB() {
         // or finish purging usage traces. Keep the original DB for a retry.
         const protectedMigrations = migrations.filter(m =>
             m.sql.some(statement =>
-                /CREATE TABLE (saved_query_collections|knowledge_source_versions|knowledge_memories)\b|CREATE FUNCTION dory_ai_trace_privacy\b|ADD COLUMN "approval_only_request_id"/.test(statement),
+                /CREATE TABLE (saved_query_collections|knowledge_source_versions|knowledge_memories|knowledge_learning_candidates)\b|CREATE FUNCTION dory_ai_trace_privacy\b|ADD COLUMN "approval_only_request_id"/.test(
+                    statement,
+                ),
             ),
         );
         const failedQuery = err instanceof Error && 'query' in err ? err.query : null;
         if (typeof failedQuery === 'string' && protectedMigrations.some(m => m.sql.some(statement => statement.trim() === failedQuery.trim()))) throw err;
         // Preserve recovery for empty workspaces. If the database is unreadable
         // we cannot establish that a partial snapshot would be safe.
-        const table = await db.execute(sql`SELECT to_regclass('knowledge_memories') AS name`).catch(() => null);
-        if (!table) throw err;
-        if (table.rows[0]?.name) {
-            const document = await db.execute(sql`SELECT 1 FROM knowledge_memories LIMIT 1`).catch(() => null);
-            if (document?.rows.length !== 0) throw err;
+        for (const name of ['knowledge_memories', 'knowledge_object_memories', 'knowledge_learning_candidates']) {
+            const table = await db.execute(sql`SELECT to_regclass(${name}) AS name`).catch(() => null);
+            if (!table) throw err;
+            if (table.rows[0]?.name) {
+                const document = await db.execute(sql`SELECT 1 FROM ${sql.identifier(name)} LIMIT 1`).catch(() => null);
+                if (document?.rows.length !== 0) throw err;
+            }
         }
         console.warn(translateDatabase('Database.Errors.PgliteMigrationFailed'), {
             error: err,

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { routing } from '@dory/i18n/routing';
 import { translate } from '@dory/i18n/translate';
 import { z } from 'zod';
+import { objectContextLabel } from '@/lib/server/knowledge-memory/context';
 
 import { reviewKnowledgeDefinitions, type DefinitionReview } from '@/lib/server/knowledge-definition-review';
 import type { ActionContext, ActionResult } from '../types';
@@ -65,11 +66,15 @@ async function review(ctx: ActionContext, rawReply: unknown, run: (context: Acti
     const instruction = reply?.choices ? question : clarified;
     if (docs.length < 2) return reply?.choices ? stale() : run({ ...ctx, instruction });
 
-    const sources = docs.map(({ contentText, knowledgeModelId, revision }, index) => ({
+    const sources = docs.map((doc, index) => ({
         id: String(index + 1),
-        name: translate(locale, knowledgeModelId ? 'SqlConsole.Copilot.Actions.TeamMemory' : 'SqlConsole.Copilot.Actions.PersonalMemory') + ' ' + (index + 1),
-        rules: contentText,
-        revision: String(revision),
+        name:
+            (objectContextLabel(doc, translate(locale, 'Memory.personal')) ??
+                translate(locale, doc.knowledgeModelId ? 'SqlConsole.Copilot.Actions.TeamMemory' : 'SqlConsole.Copilot.Actions.PersonalMemory')) +
+            ' ' +
+            (index + 1),
+        rules: doc.contentText,
+        revision: String(doc.revision),
         deepLink: '',
     }));
     const evidence = ctx.knowledge ?? [];

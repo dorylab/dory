@@ -28,6 +28,7 @@ import {
     AlertDialogTitle,
 } from '@/registry/new-york-v4/ui/alert-dialog';
 import { copilotPanelOpenAtom, copilotPanelWidthAtom, editorSelectionByTabAtom, inlineSqlAskByTabAtom, sessionIdByTabAtom } from './sql-console.store';
+import { appliedDraftsAtom } from './memory-run';
 
 import { SQLConsoleSidebar } from '../../components/sql-console-sidebar/sql-console-sidebar';
 import type { RenameTablePayload } from '../../components/sql-console-sidebar/types';
@@ -141,6 +142,7 @@ export default function SQLConsoleClient({
     const workspaceScope = useAtomValue(sqlWorkspaceScopeAtom);
     const selectionByTab = useAtomValue(editorSelectionByTabAtom);
     const setInlineAskByTab = useSetAtom(inlineSqlAskByTabAtom);
+    const setAppliedDrafts = useSetAtom(appliedDraftsAtom);
     const setSessionIdMap = useSetAtom(sessionIdByTabAtom);
     const openTableImport = useTableImportDialog();
     const supportsChatbot = activeTab?.tabType === 'sql' && !plugin?.snapshot;
@@ -305,6 +307,10 @@ export default function SQLConsoleClient({
 
     useEffect(() => {
         const liveTabIds = new Set(tabs.map(tab => tab.tabId));
+        setAppliedDrafts(prev => {
+            if (Object.keys(prev).every(tabId => liveTabIds.has(tabId))) return prev;
+            return Object.fromEntries(Object.entries(prev).filter(([tabId]) => liveTabIds.has(tabId)));
+        });
         setInlineAskByTab(prev => {
             const nextEntries = Object.entries(prev).filter(([tabId]) => liveTabIds.has(tabId));
             if (nextEntries.length === Object.keys(prev).length) {
@@ -312,7 +318,7 @@ export default function SQLConsoleClient({
             }
             return Object.fromEntries(nextEntries);
         });
-    }, [setInlineAskByTab, tabs]);
+    }, [setInlineAskByTab, setAppliedDrafts, tabs]);
 
     const handleLayoutChange = (layout: Layout) => {
         const next = [layout['left-panel'] ?? horizontalLayout[0], layout['middle-panel'] ?? horizontalLayout[1]];

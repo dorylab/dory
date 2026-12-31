@@ -23,6 +23,7 @@ type ApplySqlResult = {
 };
 
 type ApplySqlMeta = {
+    sqlDraftProof?: string;
     intent?: ActionIntent;
     risk?: ActionResult['risk'];
     originalSql?: string;
@@ -187,6 +188,7 @@ export function ActionTab({ input, onApplySql, onExecuted, autoRun, onAutoRunHan
                 intent: lastIntent ?? undefined,
                 risk: result.risk,
                 originalSql: input?.lastExecution?.sql,
+                sqlDraftProof: result.sqlDraftProof,
                 operation: 'apply',
             });
             if (res && typeof res === 'object' && 'previousSql' in res && typeof res.previousSql === 'string') {

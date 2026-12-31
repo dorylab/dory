@@ -49,6 +49,9 @@ import { LinearKnowledgeStore } from './linear';
 import { validateKnowledgeSource } from './validation';
 import { KnowledgeWritebackStore } from './writeback';
 import { KnowledgeMemoryStore } from './memory';
+import { KnowledgeCandidateStore } from './candidates';
+import { KnowledgeObjectStore } from './objects';
+import { addInitialObject, type InitialObject } from './object-bindings';
 import { createSourceVersion, amendSourceVersion, assertSourceLink } from './source-versions';
 
 export type { MemoryHistoryRow } from './memory';
@@ -122,6 +125,14 @@ export class PostgresKnowledgeRepository {
 
     get memory() {
         return new KnowledgeMemoryStore(this.db);
+    }
+
+    get candidates() {
+        return new KnowledgeCandidateStore(this.db);
+    }
+
+    get objects() {
+        return new KnowledgeObjectStore(this.db);
     }
 
     get writeback() {
@@ -213,8 +224,8 @@ export class PostgresKnowledgeRepository {
         return rows;
     }
 
-    private async touchModel(knowledgeModelId: string) {
-        await this.db.update(knowledgeModels).set({ updatedAt: new Date() }).where(eq(knowledgeModels.id, knowledgeModelId));
+    private async touchModel(knowledgeModelId: string, tx: Pick<QueryDatabase, 'update'> = this.db) {
+        await tx.update(knowledgeModels).set({ updatedAt: new Date() }).where(eq(knowledgeModels.id, knowledgeModelId));
     }
 
     async listModels(input: {
@@ -264,7 +275,7 @@ export class PostgresKnowledgeRepository {
             ? await this.db
                   .select({ knowledgeModelId: knowledgeSources.knowledgeModelId, id: knowledgeSources.id, role: knowledgeSources.systemRole })
                   .from(knowledgeSources)
-                  .where(inArray(knowledgeSources.knowledgeModelId, ids))
+                  .where(and(inArray(knowledgeSources.knowledgeModelId, ids), isNull(knowledgeSources.objectTarget)))
             : [];
         return rows.map(row => {
             const modelDataSources = dataSources.filter(source => source.knowledgeModelId === row.id).map(({ knowledgeModelId: _, ...source }) => source);
@@ -285,9 +296,22 @@ export class PostgresKnowledgeRepository {
         return found;
     }
 
-    async createModel(input: { analysisRules?: string; organizationId: string; name: string; description?: string | null; connectionIds: string[] }) {
+    async createModel(input: {
+        analysisRules?: string;
+        organizationId: string;
+        name: string;
+        description?: string | null;
+        connectionIds: string[];
+        initialObject?: InitialObject;
+    }) {
         const connectionIds = await this.assertConnections(input.organizationId, input.connectionIds);
-        const knowledgeModelId = await this.db.transaction(tx => this.insertModel(tx, input, connectionIds));
+        const knowledgeModelId = await this.db.transaction(async tx => {
+            const id = await this.insertModel(tx, input, connectionIds);
+            if (input.initialObject) {
+                await addInitialObject(tx, { organizationId: input.organizationId, knowledgeModelId: id }, input.initialObject.target.connectionId, input.initialObject);
+            }
+            return id;
+        });
         return this.getModel({ organizationId: input.organizationId, knowledgeModelId });
     }
 
@@ -417,7 +441,7 @@ export class PostgresKnowledgeRepository {
             const sources = await tx
                 .select({ id: knowledgeSources.id })
                 .from(knowledgeSources)
-                .where(and(eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId), inArray(knowledgeSources.id, sourceIds)));
+                .where(and(eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId), inArray(knowledgeSources.id, sourceIds), isNull(knowledgeSources.objectTarget)));
             if (sources.length !== sourceIds.length) throw new Error('One or more knowledge sources are unavailable.');
         }
         const previous = await tx
@@ -443,11 +467,14 @@ export class PostgresKnowledgeRepository {
         }
     }
 
-    async addDataSource(input: { organizationId: string; knowledgeModelId: string; connectionId: string }) {
-        await this.getModel(input);
+    async addDataSource(input: { organizationId: string; knowledgeModelId: string; connectionId: string; initialObject?: InitialObject }) {
         await this.assertConnections(input.organizationId, [input.connectionId]);
-        await this.db.insert(knowledgeModelSources).values({ knowledgeModelId: input.knowledgeModelId, connectionId: input.connectionId }).onConflictDoNothing();
-        await this.touchModel(input.knowledgeModelId);
+        await this.db.transaction(async tx => {
+            await lockDirectory(tx, input);
+            await tx.insert(knowledgeModelSources).values({ knowledgeModelId: input.knowledgeModelId, connectionId: input.connectionId }).onConflictDoNothing();
+            if (input.initialObject) await addInitialObject(tx, input, input.connectionId, input.initialObject);
+            await this.touchModel(input.knowledgeModelId, tx);
+        });
         return this.getModel(input);
     }
 
@@ -460,10 +487,12 @@ export class PostgresKnowledgeRepository {
             .where(and(eq(knowledgeVerifiedQueries.knowledgeModelId, input.knowledgeModelId), eq(knowledgeVerifiedQueries.sourceConnectionId, input.connectionId)))
             .limit(1);
         if (query) throw new Error('Remove verified queries that use this data source first.');
+        // Dictionary entries stay tied to their object and become inaccessible
+        // while unlinked. They are not ordinary files that can be reassigned.
         const [knowledgeSource] = await this.db
             .select({ id: knowledgeSources.id })
             .from(knowledgeSources)
-            .where(and(eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId), eq(knowledgeSources.connectionId, input.connectionId)))
+            .where(and(eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId), eq(knowledgeSources.connectionId, input.connectionId), isNull(knowledgeSources.objectTarget)))
             .limit(1);
         if (knowledgeSource) throw new Error('Reassign knowledge sources that use this data source first.');
         await this.db
@@ -489,7 +518,7 @@ export class PostgresKnowledgeRepository {
             const [knowledgeSource] = await this.db
                 .select({ id: knowledgeSources.id })
                 .from(knowledgeSources)
-                .where(and(eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId), eq(knowledgeSources.connectionId, connectionId)))
+                .where(and(eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId), eq(knowledgeSources.connectionId, connectionId), isNull(knowledgeSources.objectTarget)))
                 .limit(1);
             if (knowledgeSource) throw new Error('Reassign knowledge sources that use this data source first.');
         }
@@ -509,7 +538,11 @@ export class PostgresKnowledgeRepository {
 
     async listKnowledgeSources(input: { organizationId: string; knowledgeModelId: string; connectionId?: string | null }) {
         await this.getModel(input);
-        const conditions = [eq(knowledgeSources.organizationId, input.organizationId), eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId)];
+        const conditions = [
+            eq(knowledgeSources.organizationId, input.organizationId),
+            eq(knowledgeSources.knowledgeModelId, input.knowledgeModelId),
+            isNull(knowledgeSources.objectTarget),
+        ];
         if (input.connectionId) conditions.push(or(isNull(knowledgeSources.connectionId), eq(knowledgeSources.connectionId, input.connectionId))!);
         const rows = await this.db
             .select({

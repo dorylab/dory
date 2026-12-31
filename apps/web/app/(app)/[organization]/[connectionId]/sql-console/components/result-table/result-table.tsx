@@ -7,7 +7,7 @@ import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { SqlResults, SqlResultView, SqlResultTablePane, SqlResultChartPane } from '@/components/sql-workspace/sql-result-view';
 
 import { InspectorPanel } from './vtable/InspectorPanel';
-import { MemorySuggestionCard } from '@/components/knowledge/memory-suggestion';
+import { SqlCandidate } from '@/components/knowledge/memory-suggestion';
 import { useQueryState } from 'nuqs';
 import { matchesMemoryRun, memoryNoticeAtom } from '../../memory-run';
 import { activeTabIdAtom, currentConnectionAtom } from '@/shared/stores/app.store';
@@ -165,7 +165,7 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
     const access = useCurrentOrganizationAccess();
     const [knowledgeMode] = useQueryState('knowledgeMode');
     const currentConnection = useAtomValue(currentConnectionAtom);
-    const [memoryNotice, setMemoryNotice] = useAtom(memoryNoticeAtom);
+    const memoryNotice = useAtomValue(memoryNoticeAtom);
     const [viewModesByKey, setViewModesByKey] = useAtom(viewModesByTabAtom);
     const [inspectorOpen, setInspectorOpen] = useState(false);
     const [inspectorMode, setInspectorMode] = useState<'cell' | 'row' | null>(null);
@@ -1251,14 +1251,7 @@ export function ResultTable({ tabId: tabIdProp, isActiveTab: isActiveTabProp, on
                 storageLimitApplied || showMemory ? (
                     <>
                         {storageLimitApplied && <div className="border-b bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{t('Results.StorageLimitPreviewOnly')}</div>}
-                        {showMemory && memoryNotice && (
-                            <MemorySuggestionCard
-                                key={memoryNotice.sessionId}
-                                source="sql"
-                                suggestion={memoryNotice.suggestion}
-                                onClose={() => setMemoryNotice(active => (active === memoryNotice ? null : active))}
-                            />
-                        )}
+                        {showMemory && memoryNotice && <SqlCandidate key={memoryNotice.sessionId} suggestion={memoryNotice.suggestion} />}
                     </>
                 ) : undefined
             }

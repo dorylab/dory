@@ -1,16 +1,36 @@
 import { hasActionScope, type ActionContext } from '@dory/actions';
-import type { MemoryDocument } from '@dory/shared/types/knowledge-memory';
+import { isAnalysisDatabaseAllowed } from '@dory/shared/utils/analysis-scope';
 import { isPluginConnection } from '@getdory/app-protocol';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { allowedSources } from '@/lib/actions/server/source-access';
 import type { WebActionServices } from '@/lib/actions/server/types';
-import { readMemoryContext } from '../knowledge-memory/context';
+import { knowledgeTarget } from '@/lib/knowledge-target';
+import { readMemoryContext, type ContextDocument } from '../knowledge-memory/context';
 import { MCP_PERSONAL_MEMORY_SCOPE } from './auth';
+
+const identifier = z
+    .string()
+    .min(1)
+    .max(512)
+    .refine(value => !!value.trim() && !value.includes('\0'));
+const target = z
+    .strictObject({
+        database: identifier,
+        catalog: identifier.optional(),
+        schema: identifier.optional(),
+        table: identifier.optional(),
+        objectType: z.enum(['database', 'schema', 'table', 'view']).optional(),
+    })
+    .refine(
+        value =>
+            !value.objectType || (value.objectType === 'schema' ? !!value.schema && !value.table : value.objectType === 'database' ? !value.schema && !value.table : !!value.table),
+    );
 
 export const memoryReadInput = z.strictObject({
     connectionId: z.string().trim().min(1).max(512),
+    target: target.optional(),
     workId: z.string().trim().min(1).optional(),
     cursor: z
         .string()
@@ -25,6 +45,20 @@ export const memoryReadOutput = z.object({
     documents: z.array(
         z.object({
             scope: z.enum(['personal', 'team']),
+            object: z
+                .object({
+                    kind: z.enum(['documentation', 'team', 'personal']),
+                    modelName: z.string().nullable(),
+                    target: z.object({
+                        connectionId: z.string(),
+                        database: z.string(),
+                        catalog: z.string().nullish(),
+                        schema: z.string().nullable(),
+                        table: z.string().nullable(),
+                        objectType: z.enum(['connection', 'database', 'schema', 'table', 'view']).optional(),
+                    }),
+                })
+                .optional(),
             knowledgeModelId: z.string().nullable(),
             revision: z.number().int().positive(),
             markdown: z.string(),
@@ -42,10 +76,10 @@ function unavailable(): never {
 
 // Bind a continuation to the current reader, connection, documents and revisions.
 // Every page is re-authorized. No document ID, user ID or content travels in the cursor.
-function paginate(documents: MemoryDocument[], input: z.infer<typeof memoryReadInput>, identity: string[]) {
+function paginate(documents: ContextDocument[], input: z.infer<typeof memoryReadInput>, identity: string[]) {
     const ordered = documents.filter(doc => doc.contentText.length).sort((a, b) => (a.knowledgeModelId ?? '').localeCompare(b.knowledgeModelId ?? ''));
     const version = createHash('sha256')
-        .update(JSON.stringify([identity, input.connectionId, ordered.map(doc => [doc.id, doc.revision])]))
+        .update(JSON.stringify([identity, input.connectionId, input.workId, input.target, ordered.map(doc => [doc.id, doc.revision])]))
         .digest('hex');
     const [expected, position] = input.cursor?.split('.') ?? [];
     const offset = Number(position ?? 0);
@@ -67,7 +101,8 @@ function paginate(documents: MemoryDocument[], input: z.infer<typeof memoryReadI
         if (end === skipped) break;
         const markdown = doc.contentText.slice(skipped, end);
         page.push({
-            scope: doc.knowledgeModelId ? 'team' : 'personal',
+            scope: doc.knowledgeModelId || doc.object?.kind === 'team' ? 'team' : 'personal',
+            ...(doc.object && { object: doc.object }),
             knowledgeModelId: doc.knowledgeModelId,
             revision: doc.revision,
             markdown,
@@ -94,7 +129,8 @@ export async function readMcpMemory(ctx: ActionContext<WebActionServices>, input
         !access.isMember ||
         !permissions.connection?.read ||
         !permissions.data?.read ||
-        !hasActionScope(actor.scopes, 'connections:read') ||
+        !hasActionScope(actor.scopes, 'connections:read', { 'connections:read': ['read'] }) ||
+        (services.analysisScope && !services.analysisScope.connectionIds.includes(connectionId)) ||
         (allowed && !allowed.includes(connectionId)) ||
         selection?.disabled ||
         (selection?.connectionIds && !selection.connectionIds.includes(connectionId))
@@ -115,12 +151,31 @@ export async function readMcpMemory(ctx: ActionContext<WebActionServices>, input
     const visibleScopes: z.infer<typeof memoryReadOutput>['visibleScopes'] = [];
     if (includePersonal) visibleScopes.push('personal');
     if (includeTeam) visibleScopes.push('team');
+    const targets = [];
+    if (input.target) {
+        if (!isAnalysisDatabaseAllowed(services.analysisScope, connectionId, input.target.database) || isPluginConnection(connectionId)) unavailable();
+        const source = await services.db.connections.getById(organizationId, connectionId);
+        if (!source?.connection?.type) unavailable();
+        const ref = input.target;
+        targets.push(
+            knowledgeTarget(
+                {
+                    ...ref,
+                    connectionId,
+                    objectType: ref.objectType ?? (ref.table ? 'table' : ref.schema ? 'schema' : 'database'),
+                },
+                source.connection.type,
+            ),
+        );
+    }
     const documents = await readMemoryContext(services.db, {
         organizationId,
         userId,
         connectionId,
         includePersonal,
         includeTeam,
+        explicitConnectionRead: !input.workId && !selection && !input.target,
+        targets,
         allowedConnectionIds: includeTeam ? teamSources : allowed,
         modelIds: selection?.modelIds ?? (selection?.modelId ? [selection.modelId] : undefined),
     }).catch(unavailable);

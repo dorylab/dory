@@ -48,6 +48,7 @@ type Section = {
 const sections: Section[] = [
     { slug: 'profile', label: 'Profile', icon: CircleUserRound, group: 'Personal' },
     { slug: 'appearance', label: 'Appearance', icon: Palette, group: 'Personal' },
+    { slug: 'agent-preferences', label: 'AgentPreferences', icon: Bot, group: 'Personal' },
     { slug: 'editor', label: 'Editor', icon: Code, group: 'Personal' },
     { slug: 'data', label: 'Data', icon: Database, group: 'Personal' },
     { slug: 'shortcuts', label: 'Shortcuts', icon: Keyboard, group: 'Personal' },

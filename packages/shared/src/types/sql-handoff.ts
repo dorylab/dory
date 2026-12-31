@@ -1,4 +1,5 @@
 import type { ReportResultPointer } from './report-updates';
+import type { MemorySuggestion } from './knowledge-memory';
 
 /** Canonical, server-read execution evidence. No raw rows or user explanations belong here. */
 export type SqlHandoffItem = {
@@ -46,6 +47,7 @@ export type SqlHandoffHistoryEntry =
     | { messageId: string; available: true; handoffId: string; source: SqlHandoffEvidence['source']; items: SqlHandoffHistoryItem[] };
 
 export type SqlHandoffRun = {
+    memorySuggestion?: MemorySuggestion | null;
     original: ReportResultPointer;
     sourceMessageId: string;
     results: { pointer: ReportResultPointer; limited: boolean; preview: Record<string, unknown>[] }[];

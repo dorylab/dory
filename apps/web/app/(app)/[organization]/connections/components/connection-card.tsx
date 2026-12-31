@@ -1,11 +1,12 @@
 'use client';
 
+import { useMemoryClient, useMemoryDocument } from '@/components/knowledge/memory-client';
 import { MemoryDialog } from '@/components/knowledge/memory-dialog';
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supportsSchemaComparison } from '@dory/schema-compare';
 import { ConnectionCheckStatus, ConnectionListItem } from '@dory/shared/types/connections';
-import { ArrowRightLeft, GitCompareArrows, SquareCode, BrainCircuit, Copy, Edit2, EllipsisVertical, FolderOpen, Server, Trash2, User } from 'lucide-react';
+import { ArrowRightLeft, History, GitCompareArrows, SquareCode, BrainCircuit, Copy, Edit2, EllipsisVertical, FolderOpen, Server, Trash2, User } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { migrationDialect } from '@/lib/migration/dialect';
@@ -69,13 +70,24 @@ function getLocalFilesMeta(connection: ConnectionListItem['connection']) {
     };
 }
 
+function HistoryItem({ id, Item, open }: { id: string; Item: typeof DropdownMenuItem | typeof ContextMenuItem; open: () => void }) {
+    const t = useTranslations('Experience');
+    const client = useMemoryClient(id);
+    const legacy = useMemoryDocument(client);
+    return legacy.isSuccess && legacy.data ? (
+        <Item onClick={open}>
+            <History />
+            {t('history')}
+        </Item>
+    ) : null;
+}
+
 export default function ConnectionCard({ connectionItem, id, connectLoading, errorMessage, onEdit, onConnect, onDuplicateRequest, onDeleteRequest }: Props) {
     const t = useTranslations('Connections');
     const router = useRouter();
     const { organization } = useParams<{ organization: string }>();
     const permissions = useOrganizationPermissions();
     const [memoryOpen, setMemoryOpen] = useState(false);
-    const memoryT = useTranslations('Memory');
     const knowledgeT = useTranslations('Knowledge');
     const hasMounted = useHasMounted();
     const [knowledgeDialogOpen, setKnowledgeDialogOpen] = useState(false);
@@ -171,12 +183,7 @@ export default function ConnectionCard({ connectionItem, id, connectLoading, err
                         <Separator />
                     </>
                 )}
-                {permissions?.data.read && (
-                    <Item onClick={() => setMemoryOpen(true)}>
-                        <BrainCircuit />
-                        {memoryT('title')}
-                    </Item>
-                )}
+                {permissions?.data.read && <HistoryItem id={id} Item={Item} open={() => setMemoryOpen(true)} />}
                 <Item onClick={() => setKnowledgeDialogOpen(true)}>
                     <BrainCircuit />
                     {knowledgeT('AddToKnowledgeModel')}

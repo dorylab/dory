@@ -19,7 +19,7 @@ import { PostgresWorkProjectsRepository } from '../../src/postgres/impl/work-pro
 import { PostgresArtifactsRepository } from '../../src/postgres/impl/artifacts';
 import { PostgresChatRepository } from '../../src/postgres/impl/chat';
 import { PostgresKnowledgeRepository } from '../../src/postgres/impl/knowledge';
-import { chatMessages, connections, knowledgeProposalTasks, knowledgeSources, resultSets, sqlHandoffs, works } from '../../src/postgres/schemas';
+import { chatMessages, connections, knowledgeProposalTasks, knowledgeSources, queryAudit, resultSets, sqlHandoffs, works } from '../../src/postgres/schemas';
 
 const owner = { organizationId: 'org', userId: 'author' };
 const scope = { ...owner, knowledgeModelId: 'kb' };
@@ -433,4 +433,194 @@ test('an installed connection can retain an SQL example only for the exact attes
     const version = await store.getVersion(saved);
     assert.deepEqual(version.sqlExample?.snapshotSources, snapshotSources);
     assert.equal(version.connectionId, connectionId);
+});
+
+test('candidate publication limits targets to the project and rereads both revisions before an atomic cross-base edit', async t => {
+    const { db, repo, store } = await fixture(t);
+    const target = { connectionId: 'conn', database: 'main', schema: null, table: 'orders' };
+    await db.insert(chatMessages).values({ organizationId: owner.organizationId, sessionId: thread.chatId, id: 'answer', role: 'assistant', parts: [] });
+    const candidate = await repo.candidates.capture({
+        ...scope,
+        sourceKey: 'work:answer',
+        origin: 'chat',
+        connectionId: 'conn',
+        target,
+        text: 'Exclude test orders',
+        kind: 'business',
+        impact: 'result',
+    });
+    const other = await repo.createModel({ ...owner, name: 'Operations', connectionIds: ['conn'] });
+    const models = [{ id: 'kb', name: 'Finance' }, other];
+    const ops = { ...owner, knowledgeModelId: other.id };
+    const doc = await repo.createKnowledgeSource({ ...ops, fileName: 'Orders.md', contentText: 'Count shipped orders' });
+    const targets = await store.candidateTargets(owner, candidate, models);
+    assert.deepEqual(
+        targets[0].documents.map(d => d.id),
+        ['doc', 'global'],
+    );
+    assert.deepEqual(
+        targets[1].documents.map(d => d.id),
+        [doc.id],
+    );
+    const confirm = {
+        ...ops,
+        id: candidate.id,
+        revision: candidate.revision,
+        requestId: 'send',
+        expectedRevision: 1,
+        sourceId: doc.id,
+        fileName: 'Orders.md',
+        contentText: 'Count shipped orders excluding test orders.',
+        sharedEntry: false,
+        allowedConnectionIds: ['conn'],
+    };
+    const projects = new PostgresWorkProjectsRepository(db);
+    const project = await projects.create({
+        ...owner,
+        name: 'Finance',
+        instructions: '',
+        connectionIds: ['conn'],
+        databasesByConnection: { conn: ['main'] },
+        knowledgeModelIds: ['kb'],
+    });
+    await projects.move({ ...owner, sessionId: thread.chatId, projectId: project.id });
+    assert.deepEqual(
+        (await store.candidateTargets(owner, candidate, models)).map(m => m.id),
+        ['kb'],
+    );
+    await assert.rejects(store.confirmCandidateDocument(confirm), /accessible/);
+    await projects.move({ ...owner, sessionId: thread.chatId, projectId: null });
+    await assert.rejects(store.confirmCandidateDocument({ ...confirm, userId: 'colleague' }), /unavailable/);
+    await assert.rejects(store.confirmCandidateDocument({ ...confirm, allowedConnectionIds: [] }), /accessible/);
+    await assert.rejects(store.confirmCandidateDocument({ ...confirm, revision: 99 }), /changed/);
+    await repo.updateKnowledgeSource({ ...ops, id: doc.id, contentText: 'Count shipped orders only', expectedRevision: 1 });
+    await assert.rejects(store.confirmCandidateDocument(confirm), /changed/);
+    assert.equal((await repo.candidates.get({ ...owner, id: candidate.id }))?.status, 'pending');
+    const amended = { ...confirm, expectedRevision: 2, contentText: 'Count shipped orders only. Exclude test orders.' };
+    const [saved, replay] = await Promise.all([store.confirmCandidateDocument(amended), store.confirmCandidateDocument(amended)]);
+    assert.deepEqual(saved, replay);
+    assert.equal(saved.revision, 3);
+    await assert.rejects(store.confirmCandidateDocument({ ...amended, contentText: 'changed' }), /changed/);
+    assert.equal((await repo.getKnowledgeSource({ ...ops, id: doc.id })).contentText, amended.contentText);
+    assert.equal((await repo.getKnowledgeSource({ ...scope, id: 'doc' })).contentText, 'Count orders');
+    assert.equal((await repo.candidates.get({ ...owner, id: candidate.id }))?.status, 'documented');
+    assert.ok((await repo.searchKnowledgeSources({ ...ops, connectionId: 'conn', query: 'Exclude' })).some(h => h.id === saved.sourceId));
+});
+
+test('object publication requires an exact active binding and explicit sharing, then stays out of ordinary search', async t => {
+    const { db, repo, store } = await fixture(t);
+    const target = { connectionId: 'conn', database: 'main', schema: 'public', table: 'orders' };
+    await db.insert(chatMessages).values({ organizationId: owner.organizationId, sessionId: thread.chatId, id: 'answer', role: 'assistant', parts: [] });
+    const candidate = await repo.candidates.capture({
+        ...scope,
+        sourceKey: 'handoff:answer',
+        origin: 'sql',
+        connectionId: 'conn',
+        target,
+        text: 'Partition by day',
+        kind: 'object',
+        impact: 'risk',
+    });
+    const other = await repo.createModel({ ...owner, name: 'Operations', connectionIds: ['conn'] });
+    const models = [{ id: 'kb', name: 'Finance' }, other];
+    const selected = await store.candidateTargets(owner, candidate, models);
+    assert.deepEqual(selected, [{ ...models[0], sharedEntry: true, documents: [] }]);
+    const confirm = {
+        ...scope,
+        id: candidate.id,
+        revision: candidate.revision,
+        requestId: 'send',
+        expectedRevision: null,
+        sourceId: null,
+        fileName: '',
+        contentText: 'Partition by day',
+        sharedEntry: true,
+        allowedConnectionIds: null,
+    };
+    await assert.rejects(store.confirmCandidateDocument({ ...confirm, knowledgeModelId: other.id }), /changed/);
+    await assert.rejects(store.confirmCandidateDocument({ ...confirm, sharedEntry: false }), /changed/);
+    assert.equal((await repo.objects.read({ ...scope, target, includeTeam: true })).document, null);
+    const saved = await store.confirmCandidateDocument(confirm);
+    assert.deepEqual(await store.confirmCandidateDocument(confirm), saved);
+    assert.equal(saved.revision, 1);
+    assert.equal((await store.candidateTargets(owner, candidate, models))[0].sharedEntry, false);
+    assert.equal(
+        (await repo.objects.readContext({ ...owner, userId: 'colleague', targets: [target], knowledgeModelIds: ['kb'], includePersonal: false, includeTeam: true })).documents[0]
+            ?.contentText,
+        confirm.contentText,
+    );
+    assert.ok(!(await repo.searchKnowledgeSources({ ...scope, connectionId: 'conn', query: 'Partition' })).some(h => h.id === saved.sourceId));
+    await db.insert(chatMessages).values({ organizationId: owner.organizationId, sessionId: thread.chatId, id: 'revision', role: 'assistant', parts: [] });
+    const next = await repo.candidates.capture({
+        ...scope,
+        sourceKey: 'work:revision',
+        origin: 'chat',
+        connectionId: 'conn',
+        target,
+        text: 'Use UTC timestamps',
+        kind: 'object',
+        impact: 'result',
+    });
+    await repo.objects.removeObject({ ...scope, target });
+    await assert.rejects(
+        store.confirmCandidateDocument({
+            ...confirm,
+            id: next.id,
+            sourceId: saved.sourceId,
+            expectedRevision: saved.revision,
+            sharedEntry: false,
+            requestId: 'stale',
+            contentText: next.text,
+        }),
+        /changed/,
+    );
+    assert.equal((await repo.candidates.get({ ...owner, id: next.id }))?.status, 'pending');
+});
+
+test('a standalone SQL suggestion only publishes from its owner’s successful audit entry', async t => {
+    const { db, repo, store } = await fixture(t);
+    const target = { connectionId: 'conn', database: 'main', schema: null, table: 'orders' };
+    const candidate = await repo.candidates.capture({
+        ...owner,
+        knowledgeModelId: null,
+        sourceKey: 'sql:verified',
+        origin: 'sql',
+        connectionId: 'conn',
+        target,
+        text: 'Count each order once.',
+        kind: 'business',
+        impact: 'result',
+    });
+    const publication = {
+        ...scope,
+        id: candidate.id,
+        revision: candidate.revision,
+        sourceId: null,
+        expectedRevision: null,
+        sharedEntry: false,
+        fileName: 'Unique.md',
+        requestId: 'publish',
+        contentText: candidate.text,
+        allowedConnectionIds: null,
+    };
+    await db.insert(queryAudit).values({
+        ...owner,
+        id: 'verified',
+        source: 'console',
+        userId: 'other-user',
+        connectionId: 'conn',
+        status: 'success',
+        sqlText: 'SELECT COUNT(DISTINCT id) FROM orders',
+    });
+    await assert.rejects(store.confirmCandidateDocument(publication), /accessible/);
+    await db.update(queryAudit).set({ userId: owner.userId, status: 'error' }).where(eq(queryAudit.id, 'verified'));
+    await assert.rejects(store.confirmCandidateDocument(publication), /accessible/);
+    await db.update(queryAudit).set({ status: 'success' }).where(eq(queryAudit.id, 'verified'));
+    const saved = await store.confirmCandidateDocument(publication);
+    assert.equal(saved.revision, 1);
+    const version = await store.getVersion({ ...scope, sourceId: saved.sourceId, revision: 1 });
+    assert.equal(version.connectionId, 'conn');
+    assert.equal(version.contentText, candidate.text);
+    assert.equal(version.sqlExample, null);
+    assert.equal(version.proposalId, null);
 });

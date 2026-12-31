@@ -397,7 +397,15 @@ test('adds content from the header to the active knowledge base and folder', asy
         await expect(page).toHaveURL(new RegExp(second.id));
         await expect(add).toBeEnabled();
         await add.press('Enter');
-        await expect(page.getByRole('menuitem')).toHaveText(['New document', 'New folder', 'Import Markdown files…', 'Connect external sources', 'Generate from database…']);
+        await expect(page.getByRole('menuitem')).toHaveText([
+            'New document',
+            'New folder',
+            'Import Markdown files…',
+            'Add databases and tables',
+            'Add Verified Query',
+            'Connect external sources',
+            'Generate from database…',
+        ]);
         await item('New folder').click();
         await expect(dialog).toContainText(second.name);
         await dialog.getByLabel('Name', { exact: true }).fill('Reports');

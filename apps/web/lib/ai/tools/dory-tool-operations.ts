@@ -1,38 +1,38 @@
-import { collectSerializableDataPage } from '@dory/data-plane';
-import { inferColumnFields, isSampledColumn, sampleLimit } from '@/lib/connection/column-fields';
-import { currentSourceScope } from '@/lib/server/authz/source-access';
 import { randomUUID } from 'node:crypto';
-import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
-
-import { getDBService } from '@dory/database';
+import { DEFAULT_TABLE_PREVIEW_LIMIT } from '@/shared/data/app.data';
 import { buildResultAutoChartProfile } from '@dory/analysis/core/result-chart-profile';
 import type { ResultAutoChartOverrides, ResultAutoChartStatsInput } from '@dory/analysis/core/result-chart-profile';
 import { buildResultContext } from '@dory/analysis/result-context';
 import type { AnalysisTrigger, InsightViewModel, ResultContext, ResultContextStatsInput } from '@dory/analysis/types';
+import { collectSerializableDataPage } from '@dory/data-plane';
+import { getDBService } from '@dory/database';
 import { isPostgresFamilyConnectionType } from '@dory/drivers/types';
 import type { DatabaseObjectRow, DatabaseSummaryEngine, QueryInsightsFilters, TableColumnInfo, TablePreviewFilter, TablePreviewSort } from '@dory/drivers/types';
-import { DEFAULT_TABLE_PREVIEW_LIMIT } from '@/shared/data/app.data';
-import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
-import { withCredentiallessDefaultIdentities } from '@/lib/connection/credentialless-identity';
-import { buildTablePreviewPayload } from '@/lib/connection/table-preview';
-import { runAnalysis } from '@/lib/server/analysis/run-analysis';
-import { getReadonlyMcpStatements } from '@/lib/server/mcp/sql-safety';
 import { routing, type Locale } from '@dory/i18n/routing';
-import { getSqlAuditConnectionSnapshot, logDeniedSqlAudit, runWithSqlAudit } from '@/lib/server/sql-audit';
 import type { QuerySource } from '@dory/shared/types/audit';
+import { buildSqlFallbackName } from '@dory/shared/utils/sql-name';
+
 import {
+    clampDoryToolLimit,
     DEFAULT_DORY_MONITORING_PAGE_SIZE,
     DEFAULT_DORY_SCHEMA_SEARCH_LIMIT,
     MAX_DORY_MONITORING_PAGE_SIZE,
     MAX_DORY_SCHEMA_SEARCH_DATABASES,
     MAX_DORY_SCHEMA_SEARCH_LIMIT,
-    clampDoryToolLimit,
     normalizeMonitoringFilters,
     searchSchemaItems,
     toSchemaColumn,
     toSchemaObject,
     type SchemaSearchItem,
 } from '@/lib/ai/tools/dory-tool-utils';
+import { inferColumnFields, isSampledColumn, sampleLimit } from '@/lib/connection/column-fields';
+import { withCredentiallessDefaultIdentities } from '@/lib/connection/credentialless-identity';
+import { buildTablePreviewPayload } from '@/lib/connection/table-preview';
+import { ensureConnectionPoolForUser } from '@/lib/connection/utils';
+import { runAnalysis } from '@/lib/server/analysis/run-analysis';
+import { currentSourceScope } from '@/lib/server/authz/source-access';
+import { getReadonlyMcpStatements } from '@/lib/server/mcp/sql-safety';
+import { getSqlAuditConnectionSnapshot, logDeniedSqlAudit, runWithSqlAudit } from '@/lib/server/sql-audit';
 
 export {
     DEFAULT_DORY_MONITORING_PAGE_SIZE,
@@ -222,6 +222,18 @@ export async function listDatabasesOperation(context: DoryToolOperationContext, 
 export async function listTablesOperation(context: DoryToolOperationContext, input: { connectionId?: string | null; database: string; identityId?: string | null }) {
     const { entry } = await getConnectionEntry(context, input.connectionId, input.identityId);
     return withDoryToolSqlAudit(context, input, metadataAuditSource(context), async () => ({ tables: await entry.instance.listTablesOnly(input.database) }));
+}
+
+export async function listKnowledgeViewsOperation(context: DoryToolOperationContext, input: { connectionId: string; database: string }) {
+    const { entry } = await getConnectionEntry(context, input.connectionId);
+    if (!entry.instance.capabilities.metadata?.getViews) return [];
+    return withDoryToolSqlAudit(context, input, metadataAuditSource(context), async () => entry.instance.listViews(input.database));
+}
+
+export async function listKnowledgeSchemasOperation(context: DoryToolOperationContext, input: { connectionId: string; database: string }) {
+    const { entry } = await getConnectionEntry(context, input.connectionId);
+    if (!entry.instance.capabilities.metadata?.getSchemas) return [];
+    return withDoryToolSqlAudit(context, input, metadataAuditSource(context), async () => entry.instance.listSchemas(input.database));
 }
 
 export async function describeTableOperation(

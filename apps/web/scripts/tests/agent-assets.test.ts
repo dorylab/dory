@@ -316,7 +316,8 @@ test('workbench evidence is connection scoped, bounded, and only reports citatio
     const { loadWorkbenchKnowledge, usedKnowledgeCitations } = await import('@/lib/server/workbench-knowledge');
     const db = dbMock();
     Object.assign(db, { connections: { getById: async () => ({ id: 'conn-1' }) } });
-    const scope = { db, organizationId: 'org-1', userId: 'member', connectionId: 'conn-1', access: { disabled: false, connectionIds: ['conn-1'] } };
+    const scope = { db, organizationId: 'org-1', userId: 'member', connectionId: 'conn-1', access: { disabled: false, connectionIds: ['conn-1'], modelId: 'kn-1' } };
+    assert.deepEqual(await loadWorkbenchKnowledge({ ...scope, access: { disabled: false, connectionIds: ['conn-1'] } }, 'mrr'), []);
     const evidence = await loadWorkbenchKnowledge(scope, 'mrr');
     assert.ok(evidence.length > 0 && evidence.length <= 6);
     const ref = evidence[0]!.citation.ref;
@@ -364,7 +365,12 @@ test('only the requested, read, current version can be adopted by a successful q
     await assert.rejects(checkKnowledgeClaims(db, { ...input, turn: { ...turn, requestId: 'other' } }));
     await assert.rejects(checkKnowledgeClaims(db, { ...input, connectionId: 'other' }));
     await assert.rejects(checkKnowledgeClaims(db, { ...input, knowledgeAccess: { disabled: true, connectionIds: null } }));
-    await assert.rejects(checkKnowledgeClaims(db, { ...input, claims: [{ ...claim, ref: ref + '-unread' }] }));
+    await assert.rejects(checkKnowledgeClaims(db, { ...input, claims: [{ ...claim, ref: ref + '-unread' }] }), (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /TOOL_INPUT_INVALID: usedKnowledgeRefs.*sourceVersion.*usedKnowledgeRefs: \[\].*knowledgeNotUsedReason/);
+        assert.doesNotMatch(error.message, /unread|dory:\/\/knowledge/);
+        return true;
+    });
     const checked = await checkKnowledgeClaims(db, input);
     const queryResultSets = [0, 1].map(setIndex => ({ sessionId: 'sql1', setIndex, sqlText: 'select ' + setIndex, status: 'success' }));
     const session = { sessionId: 'sql1', sqlText: 'select 0; select 1', status: 'success' };

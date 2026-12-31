@@ -3,13 +3,18 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { IconFileTypeSql } from '@tabler/icons-react';
-import { ChevronDown, ChevronRight, FileText, LibraryBig, MoreHorizontal, Search } from 'lucide-react';
+import { Table2, ChevronDown, ChevronRight, FileText, LibraryBig, MoreHorizontal, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { createSerializer, parseAsString, parseAsStringLiteral } from 'nuqs';
 import { buildDocumentDirectory, providers, QUERY_FOLDER, ROOT, type DirectoryData, type NavigationHit } from '@dory/shared/utils/knowledge-directory';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { getRootFolders } from './document-directory';
 import { DirectoryFolderIcon } from './source-logo';
+import { objectParsers } from './dictionary-location';
+import { objectLabel } from './dictionary-data';
+import type { KnowledgeTarget } from '@dory/shared/types/knowledge-object';
+import { useCurrentOrganizationAccess } from '../components/organization-context';
+import { privateOptions } from '@/components/knowledge/memory-client';
 import type { KnowledgeSourceSummary } from './knowledge-sources-panel';
 
 import { FileTreeName } from '@/components/ai-elements/file-tree';
@@ -19,10 +24,11 @@ import { Input } from '@/registry/new-york-v4/ui/input';
 
 export type NavigationIndex = { models: { id: string; name: string; hasGuide?: boolean }[]; canWrite: boolean; canManageLinear: boolean; canManageNotion: boolean; userId: string };
 export const navigationKey = (organization: string) => ['knowledge-models', organization, 'navigation'] as const;
-const modelActions = ['settings', 'folder', 'document', 'upload', ...providers] as const;
+const modelActions = ['settings', 'folder', 'document', 'upload', 'objects', ...providers] as const;
 export type ModelAction = (typeof modelActions)[number];
 export const modelActionParser = parseAsStringLiteral(modelActions);
 export const serializeKnowledge = createSerializer({
+    ...objectParsers,
     tab: parseAsString,
     file: parseAsString,
     source: parseAsString,
@@ -79,7 +85,9 @@ function ExpandedModel({
     if (error) return <li role="alert">{error.message}</li>;
     if (!index)
         return (
-            <li><DelayedLoader label={t('Documents.Loading')} /></li>
+            <li>
+                <DelayedLoader label={t('Documents.Loading')} />
+            </li>
         );
     const hit = (kind: NavigationHit['kind'], id: string, name: string) => select({ kind, id, name, modelId: model.id, path: [model.name, name] });
     function leaf(kind: 'document' | 'query', id: string, name: string) {
@@ -155,6 +163,8 @@ export function KnowledgeNavigation({
     active,
     selectedModelId,
     onSelect,
+    renderDictionary,
+    onObject,
     onManage,
     modelMenu,
     children,
@@ -165,12 +175,17 @@ export function KnowledgeNavigation({
     active: string;
     selectedModelId: string | null;
     onSelect: (hit: NavigationHit) => void;
+    renderDictionary: (modelId: string) => ReactNode;
+    onObject: (modelId: string, target: KnowledgeTarget) => void;
     onManage: (modelId: string, connectorId: string) => void;
     modelMenu: (model: NavigationIndex['models'][number]) => ReactNode;
     children: ReactNode;
     create: ReactNode;
 }) {
     const t = useTranslations('Knowledge');
+    const dictionary = useTranslations('Dictionary');
+    const access = useCurrentOrganizationAccess();
+    const member = access.isSuccess ? access.data : undefined;
     const [input, setInput] = useState('');
     const term = useDeferredValue(input.trim());
     const [expandedModels, setExpandedModels] = useState(() => new Set([active]));
@@ -189,6 +204,19 @@ export function KnowledgeNavigation({
             ),
         getNextPageParam: (last, _pages, offset) => (offset + last.items.length < last.total ? offset + last.items.length : undefined),
     });
+    const matches = useQuery({
+        ...privateOptions,
+        networkMode: 'always' as const,
+        queryKey: ['knowledge-directory-search', organization, 'objects', member?.userId, term, member?.sourceScope?.read],
+        enabled: !!(term && term.length <= 160 && member?.isMember && member.permissions.knowledge.read && member.permissions.connection.read && member.permissions.data.read),
+        queryFn: ({ signal }) =>
+            executeActionClient<{ entries: { knowledgeModelId: string; target: KnowledgeTarget; connectionName?: string }[] }>(
+                'knowledge.searchObjects',
+                { query: term },
+                { organizationId: organization, signal },
+            ),
+    });
+    const found = matches.isSuccess && matches.isEnabled ? matches.data.entries : [];
     const select = (hit: NavigationHit) => {
         setInput('');
         setExpandedModels(previous => new Set(previous).add(hit.modelId));
@@ -208,8 +236,8 @@ export function KnowledgeNavigation({
                         type="search"
                         maxLength={240}
                         value={input}
-                        aria-label={t('WorkspaceSearch')}
-                        placeholder={t('WorkspaceSearch')}
+                        aria-label={dictionary('workspaceSearch')}
+                        placeholder={dictionary('workspaceSearch')}
                         onChange={event => setInput(event.target.value)}
                     />
                 </div>
@@ -221,10 +249,38 @@ export function KnowledgeNavigation({
                         {input.trim() ? (
                             <>
                                 {results.isError && <li role="alert">{results.error.message}</li>}
-                                {results.isFetching && (
-                                    <li><DelayedLoader label={t('Documents.Loading')} /></li>
+                                {matches.isError && <li role="alert">{matches.error.message}</li>}
+                                {(results.isFetching || matches.isFetching) && (
+                                    <li>
+                                        <DelayedLoader label={t('Documents.Loading')} />
+                                    </li>
                                 )}
-                                {results.data?.pages[0]?.total === 0 && <li className="text-sm text-muted-foreground">{t('Documents.NoMatches')}</li>}
+                                {found.map(({ knowledgeModelId, target, connectionName }) => {
+                                    const name = models.find(model => model.id === knowledgeModelId)?.name;
+                                    if (!name) return null;
+                                    const path = [name, connectionName ?? target.connectionId, target.catalog, target.database, target.schema, target.table].filter(Boolean);
+                                    return (
+                                        <li key={JSON.stringify([knowledgeModelId, target])}>
+                                            <button
+                                                className="block w-full rounded-md p-2 text-start text-sm hover:bg-accent"
+                                                onClick={() => {
+                                                    setInput('');
+                                                    setExpandedModels(previous => new Set(previous).add(knowledgeModelId));
+                                                    onObject(knowledgeModelId, target);
+                                                }}
+                                            >
+                                                <span className="flex items-center gap-2 break-all">
+                                                    <Table2 className="size-4 shrink-0" />
+                                                    {objectLabel(target, connectionName ?? target.connectionId)}
+                                                </span>
+                                                <span className="block break-words text-xs text-muted-foreground">{path.join(' / ')}</span>
+                                            </button>
+                                        </li>
+                                    );
+                                })}
+                                {results.data?.pages[0]?.total === 0 && !found.length && !matches.isFetching && !matches.isError && (
+                                    <li className="text-sm text-muted-foreground">{t('Documents.NoMatches')}</li>
+                                )}
                                 {results.data?.pages
                                     .flatMap(page => page.items)
                                     .map(hit => (
@@ -286,6 +342,7 @@ export function KnowledgeNavigation({
                                         </div>
                                         {open && (
                                             <ul className="ms-3 space-y-0.5 border-s ps-1">
+                                                {renderDictionary(model.id)}
                                                 {active === model.id ? children : <ExpandedModel organization={organization} model={model} select={select} manage={onManage} />}
                                             </ul>
                                         )}

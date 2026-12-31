@@ -2,8 +2,9 @@ import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { WorkWriteState } from '@dory/shared/types/work-write';
 import { applyApprovalReceipts, pendingApprovalRequestId } from '@dory/shared/utils/approval-completion';
 
-export function createChatTransport() {
+export function createChatTransport(transportFetch?: typeof fetch) {
     return new DefaultChatTransport({
+        fetch: transportFetch,
         prepareSendMessagesRequest({ id, messages, trigger, messageId, body }) {
             const current = messages.at(-1);
             if (current?.role !== 'user') throw new Error('A user message is required.');

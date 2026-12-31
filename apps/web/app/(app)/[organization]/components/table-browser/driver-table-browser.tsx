@@ -1,21 +1,27 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useTranslations } from 'next-intl';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/registry/new-york-v4/ui/tabs';
+import { isPostgresFamilyConnectionType } from '@dory/drivers/types';
+import type { KnowledgeTarget } from '@dory/shared/types/knowledge-object';
 import type { SQLTab } from '@dory/shared/types/tabs';
+import { useTranslations } from 'next-intl';
+
+import { confirmObjectLeave } from '@/components/knowledge/object-documentation';
+import TableDataPreview from './components/data-preview';
+import { TableIndexesTab } from './components/indexes';
+import { TableKnowledge } from './components/knowledge';
 import { TableOverview } from './components/overview';
 import TableStats from './components/stats';
 import TableStructure from './components/structure';
-import TableDataPreview from './components/data-preview';
-import { TableIndexesTab } from './components/indexes';
+
 import { TableViewTabs } from './table-view-tabs';
 import type { TableSubTab } from './types';
-import { isPostgresFamilyConnectionType } from '@dory/drivers/types';
 import { supportsTableStats } from './utils';
 
 type DriverTableBrowserProps = {
     driver?: string;
+    knowledgeObject?: KnowledgeTarget;
     activeTab?: SQLTab;
     connectionId?: string;
     databaseName?: string;
@@ -27,7 +33,7 @@ type DriverTableBrowserProps = {
 };
 
 const DEFAULT_TAB: TableSubTab = 'data';
-const POSTGRES_SUB_TABS: TableSubTab[] = ['overview', 'data', 'structure', 'stats', 'indexes'];
+const POSTGRES_SUB_TABS: TableSubTab[] = ['overview', 'data', 'structure', 'stats', 'indexes', 'knowledge'];
 
 function normalizeTab(driver: string | undefined, tab?: TableSubTab): TableSubTab {
     if (!isPostgresFamilyConnectionType(driver) && tab === 'indexes') {
@@ -43,6 +49,7 @@ function normalizeTab(driver: string | undefined, tab?: TableSubTab): TableSubTa
 
 export function DriverTableBrowser({
     driver,
+    knowledgeObject,
     activeTab,
     connectionId,
     databaseName,
@@ -63,6 +70,7 @@ export function DriverTableBrowser({
     const currentTab = normalizeTab(driver, activeSubTab ?? localTab);
 
     const handleTabChange = (value: string) => {
+        if (currentTab === 'knowledge' && value !== 'knowledge' && !confirmObjectLeave()) return;
         const next = normalizeTab(driver, value as TableSubTab);
         setLocalTabState({ key: resetKey, tab: next });
         onSubTabChange?.(next);
@@ -72,6 +80,7 @@ export function DriverTableBrowser({
         return (
             <div className="flex h-full flex-col px-3" data-testid="table-browser-layout">
                 <TableViewTabs
+                    knowledgeObject={knowledgeObject}
                     activeTab={activeTab}
                     connectionId={connectionId}
                     databaseName={databaseName}
@@ -101,6 +110,15 @@ export function DriverTableBrowser({
                             tableName={tableName}
                             inspectorPortalMode={inspectorPortalMode}
                             paginationPortalContainer={paginationPortalContainer}
+                            driver={driver}
+                        />
+                    </TabsContent>
+                    <TabsContent value="knowledge" className="h-full mt-0">
+                        <TableKnowledge
+                            knowledgeObject={knowledgeObject}
+                            connectionId={activeTab?.connectionId ?? connectionId}
+                            databaseName={databaseName}
+                            tableName={tableName}
                             driver={driver}
                         />
                     </TabsContent>
