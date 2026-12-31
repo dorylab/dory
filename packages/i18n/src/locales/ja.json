@@ -35,6 +35,126 @@
         }
     },
     "WorkWrites": {
+        "workspaceAction": "ワークスペースの操作",
+        "actions": {
+            "artifact": {
+                "chart": {
+                    "createLabel": "グラフを作成",
+                    "updateLabel": "グラフを更新"
+                },
+                "deleteLabel": "成果物を削除",
+                "pinLabel": "成果物をピン留め",
+                "renameLabel": "成果物の名前を変更",
+                "unpinLabel": "成果物のピン留めを解除"
+            },
+            "chat": {
+                "chart": {
+                    "updateLabel": "会話のグラフを更新"
+                }
+            },
+            "comparison": {
+                "createLabel": "比較を作成",
+                "deleteLabel": "比較を削除",
+                "run": {
+                    "aiReviewLabel": "AI で比較を確認",
+                    "createLabel": "比較を実行"
+                },
+                "updateLabel": "比較を更新"
+            },
+            "connection": {
+                "connectLabel": "データソースに接続",
+                "createLabel": "データソースを作成",
+                "deleteLabel": "データソースを削除",
+                "duplicateLabel": "データソースを複製",
+                "testLabel": "データソースへの接続をテスト",
+                "updateLabel": "データソースを更新"
+            },
+            "knowledge": {
+                "addDataSourceLabel": "ナレッジベースにデータソースを追加",
+                "changeDirectoryLabel": "ナレッジベースのフォルダーを変更",
+                "collectQueryLabel": "ナレッジベースにクエリを追加",
+                "createLabel": "ナレッジベースを作成",
+                "createDocumentBatchLabel": "ドキュメントを一括作成",
+                "createDocumentGenerationTaskLabel": "ドキュメント生成を開始",
+                "createKnowledgeSourceLabel": "ナレッジソースを作成",
+                "createVerifiedQueryLabel": "検証済みクエリを作成",
+                "deleteLabel": "ナレッジベースを削除",
+                "deleteConnectorLabel": "ナレッジコネクターを削除",
+                "deleteKnowledgeSourceLabel": "ナレッジソースを削除",
+                "deleteVerifiedQueryLabel": "検証済みクエリを削除",
+                "dismissProposalLabel": "ナレッジの提案を却下",
+                "editSavedQueryLabel": "ナレッジベースの保存済みクエリを編集",
+                "removeDataSourceLabel": "ナレッジベースからデータソースを削除",
+                "replaceDataSourcesLabel": "ナレッジベースのデータソースを置き換え",
+                "replaceQuerySourcesLabel": "クエリソースを置き換え",
+                "restoreVersionLabel": "ナレッジベースのバージョンを復元",
+                "retryDocumentGenerationTaskLabel": "ドキュメント生成を再試行",
+                "retryProposalLabel": "ナレッジの提案を再試行",
+                "saveQueryLabel": "クエリをナレッジベースに保存",
+                "syncConnectorLabel": "ナレッジコネクターを同期",
+                "updateLabel": "ナレッジベースを更新",
+                "updateKnowledgeSourceLabel": "ナレッジソースを更新",
+                "updateQueryContentLabel": "クエリの内容を更新",
+                "updateVerifiedQueryLabel": "検証済みクエリを更新"
+            },
+            "migration": {
+                "executeLabel": "データ移行を実行"
+            },
+            "report": {
+                "createLabel": "レポートを作成",
+                "updateLabel": "レポートを更新",
+                "updates": {
+                    "commitLabel": "レポートの変更を確定",
+                    "getLabel": "レポートの変更を読み込む",
+                    "saveLabel": "レポートの変更を保存"
+                },
+                "workspace": {
+                    "analysisLabel": "レポートのデータを分析",
+                    "applyLabel": "レポートの変更を適用",
+                    "importResultLabel": "結果をレポートに取り込む",
+                    "saveDraftLabel": "レポートの下書きを保存",
+                    "saveVersionLabel": "レポートのバージョンを保存"
+                }
+            },
+            "resultSet": {
+                "export": {
+                    "createLabel": "クエリ結果をエクスポート"
+                }
+            },
+            "savedQuery": {
+                "createLabel": "クエリを保存",
+                "createFolderLabel": "クエリフォルダーを作成",
+                "deleteLabel": "保存済みクエリを削除",
+                "deleteFolderLabel": "クエリフォルダーを削除",
+                "reorderLabel": "保存済みクエリを並べ替え",
+                "reorderFoldersLabel": "クエリフォルダーを並べ替え",
+                "updateLabel": "保存済みクエリを更新",
+                "updateFolderLabel": "クエリフォルダーを更新"
+            },
+            "schema": {
+                "renameTableLabel": "テーブルの名前を変更"
+            },
+            "tab": {
+                "createLabel": "SQL タブを開く",
+                "deleteLabel": "SQL タブを削除",
+                "saveLabel": "SQL タブを保存"
+            },
+            "table": {
+                "export": {
+                    "cancelLabel": "テーブルのエクスポートをキャンセル",
+                    "createLabel": "テーブルをエクスポート"
+                }
+            },
+            "work": {
+                "prepareSqlHandoffLabel": "SQL の引き継ぎを準備",
+                "project": {
+                    "createLabel": "プロジェクトを作成",
+                    "deleteLabel": "プロジェクトを削除",
+                    "updateLabel": "プロジェクトを更新"
+                },
+                "runHandoffSqlLabel": "引き継いだ SQL を実行"
+            }
+        },
         "Trace": {
             "approveRun": "承認して実行",
             "statements": "{count} 件のステートメント",

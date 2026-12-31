@@ -35,6 +35,126 @@
         }
     },
     "WorkWrites": {
+        "workspaceAction": "工作区操作",
+        "actions": {
+            "artifact": {
+                "chart": {
+                    "createLabel": "创建图表",
+                    "updateLabel": "更新图表"
+                },
+                "deleteLabel": "删除成果",
+                "pinLabel": "固定成果",
+                "renameLabel": "重命名成果",
+                "unpinLabel": "取消固定成果"
+            },
+            "chat": {
+                "chart": {
+                    "updateLabel": "更新对话图表"
+                }
+            },
+            "comparison": {
+                "createLabel": "创建对比",
+                "deleteLabel": "删除对比",
+                "run": {
+                    "aiReviewLabel": "使用 AI 审查对比",
+                    "createLabel": "运行对比"
+                },
+                "updateLabel": "更新对比"
+            },
+            "connection": {
+                "connectLabel": "连接数据源",
+                "createLabel": "创建数据源",
+                "deleteLabel": "删除数据源",
+                "duplicateLabel": "复制数据源",
+                "testLabel": "测试数据源连接",
+                "updateLabel": "更新数据源"
+            },
+            "knowledge": {
+                "addDataSourceLabel": "向知识库添加数据源",
+                "changeDirectoryLabel": "更改知识库文件夹",
+                "collectQueryLabel": "将查询加入知识库",
+                "createLabel": "创建知识库",
+                "createDocumentBatchLabel": "批量创建文档",
+                "createDocumentGenerationTaskLabel": "启动文档生成",
+                "createKnowledgeSourceLabel": "创建知识来源",
+                "createVerifiedQueryLabel": "创建已验证查询",
+                "deleteLabel": "删除知识库",
+                "deleteConnectorLabel": "移除知识库连接器",
+                "deleteKnowledgeSourceLabel": "删除知识来源",
+                "deleteVerifiedQueryLabel": "删除已验证查询",
+                "dismissProposalLabel": "忽略知识库提案",
+                "editSavedQueryLabel": "编辑知识库中的已保存查询",
+                "removeDataSourceLabel": "从知识库移除数据源",
+                "replaceDataSourcesLabel": "替换知识库数据源",
+                "replaceQuerySourcesLabel": "替换查询来源",
+                "restoreVersionLabel": "恢复知识库版本",
+                "retryDocumentGenerationTaskLabel": "重试文档生成",
+                "retryProposalLabel": "重试知识库提案",
+                "saveQueryLabel": "将查询保存到知识库",
+                "syncConnectorLabel": "同步知识库连接器",
+                "updateLabel": "更新知识库",
+                "updateKnowledgeSourceLabel": "更新知识来源",
+                "updateQueryContentLabel": "更新查询内容",
+                "updateVerifiedQueryLabel": "更新已验证查询"
+            },
+            "migration": {
+                "executeLabel": "执行数据迁移"
+            },
+            "report": {
+                "createLabel": "创建报告",
+                "updateLabel": "更新报告",
+                "updates": {
+                    "commitLabel": "提交报告更新",
+                    "getLabel": "加载报告更新",
+                    "saveLabel": "保存报告更新"
+                },
+                "workspace": {
+                    "analysisLabel": "分析报告数据",
+                    "applyLabel": "应用报告更改",
+                    "importResultLabel": "将结果导入报告",
+                    "saveDraftLabel": "保存报告草稿",
+                    "saveVersionLabel": "保存报告版本"
+                }
+            },
+            "resultSet": {
+                "export": {
+                    "createLabel": "导出查询结果"
+                }
+            },
+            "savedQuery": {
+                "createLabel": "保存查询",
+                "createFolderLabel": "创建查询文件夹",
+                "deleteLabel": "删除已保存查询",
+                "deleteFolderLabel": "删除查询文件夹",
+                "reorderLabel": "调整已保存查询的顺序",
+                "reorderFoldersLabel": "调整查询文件夹的顺序",
+                "updateLabel": "更新已保存查询",
+                "updateFolderLabel": "更新查询文件夹"
+            },
+            "schema": {
+                "renameTableLabel": "重命名数据表"
+            },
+            "tab": {
+                "createLabel": "打开 SQL 标签页",
+                "deleteLabel": "删除 SQL 标签页",
+                "saveLabel": "保存 SQL 标签页"
+            },
+            "table": {
+                "export": {
+                    "cancelLabel": "取消数据表导出",
+                    "createLabel": "导出数据表"
+                }
+            },
+            "work": {
+                "prepareSqlHandoffLabel": "准备 SQL 交接",
+                "project": {
+                    "createLabel": "创建项目",
+                    "deleteLabel": "删除项目",
+                    "updateLabel": "更新项目"
+                },
+                "runHandoffSqlLabel": "运行交接的 SQL"
+            }
+        },
         "Trace": {
             "approveRun": "批准并执行",
             "statements": "{count} 条语句",

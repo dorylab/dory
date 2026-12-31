@@ -35,6 +35,126 @@
         }
     },
     "WorkWrites": {
+        "workspaceAction": "Workspace action",
+        "actions": {
+            "artifact": {
+                "chart": {
+                    "createLabel": "Create chart",
+                    "updateLabel": "Update chart"
+                },
+                "deleteLabel": "Delete artifact",
+                "pinLabel": "Pin artifact",
+                "renameLabel": "Rename artifact",
+                "unpinLabel": "Unpin artifact"
+            },
+            "chat": {
+                "chart": {
+                    "updateLabel": "Update conversation chart"
+                }
+            },
+            "comparison": {
+                "createLabel": "Create comparison",
+                "deleteLabel": "Delete comparison",
+                "run": {
+                    "aiReviewLabel": "Review comparison with AI",
+                    "createLabel": "Run comparison"
+                },
+                "updateLabel": "Update comparison"
+            },
+            "connection": {
+                "connectLabel": "Connect to data source",
+                "createLabel": "Create data source",
+                "deleteLabel": "Delete data source",
+                "duplicateLabel": "Duplicate data source",
+                "testLabel": "Test data source connection",
+                "updateLabel": "Update data source"
+            },
+            "knowledge": {
+                "addDataSourceLabel": "Add data source to knowledge base",
+                "changeDirectoryLabel": "Change knowledge base folder",
+                "collectQueryLabel": "Add query to knowledge base",
+                "createLabel": "Create knowledge base",
+                "createDocumentBatchLabel": "Create documents",
+                "createDocumentGenerationTaskLabel": "Start document generation",
+                "createKnowledgeSourceLabel": "Create knowledge source",
+                "createVerifiedQueryLabel": "Create verified query",
+                "deleteLabel": "Delete knowledge base",
+                "deleteConnectorLabel": "Remove knowledge connector",
+                "deleteKnowledgeSourceLabel": "Delete knowledge source",
+                "deleteVerifiedQueryLabel": "Delete verified query",
+                "dismissProposalLabel": "Dismiss knowledge proposal",
+                "editSavedQueryLabel": "Edit saved query in knowledge base",
+                "removeDataSourceLabel": "Remove data source from knowledge base",
+                "replaceDataSourcesLabel": "Replace knowledge base data sources",
+                "replaceQuerySourcesLabel": "Replace query sources",
+                "restoreVersionLabel": "Restore knowledge base version",
+                "retryDocumentGenerationTaskLabel": "Retry document generation",
+                "retryProposalLabel": "Retry knowledge proposal",
+                "saveQueryLabel": "Save query to knowledge base",
+                "syncConnectorLabel": "Sync knowledge connector",
+                "updateLabel": "Update knowledge base",
+                "updateKnowledgeSourceLabel": "Update knowledge source",
+                "updateQueryContentLabel": "Update query content",
+                "updateVerifiedQueryLabel": "Update verified query"
+            },
+            "migration": {
+                "executeLabel": "Run data migration"
+            },
+            "report": {
+                "createLabel": "Create report",
+                "updateLabel": "Update report",
+                "updates": {
+                    "commitLabel": "Commit report updates",
+                    "getLabel": "Load report updates",
+                    "saveLabel": "Save report updates"
+                },
+                "workspace": {
+                    "analysisLabel": "Analyze report data",
+                    "applyLabel": "Apply report changes",
+                    "importResultLabel": "Import results into report",
+                    "saveDraftLabel": "Save report draft",
+                    "saveVersionLabel": "Save report version"
+                }
+            },
+            "resultSet": {
+                "export": {
+                    "createLabel": "Export query results"
+                }
+            },
+            "savedQuery": {
+                "createLabel": "Save query",
+                "createFolderLabel": "Create query folder",
+                "deleteLabel": "Delete saved query",
+                "deleteFolderLabel": "Delete query folder",
+                "reorderLabel": "Reorder saved queries",
+                "reorderFoldersLabel": "Reorder query folders",
+                "updateLabel": "Update saved query",
+                "updateFolderLabel": "Update query folder"
+            },
+            "schema": {
+                "renameTableLabel": "Rename table"
+            },
+            "tab": {
+                "createLabel": "Open SQL tab",
+                "deleteLabel": "Delete SQL tab",
+                "saveLabel": "Save SQL tab"
+            },
+            "table": {
+                "export": {
+                    "cancelLabel": "Cancel table export",
+                    "createLabel": "Export table"
+                }
+            },
+            "work": {
+                "prepareSqlHandoffLabel": "Prepare SQL handoff",
+                "project": {
+                    "createLabel": "Create project",
+                    "deleteLabel": "Delete project",
+                    "updateLabel": "Update project"
+                },
+                "runHandoffSqlLabel": "Run handed-off SQL"
+            }
+        },
         "Trace": {
             "approveRun": "Approve & Run",
             "statements": "{count, plural, one {# statement} other {# statements}}",

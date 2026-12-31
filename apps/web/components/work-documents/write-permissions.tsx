@@ -334,13 +334,16 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval } & D
     const target = result && { organization, connectionId: result.connectionId };
     const operation = actionId === 'query.studioChange' ? input?.operation : undefined;
     const studio = operation === 'insert' || operation === 'update' || operation === 'delete';
+    const actionTitleKey = `actions.${actionId}Label`;
     const title = sqlite
         ? t('newSqlite')
         : studio
           ? [t(`operations.${operation}`), item.connectionName, input?.table].filter(Boolean).join(' · ')
           : actionId === 'query.studioChange'
             ? t('studioChange')
-            : actionId;
+            : t.has(actionTitleKey)
+              ? t(actionTitleKey)
+              : t('workspaceAction');
     const Icon = sqlite || studio ? Database : ShieldCheck;
     if (status === 'pending' && input) {
         return (

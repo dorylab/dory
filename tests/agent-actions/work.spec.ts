@@ -240,7 +240,7 @@ test('Work saves reports in Read only and gates database and project changes by 
         await expect.poll(() => observed.at(-1)).toContain('success');
         expect(JSON.parse(observed[1])).toContain('"requiresConfirmation":false');
         expect(observed[2]).toContain('work.project.create');
-        await expect(card.filter({ hasText: 'work.project.create' })).toContainText('Completed');
+        await expect(card.filter({ hasText: 'Create project' })).toContainText('Completed');
         await expect(page.getByTestId('approve-work-action')).toHaveCount(0);
         const { projects } = await (await page.request.get('/api/data-agent')).json();
         expect(projects).toContainEqual(expect.objectContaining(projectInput));

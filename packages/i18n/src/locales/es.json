@@ -35,6 +35,126 @@
         }
     },
     "WorkWrites": {
+        "workspaceAction": "Acción del espacio de trabajo",
+        "actions": {
+            "artifact": {
+                "chart": {
+                    "createLabel": "Crear gráfico",
+                    "updateLabel": "Actualizar gráfico"
+                },
+                "deleteLabel": "Eliminar resultado",
+                "pinLabel": "Fijar resultado",
+                "renameLabel": "Renombrar resultado",
+                "unpinLabel": "Desfijar resultado"
+            },
+            "chat": {
+                "chart": {
+                    "updateLabel": "Actualizar gráfico de la conversación"
+                }
+            },
+            "comparison": {
+                "createLabel": "Crear comparación",
+                "deleteLabel": "Eliminar comparación",
+                "run": {
+                    "aiReviewLabel": "Revisar comparación con IA",
+                    "createLabel": "Ejecutar comparación"
+                },
+                "updateLabel": "Actualizar comparación"
+            },
+            "connection": {
+                "connectLabel": "Conectar con la fuente de datos",
+                "createLabel": "Crear fuente de datos",
+                "deleteLabel": "Eliminar fuente de datos",
+                "duplicateLabel": "Duplicar fuente de datos",
+                "testLabel": "Probar conexión a la fuente de datos",
+                "updateLabel": "Actualizar fuente de datos"
+            },
+            "knowledge": {
+                "addDataSourceLabel": "Añadir fuente de datos a la base de conocimiento",
+                "changeDirectoryLabel": "Cambiar carpeta de la base de conocimiento",
+                "collectQueryLabel": "Añadir consulta a la base de conocimiento",
+                "createLabel": "Crear base de conocimiento",
+                "createDocumentBatchLabel": "Crear documentos",
+                "createDocumentGenerationTaskLabel": "Iniciar generación de documentos",
+                "createKnowledgeSourceLabel": "Crear fuente de conocimiento",
+                "createVerifiedQueryLabel": "Crear consulta verificada",
+                "deleteLabel": "Eliminar base de conocimiento",
+                "deleteConnectorLabel": "Quitar conector de conocimiento",
+                "deleteKnowledgeSourceLabel": "Eliminar fuente de conocimiento",
+                "deleteVerifiedQueryLabel": "Eliminar consulta verificada",
+                "dismissProposalLabel": "Descartar propuesta de conocimiento",
+                "editSavedQueryLabel": "Editar consulta guardada en la base de conocimiento",
+                "removeDataSourceLabel": "Quitar fuente de datos de la base de conocimiento",
+                "replaceDataSourcesLabel": "Reemplazar fuentes de datos de la base de conocimiento",
+                "replaceQuerySourcesLabel": "Reemplazar fuentes de consultas",
+                "restoreVersionLabel": "Restaurar versión de la base de conocimiento",
+                "retryDocumentGenerationTaskLabel": "Reintentar generación de documentos",
+                "retryProposalLabel": "Reintentar propuesta de conocimiento",
+                "saveQueryLabel": "Guardar consulta en la base de conocimiento",
+                "syncConnectorLabel": "Sincronizar conector de conocimiento",
+                "updateLabel": "Actualizar base de conocimiento",
+                "updateKnowledgeSourceLabel": "Actualizar fuente de conocimiento",
+                "updateQueryContentLabel": "Actualizar contenido de la consulta",
+                "updateVerifiedQueryLabel": "Actualizar consulta verificada"
+            },
+            "migration": {
+                "executeLabel": "Ejecutar migración de datos"
+            },
+            "report": {
+                "createLabel": "Crear informe",
+                "updateLabel": "Actualizar informe",
+                "updates": {
+                    "commitLabel": "Confirmar cambios del informe",
+                    "getLabel": "Cargar cambios del informe",
+                    "saveLabel": "Guardar cambios del informe"
+                },
+                "workspace": {
+                    "analysisLabel": "Analizar datos del informe",
+                    "applyLabel": "Aplicar cambios al informe",
+                    "importResultLabel": "Importar resultados al informe",
+                    "saveDraftLabel": "Guardar borrador del informe",
+                    "saveVersionLabel": "Guardar versión del informe"
+                }
+            },
+            "resultSet": {
+                "export": {
+                    "createLabel": "Exportar resultados de la consulta"
+                }
+            },
+            "savedQuery": {
+                "createLabel": "Guardar consulta",
+                "createFolderLabel": "Crear carpeta de consultas",
+                "deleteLabel": "Eliminar consulta guardada",
+                "deleteFolderLabel": "Eliminar carpeta de consultas",
+                "reorderLabel": "Reordenar consultas guardadas",
+                "reorderFoldersLabel": "Reordenar carpetas de consultas",
+                "updateLabel": "Actualizar consulta guardada",
+                "updateFolderLabel": "Actualizar carpeta de consultas"
+            },
+            "schema": {
+                "renameTableLabel": "Renombrar tabla"
+            },
+            "tab": {
+                "createLabel": "Abrir pestaña SQL",
+                "deleteLabel": "Eliminar pestaña SQL",
+                "saveLabel": "Guardar pestaña SQL"
+            },
+            "table": {
+                "export": {
+                    "cancelLabel": "Cancelar exportación de tabla",
+                    "createLabel": "Exportar tabla"
+                }
+            },
+            "work": {
+                "prepareSqlHandoffLabel": "Preparar traspaso de SQL",
+                "project": {
+                    "createLabel": "Crear proyecto",
+                    "deleteLabel": "Eliminar proyecto",
+                    "updateLabel": "Actualizar proyecto"
+                },
+                "runHandoffSqlLabel": "Ejecutar SQL traspasado"
+            }
+        },
         "Trace": {
             "approveRun": "Aprobar y ejecutar",
             "statements": "{count, plural, one {# sentencia} other {# sentencias}}",
