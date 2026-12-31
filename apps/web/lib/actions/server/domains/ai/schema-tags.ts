@@ -4,7 +4,7 @@ import { heuristicTagging } from '@/lib/ai/core/column-tagging';
 import { defineWebAction } from '../../define-web-action';
 import { readWorkspace } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
-import { columnInputSchema, type AiActionContext, type SchemaColumnsInput } from './shared';
+import { rethrowAiSetupError, columnInputSchema, type AiActionContext, type SchemaColumnsInput } from './shared';
 
 async function runSchemaTagsAction(ctx: AiActionContext, input: SchemaColumnsInput) {
     const connectionId = input.connectionId?.trim() || ctx.currentConnectionId?.trim();
@@ -26,8 +26,11 @@ async function runSchemaTagsAction(ctx: AiActionContext, input: SchemaColumnsInp
             locale: ctx.locale,
         });
     } catch (error) {
-        console.error('[action/ai.schemaTags] failed:', error);
+        ctx.services.req?.signal?.throwIfAborted();
+        rethrowAiSetupError(error);
+        console.error('[action/ai.schemaTags] failed.');
         return {
+            source: 'fallback' as const,
             columns: heuristicTagging(input.columns, ctx.locale),
         };
     }

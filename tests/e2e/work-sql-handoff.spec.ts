@@ -157,8 +157,7 @@ test('Work lets the user select an executed statement and review it before sendi
     const composer = page.getByTestId('agent-composer');
     const reason = 'Count each author once across the entire period';
     await composer.getByRole('textbox').fill(reason);
-    await page.getByTestId('chat-analysis-process').locator('summary').first().click();
-    await page.getByTestId('chat-tool-group').locator('summary').first().click();
+    await page.getByTestId('chat-analysis-process').locator(':scope > button').click();
     const tool = page.getByTestId('chat-tool-activity');
     await tool.getByRole('button', { name: /Query data/ }).click();
     await tool.getByRole('button', { name: 'Edit SQL' }).click();

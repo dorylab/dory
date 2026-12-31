@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { LanguageModelV4GenerateResult } from '@ai-sdk/provider';
 import { createDoryArtifactStore } from '@dory/artifacts';
 import type { DBService } from '@dory/database';
@@ -52,7 +52,7 @@ const { getChatResponseText } = await import('@/lib/agent-runs/chat-response');
 const scope = { organizationId: 'org', userId: 'user' };
 const usage = { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 10, text: 10, reasoning: 0 } };
 
-async function fixture(progressCheckpoints = false) {
+async function fixture(progressCheckpoints = false, selectedDatabase?: string) {
     const dir = await mkdtemp(join(tmpdir(), 'dory-chat-analysis-'));
     const previous = process.env.DORY_ARTIFACTS_FILESYSTEM_DIR;
     process.env.DORY_ARTIFACTS_FILESYSTEM_DIR = dir;
@@ -102,6 +102,7 @@ async function fixture(progressCheckpoints = false) {
             metadata: {
                 source: 'internal_chat',
                 progressCheckpoints,
+                database: selectedDatabase,
                 chatId: 'chat',
                 ...(connectionIds ? { analysisScope: { connectionIds, ...(databasesByConnection ? { databasesByConnection } : {}) } } : {}),
             },
@@ -111,6 +112,7 @@ async function fixture(progressCheckpoints = false) {
         let work: ReturnType<typeof start> | undefined;
         return createChatAnalysis({
             progressCheckpoints,
+            database: selectedDatabase,
             db,
             ...scope,
             chatId: 'chat',
@@ -230,10 +232,16 @@ test('Work SDK and bound MCP share discovery, per-chat permissions, selected sou
     assert.equal(approval.status, 'pending', JSON.stringify(approval));
     assert.ok(approval.id);
     const duplicate = await sdk.tools.dory_write!.execute!(create, call('same-approval'));
-    assert.ok(['pending', 'duplicate'].includes((duplicate as { status: string }).status), JSON.stringify(duplicate));
+    assert.equal((duplicate as { status: string }).status, 'duplicate');
+    assert.equal((duplicate as { id: string }).id, approval.id);
+    assert.equal((duplicate as { originalStatus: string }).originalStatus, 'pending');
     const pending = await f.chat.actions.list({ ...scope, sessionId: 'chat' });
     assert.equal(pending.length, 1);
     assert.equal(pending[0]?.id, approval.id);
+    await f.chat.actions.claim({ ...scope, sessionId: 'chat' }, approval.id, false);
+    const declined = await sdk.tools.dory_write!.execute!(create, call('same-after-decision'));
+    assert.equal((declined as { originalStatus: string }).originalStatus, 'rejected');
+    assert.equal((await f.chat.actions.list({ ...scope, sessionId: 'chat' })).length, 1);
     await assert.rejects(async () => invoke('dory_write', { ...create, input: { name: 'No access' } }, ['read']), /scope/);
     sdk.bindWorkWrites({ grant: { ...grant, mode: 'full' } });
     const catalog = (await sdk.tools.dory_write!.execute!({ operation: 'catalog' }, call('full-catalog'))) as {
@@ -251,6 +259,48 @@ test('Work SDK and bound MCP share discovery, per-chat permissions, selected sou
     enabled = false;
     const unbound = (await invoke('dory_write', { ...describe, actionId: 'work.project.create' })) as { action: { requiresConfirmation: boolean } };
     assert.equal(unbound.action.requiresConfirmation, false);
+
+    const retryId = 'edited-action';
+    const retryWork = await f.works.startChatTurn({
+        ...scope,
+        requestId: retryId,
+        externalSessionId: 'chat:chat',
+        metadata: { source: 'internal_chat', chatId: 'chat', progressCheckpoints: true, workspaceActions: true, analysisScope },
+    });
+    const owner = { ...scope, sessionId: 'chat' };
+    await f.chat.writes.save(
+        { ...owner, mode: 'full', requestId: retryId, approvalOnlyRequestId: retryId, revision: grant.revision, policyRevision: 'default', targets: [] },
+        grant.revision,
+    );
+    const agentTurn = { workId: retryWork.workId, requestId: retryId, responseMessageId: 'msg_' + retryId };
+    const retryAction = { ...create, input: { name: 'Edited', count: 10 } };
+    const { queueWorkAction, workActionStatus, decideWorkAction } = await import('@/lib/server/work-action-approval');
+    await assert.rejects(
+        queueWorkAction(
+            {
+                ...scope,
+                access,
+                actor: { type: 'agent', scopes: ['read', 'write'] },
+                services: { db: f.db, workGrant: { ...grant, mode: 'full' }, agentTurn },
+            },
+            'connection.createLocalSample',
+            retryAction.input,
+        ),
+        /permission unavailable or changed/,
+    );
+    const mcp = await boundMcp(t, f.db, agentTurn, { grant });
+    const retry = await mcp('dory_write', retryAction);
+    assert.equal(retry.status, 'pending', JSON.stringify(retry));
+    assert.ok(typeof retry.id === 'string');
+    const review = { ...owner, req, db: f.db };
+    assert.deepEqual((await workActionStatus(review)).find(row => row.id === retry.id)?.input, retryAction.input);
+    const retrySdk = createChatAnalysis({ ...options, requestId: retryId, resolveWork: async () => retryWork });
+    retrySdk.bindWorkWrites({ grant });
+    assert.equal(((await retrySdk.tools.dory_write!.execute!(retryAction, call('same-retry'))) as { status: string }).status, 'duplicate');
+    await decideWorkAction(review, retry.id, false);
+    assert.equal((await workActionStatus(review)).find(row => row.id === retry.id)?.status, 'rejected');
+    await assert.rejects(decideWorkAction(review, retry.id, true));
+
     const readOnlyId = 'read-only-outputs';
     const readOnlyWork = await f.works.startChatTurn({
         ...scope,
@@ -823,8 +873,404 @@ test('ordinary answers, tool budget and failed saves finish with text without fo
     }
 });
 
+function successfulIdQuery(input: Parameters<typeof queryReadOnlyExecuteAction.handler>[1]) {
+    const sessionId = randomUUID();
+    return {
+        session: { sessionId, userId: scope.userId, connectionId: input.connectionId, database: input.database, sqlText: input.sql, status: 'success', source: 'ai' },
+        queryResultSets: [{ sessionId, setIndex: 0, sqlText: input.sql, columns: [{ name: 'id', type: 'integer' }], rowCount: 1, status: 'success' }],
+        results: [[{ id: 42 }]],
+        meta: {},
+    };
+}
+
+async function boundMcp(t: TestContext, db: DBService, agentTurn: { workId: string; requestId: string }, workWrite?: import('@/lib/actions/server/types').WorkWriteTurn) {
+    // Headless MCP defers AI naming. Never resolve an external provider in this fixture.
+    t.mock.method(db.sqlNaming, 'claim', async () => false);
+    const { createDoryMcpServer } = await import('@dory/server-core/mcp');
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+    const access = { source: 'local' as const, ...scope, organization: { id: 'org' }, isMember: true, role: 'owner' as const, permissions: getOrganizationPermissionMap('owner') };
+    const server = createDoryMcpServer({
+        db,
+        locale: 'en',
+        requestOrigin: 'https://dory.test',
+        agentTurn,
+        workWrite,
+        auth: { ...scope, tokenId: 'test', scopes: ['read', 'write'], access },
+    });
+    const client = new Client({ name: 'test', version: '1' });
+    const [front, back] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(back), client.connect(front)]);
+    t.after(async () => {
+        await client.close();
+        await server.close();
+    });
+    return async (name: string, input: Record<string, unknown>) => {
+        const result = await client.callTool({ name, arguments: input });
+        const text = (result.content as { text: string }[])[0]!.text;
+        assert.ok(!result.isError, text);
+        return (result.structuredContent ?? JSON.parse(text)) as Record<string, unknown>;
+    };
+}
+
+test('bound MCP, SDK schema and SQL share one database selection and preserve explicit workspace instructions', async t => {
+    const f = await fixture(true, 'sales');
+    t.after(f.close);
+    const databases: unknown[] = [];
+    t.mock.method(queryReadOnlyExecuteAction, 'handler', async (_ctx: unknown, input: Parameters<typeof queryReadOnlyExecuteAction.handler>[1]) => {
+        databases.push(input.database);
+        return successfulIdQuery(input);
+    });
+    t.mock.method(schemaListTablesAction, 'handler', async (_ctx: unknown, input: { database: string }) => {
+        databases.push(input.database);
+        return { tables: [] };
+    });
+    t.mock.method(schemaGetGraphAction, 'handler', async (_ctx: unknown, input: { database: string }) => {
+        databases.push(input.database);
+        return { tables: [], edges: [] };
+    });
+    const requestId = 'shared';
+    const sdk = f.makeAnalysis(requestId);
+    const initial = (await sdk.tools.sqlRunner.execute!({ sql: 'SELECT 1' }, call('initial'))) as { tabId: string; work: { workId: string } };
+    const { workId } = initial.work;
+    const mcp = await boundMcp(t, f.db, { workId, requestId });
+    const targetTabId = initial.tabId;
+    assert.ok(targetTabId);
+    const tabs = () => f.db.tabState.loadAllTab('user', 'connection', workId);
+    const before = await tabs();
+    const query = { connectionId: 'connection', sql: 'SELECT 2', targetTabId };
+    const none = await mcp('dory_run_readonly_sql', { ...query, workspaceMode: 'none' });
+    assert.deepEqual(none.workspaceAction, { mode: 'none', status: 'skipped' });
+    assert.deepEqual(await tabs(), before);
+    assert.ok((none.artifacts as unknown[]).length);
+    assert.equal(none.previewSetIndex, 0);
+    assert.deepEqual(none.resultSetIds, [{ sessionId: none.sessionId, setIndex: 0 }]);
+    const next = await mcp('dory_run_readonly_sql', { ...query, database: 'analytics' });
+    assert.notEqual(next.tabId, targetTabId);
+    assert.equal((await tabs()).length, 2);
+    const explicit = await mcp('dory_run_readonly_sql', { ...query, workspaceMode: 'replace_tab' });
+    assert.equal(explicit.tabId, targetTabId);
+    assert.match(JSON.stringify(await f.db.tabState.loadTabStateById(targetTabId, 'user', 'connection')), /SELECT 2/);
+    await assert.rejects(async () => sdk.tools.sqlRunner.execute!({ sql: 'SELECT 3', workspaceMode: 'replace_tab' }, call('missing-tab')), /targetTabId/);
+    await sdk.tools.exploreSchema.execute!({ operation: 'list_tables' }, call('sdk-schema'));
+    await mcp('dory_explore_schema', { connectionId: 'connection', operation: 'list_tables' });
+    await sdk.tools.getSchemaGraph.execute!({}, call('sdk-graph'));
+    await mcp('dory_get_schema_graph', { connectionId: 'connection' });
+    assert.deepEqual(databases, ['sales', 'sales', 'analytics', 'sales', 'sales', 'sales', 'sales', 'sales']);
+});
+
+test('unqualified SQL reads the selected MySQL database in both SDK and bound MCP', { skip: !process.env.DORY_TEST_CHAT_MYSQL_URL }, async t => {
+    const url = new URL(process.env.DORY_TEST_CHAT_MYSQL_URL!);
+    assert.ok(['127.0.0.1', 'localhost'].includes(url.hostname));
+    const { registerDatabaseDrivers } = await import('@dory/drivers/database/register');
+    const { getDriver } = await import('@dory/drivers/core');
+    registerDatabaseDrivers();
+    const Driver = await getDriver('mysql');
+    assert.ok(Driver);
+    const driver = new Driver({ type: 'mysql', id: 'connection', host: url.hostname, port: url.port, username: url.username, password: decodeURIComponent(url.password) });
+    await driver.init();
+    t.after(() => driver.close());
+    const suffix = randomUUID().replaceAll('-', '');
+    const first = 'chat_a_' + suffix;
+    const second = 'chat_b_' + suffix;
+    const created: string[] = [];
+    try {
+        for (const [database, value] of [
+            [first, 111],
+            [second, 222],
+        ] as const) {
+            await driver.query('CREATE DATABASE ' + database);
+            created.push(database);
+            await driver.query('CREATE TABLE ' + database + '.REVINFO (id INTEGER)');
+            await driver.query('INSERT INTO ' + database + '.REVINFO VALUES (' + value + ')');
+        }
+        const sql = 'SELECT id FROM REVINFO';
+        await assert.rejects(driver.queryWithContext(sql, {}), /No database selected/);
+        const f = await fixture(true, first);
+        t.after(f.close);
+        // Inject only the isolated driver in place of the global connection pool.
+        t.mock.method(queryReadOnlyExecuteAction, 'handler', async (_ctx: unknown, input: Parameters<typeof queryReadOnlyExecuteAction.handler>[1]) => {
+            const result = await driver.queryWithContext<{ id: number }>(input.sql, { database: input.database ?? undefined });
+            return { ...successfulIdQuery(input), results: [result.rows] };
+        });
+        const requestId = 'mysql';
+        const sdk = f.makeAnalysis(requestId);
+        const run = (database?: string) =>
+            sdk.tools.sqlRunner.execute!({ sql, database, workspaceMode: 'none' }, call(randomUUID())) as Promise<{ result: unknown; work: { workId: string } }>;
+        const selected = await run();
+        assert.deepEqual(selected.result, [{ id: 111 }]);
+        assert.deepEqual((await run(second)).result, [{ id: 222 }]);
+        const mcp = await boundMcp(t, f.db, { workId: selected.work.workId, requestId });
+        const query = { connectionId: 'connection', sql, workspaceMode: 'none' };
+        assert.deepEqual((await mcp('dory_run_readonly_sql', query)).result, [{ id: 111 }]);
+        assert.deepEqual((await mcp('dory_run_readonly_sql', { ...query, database: second })).result, [{ id: 222 }]);
+    } finally {
+        for (const database of created) await driver.query('DROP DATABASE ' + database);
+    }
+});
+
+test('SDK and bound MCP require an explicit decision on each applicable query and correlate corrected knowledge calls', async t => {
+    const f = await fixture(true);
+    t.after(f.close);
+    const { summarizeChatCompletion } = await import('@/lib/ai/chat-response-state');
+    const connectionId = 'connection';
+    await f.database.insert(schema.connections).values({ id: connectionId, organizationId: scope.organizationId, name: 'Orders', type: 'sqlite', engine: 'sqlite' });
+    const base = await f.db.knowledge.createModel({ ...scope, name: 'Metrics', connectionIds: [connectionId] });
+    const source = await f.db.knowledge.createKnowledgeSource({
+        ...scope,
+        knowledgeModelId: base.id,
+        connectionId,
+        fileName: 'Orders.md',
+        contentText: 'Count distinct buyers.',
+        createdBy: scope.userId,
+    });
+    const ref = 'dory://knowledge/' + base.id + '/sources/' + source.id;
+    const requestId = 'knowledge-correction';
+    const analysis = f.makeAnalysis(requestId, undefined, [connectionId], { [connectionId]: 'main' });
+    const read = await analysis.readInitialKnowledge(ref);
+    assert.equal(read.state, 'output-available', JSON.stringify(read));
+    const executed: string[] = [];
+    t.mock.method(queryReadOnlyExecuteAction, 'handler', async (_ctx: unknown, input: Parameters<typeof queryReadOnlyExecuteAction.handler>[1]) => {
+        executed.push(input.sql);
+        return successfulIdQuery(input);
+    });
+    const decision = { usedKnowledgeRefs: [], knowledgeNotUsedReason: 'Connection check only.' };
+    let step = 0;
+    const model = new MockLanguageModelV4({
+        doGenerate: async options => {
+            const index = step++;
+            if (index === 2) return { content: [{ type: 'text', text: '42' }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+            assert.ok(index < 2);
+            if (index === 1) {
+                assert.equal(executed.length, 0);
+                assert.equal(options.toolChoice?.type, 'required');
+                assert.match(JSON.stringify(options.prompt.at(-1)), /KNOWLEDGE_USAGE_REQUIRED/);
+            }
+            const input = { connectionId, sql: 'SELECT 42', workspaceMode: 'none', ...(index === 1 ? decision : {}) };
+            return {
+                content: [{ type: 'tool-call', toolCallId: 'sql-' + index, toolName: 'sqlRunner', input: JSON.stringify(input) }],
+                finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+                usage,
+                warnings: [],
+            };
+        },
+    });
+    const agent = buildDoryChatAgent({
+        model,
+        requestId,
+        tools: analysis.tools,
+        instructions: 'Check the connection.',
+        context: {},
+        recordUsage: async () => {},
+        checkpoint: { inspect: analysis.inspectCheckpoint, invalid: analysis.invalidProgress, prepareRetry: analysis.prepareRetry },
+    });
+    assert.equal((await agent.generate({ prompt: 'Check connection' })).text, '42');
+    const afterSdk = await analysis.inspectCheckpoint();
+    assert.equal(afterSdk?.recoveryActions, 1);
+    const completion = () => summarizeChatCompletion({ message: { id: 'answer', role: 'assistant', parts: [] }, actions: afterSdk?.actions ?? [], aborted: false });
+    assert.equal(completion().status, 'completed');
+    const { workId } = await f.start(requestId, [connectionId], { [connectionId]: 'main' });
+    const mcp = await boundMcp(t, f.db, { workId, requestId });
+    const query = { connectionId, workspaceMode: 'none', sql: 'SELECT 43' };
+    const [one, two] = await Promise.all([
+        mcp('dory_run_readonly_sql', query),
+        mcp('dory_run_readonly_sql', { ...query, sql: 'SELECT 44', usedKnowledgeRefs: [], knowledgeNotUsedReason: '   ' }),
+    ]);
+    for (const result of [one, two]) {
+        assert.equal(result.code, 'KNOWLEDGE_USAGE_REQUIRED');
+        assert.equal(result.ok, false);
+        assert.ok(result.activityEventId);
+    }
+    assert.deepEqual(executed, ['SELECT 42']);
+    await mcp('dory_run_readonly_sql', { ...query, ...decision, retryOf: one.activityEventId });
+    await mcp('dory_run_readonly_sql', {
+        ...query,
+        sql: 'SELECT 44',
+        usedKnowledgeRefs: [{ ref, sourceVersion: 1, reason: 'Count unique buyers.' }],
+        retryOf: two.activityEventId,
+    });
+    assert.deepEqual(executed, ['SELECT 42', 'SELECT 43', 'SELECT 44']);
+    const final = await analysis.inspectCheckpoint();
+    assert.equal(final?.recoveryActions, 3);
+    assert.equal(summarizeChatCompletion({ message: { id: 'final', role: 'assistant', parts: [] }, actions: final?.actions ?? [], aborted: false }).status, 'completed');
+});
+
+test('bound MCP plugin and database writes share the SDK reservation before entering any submitter', async t => {
+    const f = await fixture(true);
+    t.after(f.close);
+    const { runChatStageAction, chatCheckpoints } = await import('@/lib/server/chat-checkpoints');
+    const { NextRequest } = await import('next/server');
+    const requestId = 'concurrent-writes';
+    const { workId } = await f.start(requestId);
+    const owner = { db: f.db, ...scope, requestId, workId };
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let submissions = 0;
+    const submit = async () => {
+        submissions++;
+        started.resolve();
+        await release.promise;
+        return { status: 'pending', id: 'receipt' };
+    };
+    const mcp = await boundMcp(
+        t,
+        f.db,
+        { workId, requestId },
+        {
+            grant: { mode: 'ask', revision: 'rev', req: new NextRequest('https://dory.test') },
+            plugin: { description: 'Plugin write', execute: submit },
+            database: { description: 'Database import', importOnly: true, execute: submit },
+        },
+    );
+    const input = { connectionId: 'app_notes', method: 'insert', args: '{"table":"notes","values":{"id":1}}' };
+    const first = mcp('dory_plugin_write', input);
+    await Promise.race([started.promise, first]);
+    const blocked = await runChatStageAction({ ...owner, toolName: 'workWrite', toolCallId: 'sdk-submit' }, submit);
+    assert.equal((blocked as { control: string }).control, 'answer_required');
+    release.resolve();
+    assert.equal((await first).status, 'pending');
+    const duplicate = await mcp('dory_plugin_write', input);
+    assert.equal(duplicate.status, 'duplicate');
+    assert.equal(duplicate.id, 'receipt');
+    assert.equal(duplicate.originalStatus, 'pending');
+    assert.equal((await mcp('dory_work_write', { table: 'orders', count: 10 })).control, 'answer_required');
+    assert.equal(submissions, 1);
+    const checkpoint = await chatCheckpoints(f.db, owner).inspect();
+    assert.equal(checkpoint?.actions.length, 1);
+    assert.equal(checkpoint?.actions[0]?.writeOutcome, 'pending');
+});
+
+test('MCP preflight repair uses the failed event, then an unknown submission cannot be replayed', async t => {
+    const f = await fixture(true);
+    t.after(f.close);
+    const { chatCheckpoints } = await import('@/lib/server/chat-checkpoints');
+    const { NextRequest } = await import('next/server');
+    const requestId = 'repair-write';
+    const { workId } = await f.start(requestId);
+    let attempts = 0;
+    const mcp = await boundMcp(
+        t,
+        f.db,
+        { workId, requestId },
+        {
+            grant: { mode: 'ask', revision: 'rev', req: new NextRequest('https://dory.test') },
+            plugin: { description: 'Plugin write', execute: async () => (++attempts === 1 ? { status: 'denied', retryable: true } : { status: 'unknown', id: 'batch' }) },
+        },
+    );
+    const input = { connectionId: 'app_notes', method: 'insert', args: '{"table":"notes","values":[{"id":1}]}' };
+    const denied = await mcp('dory_plugin_write', input);
+    assert.equal(denied.status, 'denied');
+    const corrected = { ...input, args: '{"table":"notes","values":{"id":1}}', retryOf: denied.activityEventId };
+    assert.equal((await mcp('dory_plugin_write', corrected)).status, 'unknown');
+    assert.equal((await mcp('dory_plugin_write', corrected)).originalStatus, 'unknown');
+    assert.equal(attempts, 2);
+    const state = await chatCheckpoints(f.db, { ...scope, workId, requestId }).inspect();
+    assert.equal(state?.recoveryActions, 1);
+    assert.equal(state?.actions[1]?.retryOf, denied.activityEventId);
+    assert.equal(state?.actions[1]?.writeOutcome, 'unknown');
+});
+
+test('connection-bound chat uses the selected database for unqualified SQL unless the tool specifies another database', async t => {
+    const f = await fixture(true, 'sales');
+    t.after(f.close);
+    const executed: Array<string | null | undefined> = [];
+    t.mock.method(queryReadOnlyExecuteAction, 'handler', async (_ctx: unknown, input: Parameters<typeof queryReadOnlyExecuteAction.handler>[1]) => {
+        assert.equal(input.connectionId, 'connection');
+        executed.push(input.database);
+        return successfulIdQuery(input);
+    });
+    const execute = f.makeAnalysis('bound').tools.sqlRunner.execute!;
+    await execute({ sql: 'SELECT id FROM REVINFO' }, call('omitted'));
+    await execute({ sql: 'SELECT id FROM REVINFO LIMIT 1', database: null }, call('null'));
+    await execute({ sql: 'SELECT id FROM REVINFO LIMIT 2', database: '   ' }, call('blank'));
+    await execute({ sql: 'SELECT id FROM REVINFO', database: 'analytics' }, call('explicit'));
+    assert.deepEqual(executed, ['sales', 'sales', 'sales', 'analytics']);
+});
+
+test('OpenAI-compatible SQL recovery accepts a corrected database and suppresses text calls when unchanged retries stop', async t => {
+    const { createOpenAICompatibleProvider } = await import('@/lib/ai/model/providers/openai-compatible');
+    const { translate } = await import('@dory/i18n/translate');
+    const f = await fixture(true);
+    t.after(f.close);
+    const sql = 'SELECT id FROM REVINFO';
+    const databases: Array<string | undefined | null> = [];
+    t.mock.method(queryReadOnlyExecuteAction, 'handler', async (_ctx: unknown, input: Parameters<typeof queryReadOnlyExecuteAction.handler>[1]) => {
+        databases.push(input.database);
+        if (!input.database) throw Object.assign(new Error('No database selected'), { code: 'ER_NO_DB_ERROR' });
+        return successfulIdQuery(input);
+    });
+    for (const scenario of ['corrected', 'unchanged']) {
+        await t.test(scenario, async t => {
+            const corrected = scenario === 'corrected';
+            const analysis = f.makeAnalysis(scenario);
+            let requests = 0;
+            const prefix = 'The query failed. Check x < 10 and <table>.';
+            t.mock.method(globalThis, 'fetch', (_url: unknown, init: RequestInit) => {
+                const body = JSON.parse(String(init.body));
+                const step = requests++;
+                assert.ok(step <= 2);
+                if (step === 1) {
+                    assert.equal(body.tool_choice, 'required');
+                    assert.match(body.messages[0].content, /DATABASE_REQUIRED/);
+                    assert.match(body.messages.at(-1).content, /No database selected/);
+                    assert.ok(body.tools.some((item: { function: { name: string } }) => item.function.name === 'sqlRunner'));
+                }
+                if (step === 2 && !corrected) {
+                    assert.equal(body.tools, undefined);
+                    assert.match(body.messages.at(-1).content, /answer_required/);
+                }
+                const args = JSON.stringify({ sql, ...(step && corrected ? { database: 'sales' } : {}) });
+                const deltas =
+                    step < 2
+                        ? [{ tool_calls: [{ index: 0, id: 'call-' + step, type: 'function', function: { name: 'sqlRunner', arguments: args } }] }]
+                        : (corrected ? ['ID 42'] : [...prefix, ...'<tool_call>', '<function=sqlRunner>', '<parameter=sql>SELECT hidden FROM private']).map(content => ({
+                              content,
+                          }));
+                const chunks = deltas.map((delta, i) => ({ choices: [{ index: 0, delta, finish_reason: i === deltas.length - 1 ? (step < 2 ? 'tool_calls' : 'stop') : null }] }));
+                return new Response(chunks.map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n', {
+                    headers: { 'content-type': 'text/event-stream' },
+                });
+            });
+            const agent = buildDoryChatAgent({
+                model: createOpenAICompatibleProvider({ apiKey: 'test', baseURL: 'https://example.test/v1' }).chatModel('test'),
+                locale: 'zh',
+                tools: analysis.tools,
+                checkpoint: { inspect: analysis.inspectCheckpoint, invalid: analysis.invalidProgress, prepareRetry: analysis.prepareRetry },
+                instructions: 'Query the selected database.',
+                requestId: scenario,
+                context: {},
+                recordUsage: async () => {},
+            });
+            let saved = '';
+            const stream = await createAgentUIStream({
+                agent,
+                uiMessages: [{ id: 'question', role: 'user', parts: [{ type: 'text', text: 'Show IDs' }] }],
+                onEnd: event => {
+                    saved = getChatResponseText(event.responseMessage.parts);
+                },
+            });
+            let live = '';
+            for await (const part of stream) {
+                if (part.type === 'error') assert.fail(part.errorText);
+                if (part.type === 'text-delta') live += part.delta;
+            }
+            assert.equal(requests, 3);
+            assert.equal(live, corrected ? 'ID 42' : prefix + '\n\n' + translate('zh', 'Api.Chat.Errors.TextToolCall'));
+            assert.equal(saved, live);
+            const checkpoint = await analysis.inspectCheckpoint();
+            if (corrected) {
+                assert.equal(checkpoint?.actions[0]?.toolCallId, 'call-0');
+                assert.equal(checkpoint?.actions[1]?.retryOf, checkpoint?.actions[0]?.id);
+                assert.equal(checkpoint?.recoveryActions, 1);
+            }
+        });
+    }
+    assert.deepEqual(databases, [undefined, 'sales', undefined]);
+});
+
 test('global analysis queries two selected sources, retains per-source evidence and rejects out-of-scope SQL', async t => {
-    const f = await fixture();
+    // A connection-bound default must not resolve ambiguous databases in an explicit analysis scope.
+    const f = await fixture(false, 'sales');
     const executed: Array<{ connectionId: string; database: string | null | undefined }> = [];
     const selectedDatabases = { connection: ['sales', 'analytics'], second: 'advertising' };
     const databases = ['advertising', 'sales', 'analytics', 'private'].map(value => ({ value, label: value }));
@@ -1468,14 +1914,14 @@ test('server recovery rejects unchanged failures, caps retries and preserves exe
         run({ kind: 'settle', id, failed: true, result: 'invalid column', failure: chatToolFailure(new Error('Chart fields do not match'), 'chartBuilder') });
     assert.equal(run({ kind: 'reserve', id: 'a', toolName: 'chartBuilder', stage: 'output', fingerprint: 'same' }).accepted, true);
     fail('a');
-    assert.equal(run({ kind: 'reserve', id: 'b', toolName: 'chartBuilder', stage: 'output', fingerprint: 'same' }).control, 'answer_required');
+    assert.equal(run({ kind: 'reserve', id: 'b', retryOf: 'a', toolName: 'chartBuilder', stage: 'output', fingerprint: 'same' }).control, 'answer_required');
     assert.equal(run({ kind: 'reserve', id: 'read', toolName: 'readArtifact', stage: 'reference' }).accepted, true);
     run({ kind: 'settle', id: 'read', failed: false, result: 'columns confirmed' });
-    assert.equal(run({ kind: 'reserve', id: 'c', toolName: 'chartBuilder', stage: 'output', fingerprint: 'corrected' }).accepted, true);
+    assert.equal(run({ kind: 'reserve', id: 'c', retryOf: 'a', toolName: 'chartBuilder', stage: 'output', fingerprint: 'corrected' }).accepted, true);
     fail('c');
-    assert.equal(run({ kind: 'reserve', id: 'd', toolName: 'chartBuilder', stage: 'output', fingerprint: 'corrected-again' }).accepted, true);
+    assert.equal(run({ kind: 'reserve', id: 'd', retryOf: 'c', toolName: 'chartBuilder', stage: 'output', fingerprint: 'corrected-again' }).accepted, true);
     fail('d');
-    assert.equal(run({ kind: 'reserve', id: 'e', toolName: 'chartBuilder', stage: 'output', fingerprint: 'third' }).control, 'answer_required');
+    assert.equal(run({ kind: 'reserve', id: 'e', retryOf: 'd', toolName: 'chartBuilder', stage: 'output', fingerprint: 'third' }).control, 'answer_required');
     const budget = initialChatCheckpoints();
     budget.maxActions = 2;
     assert.equal(applyCheckpointCommand(budget, 'budget', { kind: 'reserve', id: '1', toolName: 'readAttachment', stage: 'reference' }).accepted, true);
@@ -1798,16 +2244,26 @@ test('Work writes protect a single approval, preserve partial results and do not
     const access = await repo.save({ ...owner, revision: 'rev', policyRevision: policy.revision, mode: 'ask', targets: ['key'], requestId: 'turn' });
     assert.equal(await repo.session({ ...owner, userId: 'other' }), undefined);
     assert.equal(await repo.session({ ...owner, organizationId: 'other' }), undefined);
-    const service = workWriteService(async () => {
-        const session = await repo.session(owner);
+    const { writeStatus } = await import('@/lib/server/work-write-access');
+    const resolveAccess: typeof import('@/lib/server/work-write-access').writeAccess = async (_ctx, options) => {
+        let session = await repo.session(owner);
+        if (options?.requestId && options.requestId !== session.requestId) {
+            session = await repo.save(
+                { ...session, requestId: options.requestId, approvalOnlyRequestId: options.retryWriteRequestId ? options.requestId : null },
+                options.expectedRevision ?? session.revision,
+                options.retryWriteRequestId,
+            );
+        }
         return {
-            state: { mode: session.mode, revision: session.revision, writable: true, allowFull: true, batches: [] },
-            requestId: 'turn',
+            state: { mode: session.mode, revision: session.revision, approvalOnlyRequestId: session.approvalOnlyRequestId, writable: true, allowFull: true, batches: [] },
+            requestId: session.requestId,
             changed: false,
             plugins: [],
             targets: [{ key: 'key', driver, connectionId: 'connection', connection: 'test', database, identityId: null }],
         };
-    });
+    };
+    const service = workWriteService(resolveAccess);
+    const refresh = (visible = true) => writeStatus(ctx, visible ? undefined : { connectionMode: 'none', connectionIds: [] }, resolveAccess);
     const propose = async (messageId: string, extra: object[] = []) => {
         const tool = (await service.prepareWorkWriteTurn(ctx, 'turn'))?.(turn.workId, messageId).database;
         assert.ok(tool);
@@ -1846,9 +2302,11 @@ test('Work writes protect a single approval, preserve partial results and do not
     const imported = async () => Number((await driver.query<{ n: number }>('SELECT COUNT(DISTINCT email) AS n FROM ' + importTable)).rows[0].n);
     const wrongSize = await makeImport('wrong-size');
     const mismatch = await wrongSize.execute({ ...args, count: 200 });
+    assert.equal(wrongSize.hasWriteReceipt(), false);
     assert.equal(mismatch.status, 'denied');
     assert.ok('retryable' in mismatch && mismatch.retryable);
     assert.equal((await wrongSize.execute(args)).status, 'pending');
+    assert.equal(wrongSize.hasWriteReceipt(), true);
     assert.equal((await wrongSize.execute(args)).status, 'pending');
     assert.equal((await repo.list(owner, 'rev')).filter(batch => batch.status === 'pending').length, 1);
     await service.decideWrite(ctx, await pending(), false);
@@ -1878,12 +2336,27 @@ test('Work writes protect a single approval, preserve partial results and do not
     const changed = await pending();
     await driver.query('ALTER TABLE ' + importTable + ' ADD COLUMN note VARCHAR(32)');
     assert.equal((await service.decideWrite(ctx, changed, true)).status, 'failed');
+    const failedImport = (await repo.list(owner, 'rev')).find(batch => batch.id === changed)!.steps[0];
+    assert.equal(failedImport.notSubmitted, true);
+    assert.equal(failedImport.reason, 'metadata');
+    assert.deepEqual(await repo.editableRequestIds(owner, 'rev', ['turn']), [], 'a successful sibling blocks editing the whole turn');
     assert.equal(await imported(), 201);
     assert.equal((await propose('reject')).status, 'pending');
     assert.equal(await count(), 0);
     const rejected = await pending();
     await service.decideWrite(ctx, rejected, false);
     await assert.rejects(service.decideWrite(ctx, rejected, true));
+    const receipt = (await refresh()).batches.find(batch => batch.id === rejected)!;
+    assert.deepEqual(receipt.steps, []);
+    assert.equal(receipt.rejectedSummary?.[0].kind, 'insert');
+    assert.ok(receipt.rejectedSummary?.[0].table.includes(table));
+    assert.equal((await refresh(false)).batches.find(batch => batch.id === rejected)?.rejectedSummary, undefined);
+    const revoked = await writeStatus(ctx, undefined, async (...input) => ({ ...(await resolveAccess(...input)), targets: [] }));
+    const hidden = revoked.batches.find(batch => batch.id === rejected)!;
+    assert.equal(hidden.rejectedSummary, undefined);
+    assert.equal(hidden.connection, '');
+    assert.equal(hidden.database, '');
+    assert.equal(JSON.stringify(revoked.batches).includes(importTable), false);
     assert.equal(await count(), 0);
     assert.equal((await propose('expire')).status, 'pending');
     const expired = await pending();
@@ -1912,12 +2385,15 @@ test('Work writes protect a single approval, preserve partial results and do not
     assert.equal((await oldTool.execute(args)).status, 'unavailable');
     assert.equal(await imported(), 201);
     await repo.save({ ...access, mode: 'full', revision: 'full' }, 'read');
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'turn', undefined, true), null, 'explicit approval must not receive an automatic grant');
+    assert.equal((await repo.session(owner))?.mode, 'full', 'a one-turn restriction never changes the saved mode');
     await assert.rejects(service.decideWrite(ctx, stale, true));
     assert.equal(await count(), 100);
     const automatic = await makeImport('automatic');
     const concurrent = await Promise.all([automatic.execute(args), automatic.execute(args)]);
     assert.ok(concurrent.every(result => result.status === 'success'));
     assert.match(automatic.writeAnswer() ?? '', /201/);
+    assert.equal(automatic.hasWriteReceipt(), true);
     assert.equal(await imported(), 402);
     assert.equal((await (await makeImport('automatic')).execute(args)).status, 'duplicate');
     assert.equal(await imported(), 402);
@@ -1930,6 +2406,7 @@ test('Work writes protect a single approval, preserve partial results and do not
         ['success', 'success', 'failed'],
     );
     assert.equal(partial?.steps[0].affected, 100);
+    assert.equal(partial?.steps[2].notSubmitted, undefined);
     assert.deepEqual(partial?.steps[0].params, []);
     const run = driver.queryWithContext.bind(driver);
     driver.queryWithContext = async (sql, options) => {
@@ -1939,12 +2416,75 @@ test('Work writes protect a single approval, preserve partial results and do not
     assert.equal((await propose('timeout', [index])).status, 'unknown');
     assert.equal((await propose('timeout')).status, 'duplicate');
     assert.equal(await count(), 300);
+    driver.queryWithContext = run;
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'bad-edit', undefined, true, 'turn'), null);
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'bad-edit', undefined, true, 'unknown'), null);
+    assert.equal((await repo.session(owner)).requestId, 'turn');
+
+    // A preflight failure, in contrast to an uncertain submit, is safe to edit.
+    const source = await f.start('preflight');
+    await service.prepareWorkWriteTurn(ctx, 'preflight');
+    const sourceBatch = await repo.propose({
+        id: 'stale-metadata',
+        sessionId: owner.sessionId,
+        requestId: 'preflight',
+        workId: source.workId,
+        messageId: 'source-message',
+        revision: 'full',
+        connectionId: 'connection',
+        connection: 'test',
+        target: 'key',
+        database,
+        steps: [{ kind: 'insert', table, sql: 'INSERT INTO ' + table + ' (id) VALUES (404)', params: [], check: { sql: 'SELECT 0 AS current_value', params: [], expected: '1' } }],
+        status: 'pending',
+    });
+    assert.ok(sourceBatch);
+    assert.equal((await service.decideWrite(ctx, sourceBatch.id, true, 'full')).status, 'failed');
+    assert.deepEqual(await repo.editableRequestIds(owner, 'full', ['preflight']), ['preflight']);
+    assert.deepEqual((await refresh()).editableRequestIds, ['preflight']);
+    assert.deepEqual((await refresh(false)).editableRequestIds ?? [], []);
+    assert.equal(await count(), 300);
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'edit', { mode: 'ask' }, true, 'preflight'), null);
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'edit', { mode: 'full', policyRevision: 'old' }, true, 'preflight'), null);
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'edit', { mode: 'full', targets: ['stale'] }, true, 'preflight'), null);
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'preflight', undefined, true, 'preflight'), null);
+    const edit = await f.start('edit');
+    const edited = (await service.prepareWorkWriteTurn(ctx, 'edit', { mode: 'full' }, true, 'preflight'))?.(edit.workId, 'edited-message');
+    assert.equal(edited?.grant.mode, 'ask');
+    assert.equal((await repo.session(owner)).mode, 'full');
+    assert.equal((await repo.session(owner)).approvalOnlyRequestId, 'edit');
+    const { assertWorkFindingsWrite } = await import('@/lib/server/work-write-turn');
+    await assert.rejects(assertWorkFindingsWrite(f.db, owner, 'edit'));
+    const editedInput = { connectionId: 'connection', database, operations: [{ kind: 'insert', table, columns: ['id', 'name'], rows: [[555, 'edited']] }] };
+    assert.equal((await edited!.database!.execute(editedInput)).status, 'pending');
+    const editedBatch = (await repo.list(owner, 'full')).find(batch => batch.requestId === 'edit')!;
+    assert.equal(editedBatch.approvalOnly, true);
+    const reloaded = await refresh();
+    assert.equal(reloaded.mode, 'full');
+    assert.equal(reloaded.approvalOnlyRequestId, 'edit');
+    assert.equal(reloaded.batches.find(batch => batch.id === editedBatch.id)?.status, 'pending');
+    assert.equal(
+        (await refresh(false)).batches.some(batch => batch.id === editedBatch.id),
+        false,
+    );
+    await assert.rejects(service.decideWrite(ctx, editedBatch.id, true, 'full'));
+    assert.equal(await count(), 300);
+    assert.equal((await service.decideWrite(ctx, editedBatch.id, true)).status, 'success');
+    await assert.rejects(service.decideWrite(ctx, editedBatch.id, true));
+    assert.equal(await count(), 301);
+    const next = await f.start('ordinary');
+    const ordinary = (await service.prepareWorkWriteTurn(ctx, 'ordinary'))?.(next.workId, 'next-message');
+    assert.equal(ordinary?.grant.mode, 'full');
+    assert.equal((await repo.session(owner)).approvalOnlyRequestId, null);
+    assert.equal((await ordinary!.database!.execute(editedInput)).status, 'success');
+    assert.equal(await count(), 302);
     const events = await f.works.listEvents({ ...scope, workId: turn.workId });
     assert.ok(events.some(event => event.toolName === 'workWrite'));
     assert.ok(!JSON.stringify(events).includes('sensitive-value'));
     await repo.setPolicy('org', { writable: false, allowFull: false });
     await repo.setPolicy('org', { writable: true, allowFull: true });
     assert.equal((await repo.session(owner)).mode, 'read');
+    assert.equal(await service.prepareWorkWriteTurn(ctx, 'edit-after-revocation', undefined, true, 'preflight'), null);
     assert.equal(await service.prepareWorkWriteTurn(ctx, 'turn'), null);
 });
 
@@ -2124,7 +2664,7 @@ test('Work plugin discovery and reads are scoped, writes use the persisted appro
     const service = workWriteService(async () => {
         const session = await repo.session(owner);
         return {
-            state: { mode: session.mode, revision: session.revision, writable: true, allowFull: true, batches: [] },
+            state: { mode: session.mode, revision: session.revision, approvalOnlyRequestId: session.approvalOnlyRequestId, writable: true, allowFull: true, batches: [] },
             requestId: 'plugin-turn',
             changed: false,
             targets: [],
@@ -2138,9 +2678,12 @@ test('Work plugin discovery and reads are scoped, writes use the persisted appro
     const input = { connectionId, method, args: '{"value":42}' };
     assert.equal((await tool.execute({ ...input, method: 'workWrite_unknown' })).status, 'unavailable');
     assert.equal((await tool.execute(input)).status, 'pending');
-    assert.equal((await tool.execute(input)).status, 'duplicate');
+    const duplicate = await tool.execute(input);
+    assert.equal(duplicate.status, 'duplicate');
+    assert.equal('originalStatus' in duplicate && duplicate.originalStatus, 'pending');
     assert.equal(changes.length, 0);
     const [batch] = await repo.list(owner, 'ask');
+    assert.equal('id' in duplicate && duplicate.id, batch.id);
     assert.deepEqual(batch.steps[0].params, [input.args]);
     assert.equal((await service.decideWrite(ctx, batch.id, true)).status, 'success');
     await assert.rejects(service.decideWrite(ctx, batch.id, true));
@@ -2156,7 +2699,17 @@ test('Work plugin discovery and reads are scoped, writes use the persisted appro
     await repo.save({ ...grant, revision: 'full', mode: 'full' }, 'ask');
     assert.equal((await (await prepare('third'))!.execute(input)).status, 'success');
     assert.equal(changes.length, 2);
+    const staleGrant = (await prepare('stale-full'))!;
+    await repo.save({ ...grant, revision: 'full', mode: 'full', approvalOnlyRequestId: grant.requestId }, 'full');
+    assert.equal((await staleGrant.execute(input)).status, 'unavailable');
+    assert.equal((await (await prepare('edited'))!.execute(input)).status, 'pending');
+    const edited = (await repo.list(owner, 'full')).find(batch => batch.status === 'pending')!;
+    assert.equal(edited.approvalOnly, true);
+    await assert.rejects(service.decideWrite(ctx, edited.id, true, 'full'));
+    assert.equal(changes.length, 2);
     await repo.save({ ...grant, revision: 'read', mode: 'read' }, 'full');
+    await assert.rejects(service.decideWrite(ctx, edited.id, true));
+    assert.equal(changes.length, 2);
     assert.equal(await prepare('last'), undefined);
 
     await repo.save({ ...grant, revision: 'records', mode: 'ask' }, 'read');

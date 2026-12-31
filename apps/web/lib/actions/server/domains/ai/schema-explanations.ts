@@ -4,7 +4,7 @@ import { fallbackSummaries } from '@/lib/ai/core/schema-explanations';
 import { defineWebAction } from '../../define-web-action';
 import { readWorkspace } from '../../policies';
 import { unknownOutputSchema } from '../../schemas';
-import { columnInputSchema, type AiActionContext, type SchemaColumnsInput } from './shared';
+import { rethrowAiSetupError, columnInputSchema, type AiActionContext, type SchemaColumnsInput } from './shared';
 
 async function runSchemaExplanationsAction(ctx: AiActionContext, input: SchemaColumnsInput) {
     const connectionId = input.connectionId?.trim() || ctx.currentConnectionId?.trim();
@@ -26,8 +26,11 @@ async function runSchemaExplanationsAction(ctx: AiActionContext, input: SchemaCo
             locale: ctx.locale,
         });
     } catch (error) {
-        console.error('[action/ai.schemaExplanations] failed:', error);
+        ctx.services.req?.signal?.throwIfAborted();
+        rethrowAiSetupError(error);
+        console.error('[action/ai.schemaExplanations] failed.');
         return {
+            source: 'fallback' as const,
             columns: fallbackSummaries(input.columns, ctx.locale),
         };
     }

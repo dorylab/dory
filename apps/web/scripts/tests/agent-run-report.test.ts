@@ -58,6 +58,7 @@ test('preserves stored column ordering and headers for empty results, falling ba
 
 test('finding review resolves the reviewer through the database layer and retains history when the user is missing', async () => {
     const { PGlite } = await import('@electric-sql/pglite');
+    const { eq } = await import('drizzle-orm');
     const { drizzle } = await import('drizzle-orm/pglite');
     const { migrate } = await import('drizzle-orm/pglite/migrator');
     const { PostgresWorksRepository } = await import('@dory/database/postgres/impl/works');
@@ -68,7 +69,15 @@ test('finding review resolves the reviewer through the database layer and retain
         await migrate(db, { migrationsFolder: new URL('../../../../packages/database/src/pglite/migrations', import.meta.url).pathname });
         const repo = new PostgresWorksRepository();
         Object.defineProperty(repo, 'db', { value: db });
-        await db.insert(schema.user).values({ id: 'reviewer', name: 'Report Reviewer', email: 'report-review@example.test', emailVerified: true });
+        await db.insert(schema.user).values([
+            { id: 'owner', name: 'Workspace Owner', email: 'report-owner@example.test', emailVerified: true },
+            { id: 'reviewer', name: 'Report Reviewer', email: 'report-review@example.test', emailVerified: true },
+        ]);
+        await db.insert(schema.organizations).values({ id: 'report-org', name: 'Reports', ownerUserId: 'owner' });
+        await db.insert(schema.organizationMembers).values([
+            { organizationId: 'report-org', userId: 'owner', role: 'owner', status: 'active' },
+            { organizationId: 'report-org', userId: 'reviewer', role: 'admin', status: 'active' },
+        ]);
         await db.insert(schema.works).values({ workId: 'report-work', organizationId: 'report-org', userId: 'reviewer' });
         await db
             .insert(schema.findings)
@@ -81,14 +90,19 @@ test('finding review resolves the reviewer through the database layer and retain
         assert.ok(reviewed.verifiedAt);
         assert.deepEqual(reviewed.evidence, []);
         await assert.rejects(repo.listFindings({ ...input, organizationId: 'other-org' }), /Work not found/);
-        await assert.rejects(repo.listFindings({ ...input, userId: 'other-user' }), /Work not found/);
-        await client.exec(`DELETE FROM "user" WHERE id = 'reviewer'`);
-        const missingReviewer = (await repo.listFindings(input))[0]!;
+        const owner = { ...input, userId: 'owner' };
+        await assert.rejects(repo.listFindings(owner), /Work not found/);
+
+        // Keep the Work readable by an active member after the original reviewer is deleted.
+        await db.update(schema.works).set({ userId: owner.userId }).where(eq(schema.works.workId, input.workId));
+        await db.delete(schema.user).where(eq(schema.user.id, input.userId));
+        await assert.rejects(repo.listFindings(input), /Work not found/);
+        const missingReviewer = (await repo.listFindings(owner))[0]!;
         assert.equal(missingReviewer.verifiedByName, null);
         assert.equal(missingReviewer.verifiedByUserId, 'reviewer');
-        assert.ok(missingReviewer.verifiedAt);
-        await repo.setFindingVerification({ ...input, findingId: 'report-finding', verified: false });
-        const undone = (await repo.listFindings(input))[0]!;
+        assert.deepEqual(missingReviewer.verifiedAt, reviewed.verifiedAt);
+        await repo.setFindingVerification({ ...owner, findingId: 'report-finding', verified: false });
+        const undone = (await repo.listFindings(owner))[0]!;
         assert.equal(undone.verifiedAt, null);
         assert.equal(undone.verifiedByUserId, null);
     } finally {

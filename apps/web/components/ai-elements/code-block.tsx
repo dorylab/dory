@@ -122,18 +122,6 @@ const highlighterCache = new Map<
   Promise<HighlighterGeneric<BundledLanguage, BundledTheme>>
 >();
 
-// Token cache
-const tokensCache = new Map<string, TokenizedCode>();
-
-// Subscribers for async token updates
-const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
-
-const getTokensCacheKey = (code: string, language: BundledLanguage) => {
-  const start = code.slice(0, 100);
-  const end = code.length > 100 ? code.slice(-100) : "";
-  return `${language}:${code.length}:${start}:${end}`;
-};
-
 const getHighlighter = (
   language: BundledLanguage
 ): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> => {
@@ -167,66 +155,18 @@ const createRawTokens = (code: string): TokenizedCode => ({
   bg: "transparent",
 });
 
-// Synchronous highlight with callback for async results
-export function highlightCode(
+// Share only the highlighter. Statements with the same beginning and end
+// can differ in the middle, and user SQL should not live in a global cache.
+async function highlightCode(
   code: string,
-  language: BundledLanguage,
-  callback?: (result: TokenizedCode) => void
-): TokenizedCode | null {
-  const tokensCacheKey = getTokensCacheKey(code, language);
-
-  // Return cached result if available
-  const cached = tokensCache.get(tokensCacheKey);
-  if (cached) {
-    return cached;
-  }
-
-  // Subscribe callback if provided
-  if (callback) {
-    if (!subscribers.has(tokensCacheKey)) {
-      subscribers.set(tokensCacheKey, new Set());
-    }
-    subscribers.get(tokensCacheKey)?.add(callback);
-  }
-
-  // Start highlighting in background
-  getHighlighter(language)
-    .then((highlighter) => {
-      const availableLangs = highlighter.getLoadedLanguages();
-      const langToUse = availableLangs.includes(language) ? language : "text";
-
-      const result = highlighter.codeToTokens(code, {
-        lang: langToUse,
-        themes: {
-          light: "github-light",
-          dark: "github-dark",
-        },
-      });
-
-      const tokenized: TokenizedCode = {
-        tokens: result.tokens,
-        fg: result.fg as string,
-        bg: result.bg as string,
-      };
-
-      // Cache the result
-      tokensCache.set(tokensCacheKey, tokenized);
-
-      // Notify all subscribers
-      const subs = subscribers.get(tokensCacheKey);
-      if (subs) {
-        for (const sub of subs) {
-          sub(tokenized);
-        }
-        subscribers.delete(tokensCacheKey);
-      }
-    })
-    .catch((error) => {
-      console.error("Failed to highlight code:", error);
-      subscribers.delete(tokensCacheKey);
-    });
-
-  return null;
+  language: BundledLanguage
+): Promise<TokenizedCode> {
+  const highlighter = await getHighlighter(language);
+  const result = highlighter.codeToTokens(code, {
+    lang: highlighter.getLoadedLanguages().includes(language) ? language : "text",
+    themes: { light: "github-light", dark: "github-dark" },
+  });
+  return { tokens: result.tokens, fg: result.fg as string, bg: result.bg as string };
 }
 
 // Line number styles using CSS counters
@@ -378,18 +318,29 @@ export const CodeBlockContent = ({
   // Memoized raw tokens for immediate display
   const rawTokens = useMemo(() => createRawTokens(code), [code]);
 
-  // Try to get cached result synchronously, otherwise use raw tokens
-  const [tokenized, setTokenized] = useState<TokenizedCode>(
-    () => highlightCode(code, language) ?? rawTokens
-  );
+  const [highlight, setHighlight] = useState<{
+    code: string;
+    language: BundledLanguage;
+    tokens: TokenizedCode;
+  }>();
+  const tokenized =
+    highlight?.code === code && highlight.language === language
+      ? highlight.tokens
+      : rawTokens;
 
   useEffect(() => {
-    // Reset to raw tokens when code changes (shows current code, not stale tokens)
-    setTokenized(highlightCode(code, language) ?? rawTokens);
-
-    // Subscribe to async highlighting result
-    highlightCode(code, language, setTokenized);
-  }, [code, language, rawTokens]);
+    let active = true;
+    void highlightCode(code, language)
+      .then((tokens) => {
+        if (active) setHighlight({ code, language, tokens });
+      })
+      .catch(() => {
+        // Raw tokens remain readable if the grammar is unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, [code, language]);
 
   return (
     <div className="relative overflow-auto">

@@ -1,4 +1,4 @@
-import { Output } from 'ai';
+import { isGuestModel } from '@/lib/ai/guest-model';
 import type { DBService } from '@dory/database';
 import type { DocumentDraft, DocumentGenerationInput, DocumentGenerationPhase, GeneratedDocument } from '@dory/shared/types/knowledge-document-draft';
 import { encrypt } from '@dory/shared/utils/crypto';
@@ -7,11 +7,11 @@ import { createHash } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 
 import { resolveAiLanguageModel } from '@/lib/ai/execution/resolver';
-import { generateText } from '@/lib/ai/gateway';
+import { generateStructuredJson } from '@/lib/ai/structured-output';
 import type { DoryToolOperationContext } from '@/lib/ai/tools/dory-tool-operations';
 import { generateValidatedDocumentDraft } from './knowledge-document-outline';
 import { openKnowledgeCatalog, assertSchemaIdentity } from './knowledge-metadata';
-import type { TableFacts } from './knowledge-document-draft';
+import { outlineSchema, type TableFacts } from './knowledge-document-draft';
 
 // Keep the generated body and schema signed independently of the human-authored definition.
 export function draftDigest(scope: { organizationId: string; userId: string }, modelId: string, connectionId: string, doc: GeneratedDocument) {
@@ -71,7 +71,10 @@ export async function generateDocumentDraft(
     await entries.constraints?.(facts);
     await assertSchemaIdentity(ctx.db, scope, facts, false, ctx.signal);
     const ai = await resolveAiLanguageModel({ role: 'action', organizationId: ctx.organizationId, req: ctx.req, db: ctx.db });
+    const deadline = AbortSignal.timeout(180_000);
+    const abortSignal = AbortSignal.any([deadline, ...(ctx.signal ? [ctx.signal] : []), ...(ctx.req ? [ctx.req.signal] : [])]);
     const topics = await generateValidatedDocumentDraft({
+        allowCorrection: !isGuestModel(ai.model),
         source: { name: source.name, database: input.database },
         locale: input.locale,
         goal: input.prompt,
@@ -79,24 +82,28 @@ export async function generateDocumentDraft(
         references,
         label: key => translate(input.locale, 'Knowledge.Generation.' + key),
         progress: phase => progress({ phase }),
-        generate: request =>
-            generateText({
-                ...request,
-                model: ai.model,
-                output: Output.json(),
-                abortSignal: ctx.signal,
-                timeout: 180_000,
-                temperature: 0.2,
-                context: {
-                    organizationId: ctx.organizationId,
-                    userId: ctx.userId,
-                    feature: 'knowledge_document_generation',
-                    promptVersion: 2,
-                    model: ai.modelName,
-                    provider: ai.providerKey,
-                    gateway: ai.gateway,
-                },
-            }),
+        generate: async request => ({
+            text: JSON.stringify(
+                await generateStructuredJson({
+                    ...request,
+                    model: ai.model,
+                    schema: outlineSchema,
+                    strictText: true,
+                    abortSignal,
+                    timeoutMs: 180_000,
+                    temperature: 0.2,
+                    context: {
+                        organizationId: ctx.organizationId,
+                        userId: ctx.userId,
+                        feature: 'knowledge_document_generation',
+                        promptVersion: 2,
+                        model: ai.modelName,
+                        provider: ai.providerKey,
+                        gateway: ai.gateway,
+                    },
+                }),
+            ),
+        }),
     });
     await assertSchemaIdentity(ctx.db, scope, facts, false, ctx.signal);
     const signedTopics = await Promise.all(

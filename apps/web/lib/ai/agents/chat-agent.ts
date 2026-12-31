@@ -1,3 +1,4 @@
+import type { Locale } from '@dory/i18n/routing';
 import type { WorkReasoningEffort } from '@dory/shared/types/chat';
 import { MAX_ISSUE_RETRIES, MAX_PROGRESS_PUBLICATIONS, type CheckpointResult } from '@dory/shared/types/chat-checkpoints';
 
@@ -8,17 +9,20 @@ import { isStepCount, ToolLoopAgent, type LanguageModel, type StopCondition, typ
 
 import { guestCallOptions, isGuestModel } from '../guest-model';
 import { getSqlResultFromPart } from '@/lib/agent-runs/sql-result';
-import { recordAiUsage, type AiDebugInput, type AiGatewayContext } from '@/lib/ai/gateway';
+import { recordAiUsage, stepMeter, type AiGatewayContext } from '@/lib/ai/gateway';
 
 import { formatChatToolError, repairWorkToolInput } from './work-tool-input';
+import { guardRecoveryText } from './recovery-text';
 import { workToolRecovery } from './work-tool-recovery';
 import { emptyQueryReminder } from './empty-query-reminder';
 
 type BuildDoryChatAgentOptions<TOOLS extends ToolSet> = {
     model: LanguageModel;
+    locale?: Locale;
     tools: TOOLS;
     hasAttachments?: boolean;
     singleTool?: 'workImport' | 'workWrite';
+    approvalRequested?: boolean;
     instructions: string;
     temperature?: number;
     reasoning?: WorkReasoningEffort;
@@ -26,14 +30,15 @@ type BuildDoryChatAgentOptions<TOOLS extends ToolSet> = {
     structuredCompletion?: boolean;
     onToolInputError?: (call: { toolName: string; toolCallId: string; input: string }, error: unknown) => Promise<boolean>;
     onSummaryInputError?: (error: unknown) => Promise<void>;
-    checkpoint?: { inspect: () => Promise<CheckpointResult | null>; invalid: () => Promise<unknown> };
+    checkpoint?: { prepareRetry?: (toolCallId?: string) => void; inspect: () => Promise<CheckpointResult | null>; invalid: () => Promise<unknown> };
     requiredReport?: { status: () => Promise<'missing' | 'draft' | 'ready' | null> };
     headers?: Record<string, string | undefined> | null;
     context: AiGatewayContext;
     requestId: string;
     startedAt?: number;
-    debugInput?: AiDebugInput;
+    onTextToolCall?: () => void;
     recordUsage?: typeof recordAiUsage;
+    onUsageProgress?: (usage: Parameters<typeof recordAiUsage>[0]) => void;
 };
 
 function isManualExecutionRequired(value: unknown): boolean {
@@ -59,12 +64,36 @@ function stopAfterManualSqlResult<TOOLS extends ToolSet>(): StopCondition<TOOLS>
 export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChatAgentOptions<TOOLS>) {
     const startedAt = options.startedAt ?? Date.now();
     let invalidInputStopped = false;
+    let repairs = 0;
+    let retries = 0;
+    let attempts = 0;
+    let startedSteps = 0;
+    const meter = stepMeter();
+    const maxBusinessSteps = options.maxSteps ?? 12;
+    const maxProgressSteps = options.checkpoint ? MAX_PROGRESS_PUBLICATIONS + 3 : 0;
+    const maxToolSteps = maxBusinessSteps + maxProgressSteps;
 
     return new ToolLoopAgent({
         model: options.model,
         ...(isGuestModel(options.model) ? guestCallOptions : {}),
         tools: options.tools,
         toolsContext: {} as never,
+        // Keep consumed tokens from completed steps if the stream aborts before model onEnd.
+        onStepEnd: step => {
+            meter.record(step);
+            options.onUsageProgress?.({
+                requestId: options.requestId,
+                context: options.context,
+                usage: meter.usage,
+                diagnostics: { steps: step.stepNumber + 1, toolNames: meter.toolNames, retryCount: retries + repairs, modelRetryCount: Math.max(0, attempts - startedSteps) },
+            });
+        },
+        onStepStart: () => {
+            startedSteps++;
+        },
+        onLanguageModelCallStart: () => {
+            attempts++;
+        },
         repairToolCall: async ({ toolCall, error }) => {
             if (toolCall.toolName === 'publishProgress') {
                 await options.checkpoint?.invalid();
@@ -79,14 +108,7 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                 invalidInputStopped ||= Boolean(await options.onToolInputError?.(toolCall, new Error(formatChatToolError(error))));
                 return null;
             }
-            await (options.recordUsage ?? recordAiUsage)({
-                requestId: `${options.requestId}:tool-repair:${toolCall.toolCallId}`,
-                context: options.context,
-                input: options.debugInput ?? { instructions: options.instructions, messages: null, prompt: null },
-                latencyMs: Date.now() - startedAt,
-                status: 'ok',
-                outputJson: { kind: 'tool_input_repaired', toolCallId: toolCall.toolCallId, toolName: toolCall.toolName, originalInput: toolCall.input, repairedInput: repaired },
-            });
+            repairs++;
             return { ...toolCall, input: repaired };
         },
         instructions: options.instructions,
@@ -94,7 +116,8 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
         reasoning: options.reasoning,
         stopWhen: [
             ({ steps }) => Boolean(options.singleTool && (invalidInputStopped || steps.length > MAX_ISSUE_RETRIES || workToolRecovery(steps, options.tools)?.kind !== 'repair')),
-            isStepCount((options.maxSteps ?? 12) + (options.checkpoint ? MAX_PROGRESS_PUBLICATIONS + 3 : 0) + 1),
+            // The SDK counts every generation, including the final tool-free answer.
+            isStepCount(maxToolSteps + 1),
             ...(options.structuredCompletion ? [] : [stopAfterManualSqlResult<TOOLS>()]),
             ({ steps }) =>
                 steps.some(step =>
@@ -104,9 +127,11 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                     }),
                 ),
         ],
-        prepareStep: async ({ stepNumber, steps }) => {
+        prepareStep: async ({ stepNumber, steps, model }) => {
             const checkpoint = await options.checkpoint?.inspect();
             const recovery = options.checkpoint || options.singleTool ? workToolRecovery(steps, options.tools) : undefined;
+            options.checkpoint?.prepareRetry?.(recovery?.kind === 'repair' ? recovery.retryOf : undefined);
+            const guarded = (recovering: boolean) => guardRecoveryText(model, options.locale, recovering, options.onTextToolCall);
             const businessSteps = options.checkpoint ? steps.filter(step => step.toolCalls.some(call => call.toolName !== 'publishProgress')).length : stepNumber;
             const saveAttempted = steps.some(step =>
                 step.toolCalls.some(
@@ -115,8 +140,9 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                         !step.toolResults.some(result => result.toolCallId === call.toolCallId && result.output && typeof result.output === 'object' && 'control' in result.output),
                 ),
             );
-            if (invalidInputStopped || saveAttempted || checkpoint?.stopped || businessSteps >= (options.maxSteps ?? 12)) {
+            if (invalidInputStopped || saveAttempted || checkpoint?.stopped || businessSteps >= maxBusinessSteps || stepNumber >= maxToolSteps) {
                 return {
+                    model: guarded(true),
                     toolChoice: 'none' as const,
                     activeTools: [],
                     instructions: `${options.instructions}\n${saveAttempted ? 'Conclusion saving was already attempted. Do not retry any saving tool. Answer with the available analysis and explain any save failure; do not claim the conclusions were saved.' : checkpoint?.stopped ? 'Execution budget exhausted or recovery stopped. Explain the interruption and which steps remain unfinished. Any SQL without a successful query result is unexecuted; do not present it as completed analysis. Do not call more tools.' : 'Tool budget exhausted. Answer from the available evidence and explain any unfinished work. Do not call more tools or claim unfinished work is complete.'}`,
@@ -127,13 +153,16 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                 ?.toolResults.find(result => result.output && typeof result.output === 'object' && 'control' in result.output && result.output.control === 'answer_required');
             if (blocked || recovery?.kind === 'stop')
                 return {
+                    model: guarded(true),
                     toolChoice: 'none' as const,
                     activeTools: [],
                     instructions: `${options.instructions}\nDo not call additional tools. Explain the last result and any unfinished work in the user's language. For pending approval refer to the Work card. Never claim an unverified change succeeded.`,
                 };
+            if (recovery?.kind === 'repair') retries++;
             if (options.singleTool) {
                 const name = options.singleTool as keyof TOOLS & string;
                 return {
+                    model: guarded(Boolean(recovery)),
                     activeTools: [name],
                     toolChoice: { type: 'tool' as const, toolName: name },
                     instructions: options.instructions + (recovery?.instructions ?? ''),
@@ -141,11 +170,15 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
             }
             if (recovery) {
                 return {
+                    model: guarded(true),
                     toolChoice: 'required' as const,
                     activeTools: recovery.activeTools,
                     instructions: options.instructions + recovery.instructions,
                 };
             }
+            // Duplicate or invalid progress can consume SDK steps without advancing the checkpoint.
+            // Withdraw only the progress tool and leave the remaining business steps available.
+            const progressExhausted = options.checkpoint && (checkpoint?.publicationsRemaining === 0 || stepNumber - businessSteps >= maxProgressSteps);
             const reportStatus = await options.requiredReport?.status();
             const reportPending = Boolean(reportStatus && reportStatus !== 'ready');
             const reportInstruction = reportPending
@@ -171,10 +204,15 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
                       .join('')
                 : '';
             return {
-                toolChoice: reportPending ? ('required' as const) : ('auto' as const),
-                ...(reportStatus
+                ...(Object.keys(options.tools).length > 0 && { model: guarded(false) }),
+                // Start an explicit approval request with a tool step. Inspection is allowed;
+                // never force a particular mutation or repeat a submitted proposal.
+                toolChoice: reportPending || (options.approvalRequested && stepNumber === 0) ? ('required' as const) : ('auto' as const),
+                ...(reportStatus || progressExhausted
                     ? {
-                          activeTools: Object.keys(options.tools).filter(name => name !== 'finishAnalysis') as (keyof TOOLS & string)[],
+                          activeTools: Object.keys(options.tools).filter(
+                              name => !(reportStatus && name === 'finishAnalysis') && !(progressExhausted && name === 'publishProgress'),
+                          ) as (keyof TOOLS & string)[],
                       }
                     : {}),
                 instructions: `${options.instructions}${reportInstruction}${emptyQueryReminder(steps)}${chartReminder}${grainHints}`,
@@ -185,19 +223,15 @@ export function buildDoryChatAgent<TOOLS extends ToolSet>(options: BuildDoryChat
             await (options.recordUsage ?? recordAiUsage)({
                 requestId: options.requestId,
                 context: options.context,
-                input: options.debugInput ?? {
-                    instructions: options.instructions,
-                    messages: null,
-                    prompt: null,
-                },
                 usage: event.usage,
                 latencyMs: Date.now() - startedAt,
-                status: 'ok',
-                outputText: event.text,
-                outputJson: {
-                    finishReason: event.finishReason,
-                    text: event.text,
+                status: event.finishReason === 'error' ? 'error' : 'ok',
+                diagnostics: {
                     steps: event.steps.length,
+                    finishReason: event.finishReason,
+                    retryCount: retries + repairs,
+                    modelRetryCount: Math.max(0, attempts - startedSteps),
+                    toolNames: event.steps.flatMap(step => step.toolCalls.map(call => call.toolName)),
                 },
             });
         },

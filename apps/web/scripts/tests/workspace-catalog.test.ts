@@ -86,9 +86,13 @@ test('catalog.workspace covers the workspace routes and only links to authorized
     const names = async (ctx: Context, connectionId: string) => new Set((await read(ctx, { connectionId })).pages.map(page => page.feature));
 
     await t.test('workspace settings require a signed-in web account and remain available for a local desktop guest', async () => {
-        assert.ok(!(await names(web, source)).has('settings/ai'));
+        const browser = await names(web, source);
         const local = await names(desktop, source);
+        assert.ok(!browser.has('settings/ai'));
         assert.ok(local.has('settings/ai') && !local.has('settings/billing'));
+        for (const feature of ['settings/skills', 'settings/external-mcp']) {
+            assert.ok(!browser.has(feature) && !local.has(feature), feature);
+        }
     });
     const { getClient } = await import('@dory/database/postgres/client');
     const { user } = await import('@dory/database/postgres/schemas');
@@ -128,6 +132,10 @@ test('catalog.workspace covers the workspace routes and only links to authorized
         const member = await names({ ...web, access: { isMember: true, role: 'dataAnalyst', permissions: getOrganizationPermissionMap('dataAnalyst') } }, source);
         for (const feature of ['comparisons/new', 'monitoring/overview', 'privileges', 'settings/ai', 'settings/roles', 'import/new']) assert.ok(!member.has(feature), feature);
         assert.ok(member.has('comparisons') && member.has('sql-console'));
+        for (const feature of ['settings/skills', 'settings/external-mcp']) {
+            assert.ok(webPages.has(feature) && desktopPages.has(feature) && member.has(feature), feature);
+        }
+        await assert.rejects(read({ ...web, access: { isMember: true, role: 'viewer', permissions: getOrganizationPermissionMap('viewer') } }), { code: 'ACTION_FORBIDDEN' });
         const unbound = await read(web);
         assert.ok(unbound.connectionFeatures?.some(item => item.feature === 'monitoring/overview' && item.requires.includes('ClickHouse')));
         assert.ok(unbound.connectionFeatures?.some(item => item.feature === 'import/new'));

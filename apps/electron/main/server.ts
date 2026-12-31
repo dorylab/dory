@@ -1,3 +1,4 @@
+import { claimRuntimeLock, probeDesktopRuntime, runtimeProtocol } from './local-runtime.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import net, { AddressInfo } from 'node:net';
@@ -38,8 +39,6 @@ type DesktopServerPortSelection = {
 const DESKTOP_SERVER_CONFIG_FILE_NAME = 'desktop-server.json';
 const LOCAL_RUNTIME_STATE_FILE_NAME = 'local-runtime.json';
 const LOCAL_RUNTIME_LOCK_FILE_NAME = 'local-runtime.lock';
-const LOCAL_RUNTIME_SECRET_HEADER = 'x-dory-runtime-secret';
-const LOCAL_RUNTIME_PROTOCOL_VERSION = 1;
 
 type LocalRuntimeState = {
     version: 1;
@@ -74,11 +73,8 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
             nextProc.kill();
         } catch (error) {
             logError('[electron] stop Next error:', error);
-        } finally {
-            nextProc = null;
-            localRuntimeCleanup?.();
-            localRuntimeCleanup = null;
         }
+        // Keep the lock until the child has actually exited and closed PGlite.
     }
 
     async function startStandaloneServer(): Promise<string> {
@@ -122,12 +118,9 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
         });
         const port = portSelection.port;
         const localRuntimeSecret = randomBytes(32).toString('base64url');
-        localRuntimeCleanup = acquireLocalRuntimeOwnership({
-            userDataPath,
-            databasePath,
-            baseUrl: `http://${hostname}:${port}`,
-            secret: localRuntimeSecret,
-            logWarn,
+        localRuntimeCleanup = claimRuntimeLock({
+            lockPath: getLocalRuntimeLockPath(userDataPath),
+            statePath: getLocalRuntimeStatePath(userDataPath),
         });
 
         log(`[electron] Starting bootstrap script on port ${port}...`);
@@ -170,7 +163,6 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
                 if (output.includes('[bootstrap] completed')) {
                     bootstrapCompleted = true;
                     log('[electron] bootstrap completed, starting Next server');
-                    resolveOnce();
                     if (bootstrapProc.exitCode === null && !bootstrapProc.killed) {
                         bootstrapProc.kill();
                     }
@@ -212,6 +204,9 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
         nextProc.on('exit', (code, signal) => {
             logWarn('[electron] Next exited:', code, signal);
             nextProc = null;
+            cachedServerUrl = null;
+            localRuntimeCleanup?.();
+            localRuntimeCleanup = null;
         });
 
         log('[electron] Next running port:', port);
@@ -247,6 +242,13 @@ export function createStandaloneServerManager({ isDev, userDataPath, databasePat
                 const url = await startStandaloneServer();
                 cachedServerUrl = url;
                 return url;
+            } catch (error) {
+                if (nextProc) stopStandaloneServer();
+                else {
+                    localRuntimeCleanup?.();
+                    localRuntimeCleanup = null;
+                }
+                throw error;
             } finally {
                 pendingServerUrlPromise = null;
             }
@@ -354,41 +356,15 @@ function readLocalRuntimeState(userDataPath: string, logWarn: LogFn): LocalRunti
     }
 }
 
-async function isLocalRuntimeHealthy(state: LocalRuntimeState): Promise<boolean> {
-    try {
-        const response = await fetch(`${state.baseUrl}/api/health`, {
-            headers: {
-                [LOCAL_RUNTIME_SECRET_HEADER]: state.secret,
-            },
-        });
-        if (!response.ok) return false;
-        const payload = (await response.json()) as { ok?: unknown; protocolVersion?: unknown };
-        return payload.ok === true && payload.protocolVersion === LOCAL_RUNTIME_PROTOCOL_VERSION;
-    } catch {
-        return false;
-    }
-}
-
 async function findExistingLocalRuntime(userDataPath: string, logWarn: LogFn): Promise<string | null> {
     const state = readLocalRuntimeState(userDataPath, logWarn);
-    if (!state) return null;
-    if (await isLocalRuntimeHealthy(state)) {
-        return state.baseUrl;
-    }
-
-    try {
-        fs.rmSync(getLocalRuntimeStatePath(userDataPath), { force: true });
-        fs.rmSync(getLocalRuntimeLockPath(userDataPath), { force: true });
-    } catch (error) {
-        logWarn('[electron] failed to remove stale local runtime state:', error);
-    }
-    return null;
+    return state && (await probeDesktopRuntime(state)) ? state.baseUrl : null;
 }
 
 function writeLocalRuntimeState(input: { userDataPath: string; databasePath: string; baseUrl: string; secret: string; logWarn: LogFn }) {
     const state: LocalRuntimeState = {
         version: 1,
-        protocolVersion: LOCAL_RUNTIME_PROTOCOL_VERSION,
+        protocolVersion: runtimeProtocol,
         pid: process.pid,
         baseUrl: input.baseUrl,
         secret: input.secret,
@@ -405,37 +381,6 @@ function writeLocalRuntimeState(input: { userDataPath: string; databasePath: str
     } catch (error) {
         input.logWarn('[electron] failed to write local runtime state:', error);
     }
-}
-
-function acquireLocalRuntimeOwnership(input: { userDataPath: string; databasePath: string; baseUrl: string; secret: string; logWarn: LogFn }) {
-    const lockPath = getLocalRuntimeLockPath(input.userDataPath);
-    const statePath = getLocalRuntimeStatePath(input.userDataPath);
-    fs.mkdirSync(input.userDataPath, { recursive: true });
-
-    let fd: number | null = null;
-    try {
-        fd = fs.openSync(lockPath, 'wx', 0o600);
-        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }));
-    } catch (error) {
-        throw new Error(`Dory Local Runtime lock is already held: ${lockPath}`);
-    }
-
-    return () => {
-        if (fd !== null) {
-            try {
-                fs.closeSync(fd);
-            } catch {
-                // Ignore cleanup failures during shutdown.
-            }
-            fd = null;
-        }
-        try {
-            fs.rmSync(lockPath, { force: true });
-            fs.rmSync(statePath, { force: true });
-        } catch (error) {
-            input.logWarn('[electron] failed to clean local runtime state:', error);
-        }
-    };
 }
 
 function parsePortValue(value: unknown): number | null {

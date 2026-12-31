@@ -1,13 +1,7 @@
-import { generateText } from '@/lib/ai/gateway';
+import { generateStructuredJson } from '@/lib/ai/structured-output';
 
 import type { NextRequest } from 'next/server';
-import {
-    buildSchemaExplanationPrompt,
-    normalizeSchemaExplanationPayload,
-    parseExplanationResponse,
-    ColumnInput,
-    SchemaExplanationResponse,
-} from '../../core/schema-explanations';
+import { buildSchemaExplanationPrompt, normalizeSchemaExplanationPayload, schemaExplanationSchema, ColumnInput, SchemaExplanationResponse } from '../../core/schema-explanations';
 import { resolveAiLanguageModel } from '@/lib/ai/execution/resolver';
 import { compileSystemPrompt } from '@/lib/ai/model/compile-system';
 
@@ -29,23 +23,8 @@ type GetColumnExplanationsOptions = {
     algoVersion?: number;
 };
 
-export async function getColumnExplanations(
-    options: GetColumnExplanationsOptions,
-): Promise<{ columns: SchemaExplanationResponse['columns']; raw?: string; fromCache: boolean }> {
-    const {
-        organizationId,
-        userId,
-        req,
-        dbType,
-        database,
-        table,
-        locale,
-        columns,
-        model,
-        feature = 'column_explanations',
-        promptVersion = 1,
-        algoVersion,
-    } = options;
+export async function getColumnExplanations(options: GetColumnExplanationsOptions): Promise<{ columns: SchemaExplanationResponse['columns']; raw?: string; fromCache: boolean }> {
+    const { organizationId, userId, req, dbType, database, table, locale, columns, model, feature = 'column_explanations', promptVersion = 1, algoVersion } = options;
 
     if (!columns.length) {
         return { columns: [], raw: undefined, fromCache: false };
@@ -67,7 +46,9 @@ export async function getColumnExplanations(
 
     const prompt = buildSchemaExplanationPrompt({ columns, dbType, database, table, locale });
 
-    const { text } = await generateText({
+    const parsed = await generateStructuredJson({
+        schema: schemaExplanationSchema,
+        abortSignal: req?.signal,
         model: chatModel,
         instructions: systemPrompt,
         prompt,
@@ -85,12 +66,11 @@ export async function getColumnExplanations(
         },
     });
 
-    const { parsed, cleaned } = parseExplanationResponse(text);
     const normalizedResult = normalizeSchemaExplanationPayload(columns, parsed, locale);
 
     return {
         ...normalizedResult,
-        raw: parsed?.raw ?? cleaned,
+        raw: JSON.stringify(parsed),
         fromCache: false,
     };
 }

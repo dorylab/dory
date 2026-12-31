@@ -105,3 +105,32 @@ test('model history includes the saved presentation while leaving original tool 
     assert.equal(history[0].parts[1].type, 'text');
     assert.match(JSON.stringify(history[0].parts[1]), /Reviewed chart/);
 });
+
+test('approval alignment waits for SDK onEnd after finish, never leaking a split unsupported claim', async () => {
+    let checked: string | null = null;
+    const chunks = new ReadableStream<UIMessageChunk>({
+        start(controller) {
+            controller.enqueue({ type: 'text-start', id: 'answer' });
+            controller.enqueue({ type: 'text-delta', id: 'answer', delta: '已提交' });
+            controller.enqueue({ type: 'text-delta', id: 'answer', delta: '审批' });
+            controller.enqueue({ type: 'text-end', id: 'answer' });
+            controller.enqueue({ type: 'finish' });
+            controller.close();
+        },
+    })
+        .pipeThrough(
+            new TransformStream<UIMessageChunk, UIMessageChunk>({
+                flush() {
+                    checked = 'No approval receipt';
+                },
+            }),
+        )
+        .pipeThrough(alignChatAnswerStream(async () => checked));
+    const result = [];
+    for await (const chunk of chunks) result.push(chunk);
+    assert.deepEqual(
+        result.map(chunk => chunk.type),
+        ['text-start', 'text-delta', 'text-end', 'finish'],
+    );
+    assert.deepEqual(result[1], { type: 'text-delta', id: 'agent-final-answer', delta: 'No approval receipt' });
+});

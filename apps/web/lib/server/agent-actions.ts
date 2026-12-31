@@ -12,6 +12,7 @@ import type { WebActionServices } from '@/lib/actions/server/types';
 import type { NextRequest } from 'next/server';
 import { resolveBackgroundAccess } from './authz/background';
 import { allowsKnowledgeModel, resolveKnowledgeAccess, runKnowledgeScope } from './knowledge-access';
+import { workTurnMode } from './work-write-mode';
 
 type Context = ActionContext<WebActionServices>;
 type Action = ReturnType<typeof webActionRegistry.list>[number];
@@ -158,7 +159,7 @@ export async function executeApprovedWorkAction(params: {
     const turn = work?.metadata?.chatTurn as { requestId?: string } | undefined;
     if (
         !session ||
-        session.mode !== (params.automatic ? 'full' : 'ask') ||
+        workTurnMode(session, requestId) !== (params.automatic ? 'full' : 'ask') ||
         session.revision !== params.writeRevision ||
         session.requestId !== requestId ||
         !access?.isMember ||
@@ -178,7 +179,7 @@ export async function executeApprovedWorkAction(params: {
     if ((scope?.projectId ?? null) !== (chat.projectId ?? null)) forbidden('Project changed.');
     if (scope?.projectId && (await db.workProjects.get({ ...owner, projectId: scope.projectId })).revision !== scope.projectRevision) forbidden('Project changed.');
     const parsed = action.inputSchema.parse(input);
-    if (params.automatic || reviewedDatabaseChanges.has(action.id)) {
+    if (params.automatic || session.approvalOnlyRequestId === requestId || reviewedDatabaseChanges.has(action.id)) {
         const { writeAccess } = await import('./work-write-access');
         const current = await writeAccess({ ...owner, db, req: params.req, sessionId: chatId }, { expectedRevision: params.writeRevision }).catch(() =>
             forbidden('Database grant changed.'),
@@ -186,9 +187,8 @@ export async function executeApprovedWorkAction(params: {
         const target = parsed.target ?? parsed;
         if (
             current.requestId !== requestId ||
-            current.state.mode === 'read' ||
+            workTurnMode(current.state, requestId) !== (params.automatic ? 'full' : 'ask') ||
             current.state.revision !== params.writeRevision ||
-            (params.automatic && current.state.mode !== 'full') ||
             (reviewedDatabaseChanges.has(action.id) && !current.targets.some(t => t.connectionId === target.connectionId && t.database === target.database))
         )
             forbidden('Database grant changed.');

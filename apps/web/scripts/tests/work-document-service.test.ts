@@ -114,10 +114,21 @@ test('report tools preserve human edits, validate and retain evidence, reject in
                 const prompt = (await runWithoutClaim('authors-omitted', { usedKnowledgeRefs: [] })) as { code?: string; candidates?: unknown[] };
                 assert.equal(prompt.code, 'KNOWLEDGE_USAGE_REQUIRED');
                 assert.deepEqual(prompt.candidates, [{ ref: firstReadRef, sourceVersion: 1 }]);
-                assert.equal((await db.works.listEvents({ ...owner, workId: work.workId })).filter(row => row.toolName === 'dory_run_readonly_sql').length, 1);
-                const retry = (await runWithoutClaim('authors-omitted-retry')) as { sessionId?: string; appliedKnowledge?: unknown[] };
+                assert.equal(
+                    (await db.works.listEvents({ ...owner, workId: work.workId })).filter(row => row.toolName === 'dory_run_readonly_sql' && row.status === 'success').length,
+                    1,
+                );
+                const omitted = (await runWithoutClaim('authors-omitted-again')) as { code?: string; sessionId?: string };
+                assert.equal(omitted.code, 'KNOWLEDGE_USAGE_REQUIRED');
+                assert.equal(omitted.sessionId, undefined);
+                analysis.prepareRetry('authors-omitted');
+                const retry = (await runWithoutClaim('authors-omitted-retry', { usedKnowledgeRefs: [], knowledgeNotUsedReason: 'Only testing the connection.' })) as {
+                    sessionId?: string;
+                    appliedKnowledge?: unknown[];
+                };
                 assert.ok(retry.sessionId, JSON.stringify(retry));
                 assert.equal(retry.appliedKnowledge?.length ?? 0, 0);
+                analysis.prepareRetry();
                 const output = (await analysis.tools.sqlRunner!.execute!(
                     {
                         sql,

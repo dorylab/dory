@@ -19,12 +19,13 @@ export function latestChartQuery(messages: readonly Message[]) {
             const output = toolResultValue(part);
             const artifacts = Array.isArray(output.artifactIds) ? output.artifactIds : Array.isArray(output.artifacts) ? output.artifacts.map(item => record(item).artifactId) : [];
             const result = getSqlResultFromPart(part);
+            if (artifacts.length > 1 && !result?.artifactId) return null;
             return {
                 result,
                 source: {
                     ...(result?.plugin ? { pluginSource: result.plugin.source } : {}),
                     toolCallId: typeof part.toolCallId === 'string' ? part.toolCallId : undefined,
-                    artifactId: typeof output.artifactId === 'string' ? output.artifactId : typeof artifacts[0] === 'string' ? artifacts[0] : undefined,
+                    artifactId: result?.artifactId,
                 },
             };
         }

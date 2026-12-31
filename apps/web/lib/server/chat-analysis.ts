@@ -15,7 +15,6 @@ import type { WebActionServices, WorkWriteTurn } from '@/lib/actions/server/type
 import { agentActionInputSchema, finishWorkInputSchema, getAgentExecutionTools } from '@/lib/server/agent-execution';
 import { resolveOrganizationAccess } from '@/lib/server/authz';
 import { readChatEvidence } from '@/lib/server/chat-evidence';
-import { applyAnalysisDatabase } from '@/lib/work-documents/analysis-scope';
 import { REPORT_SNAPSHOT_ROW_LIMIT } from '@/lib/work-documents/evidence-preview';
 import { createChartBuilderTool } from '@/app/api/chat/tools/chart-builder';
 import { createSqlRunnerTool } from '@/app/api/chat/tools/sql-runner';
@@ -27,6 +26,8 @@ const recordedSqlSchema = z.object({
     truncated: z.boolean(),
     executionTimeMs: z.number(),
     sessionId: z.string(),
+    previewSetIndex: z.number().int().nonnegative().optional(),
+    resultSetIds: z.array(z.object({ sessionId: z.string(), setIndex: z.number().int().nonnegative() })).optional(),
     artifacts: z.array(z.object({ artifactId: z.string() })),
     appliedKnowledge: z.array(z.unknown()).optional(),
     work: z.object({ workId: z.string() }),
@@ -51,13 +52,15 @@ export function createChatAnalysis(options: {
     resolveWork: () => ReturnType<DBService['works']['startChatTurn']>;
 }) {
     let writes: Pick<WebActionServices, 'workWrite' | 'workGrant'> = {};
-    const definitions = getAgentExecutionTools(options.locale, { promptKnowledgeUse: options.progressCheckpoints });
+    const definitions = getAgentExecutionTools(options.locale);
     const selectedIds = options.analysisScope?.connectionIds;
     const scopedConnection = selectedIds ? null : options.connectionId;
     let contextPromise: Promise<ActionContext<WebActionServices>> | undefined;
     // Deduplicate repeated SDK executions within this request, including failed calls.
     const executions = new Map<string, Promise<unknown>>();
     let finalAnswer: string | null = null;
+    let retryOf: string | undefined;
+    let stepId = 0;
     const context = () =>
         (contextPromise ??= (async () => {
             const access = options.access ?? (await resolveOrganizationAccess(options.organizationId, options.userId));
@@ -101,7 +104,14 @@ export function createChatAnalysis(options: {
             actor: actions ? { ...base.actor, scopes: ['read', 'write'] } : base.actor,
             signal: options.signal,
             currentConnectionId: requested,
-            services: { ...base.services, ...writes, agentToolCallId: call?.toolCallId, agentActivitySource: 'tool' as const },
+            services: {
+                ...base.services,
+                ...writes,
+                agentToolCallId: call?.toolCallId,
+                agentRetryOf: retryOf,
+                agentStepId: stepId || undefined,
+                agentActivitySource: 'tool' as const,
+            },
         };
         if (name === 'dory_artifacts' && selectedIds) {
             const id = record.artifactId;
@@ -111,13 +121,10 @@ export function createChatAnalysis(options: {
                     throw new Error('Evidence is outside the selected scope.');
             }
         }
-        const result = await definition.execute(
-            ctx,
-            applyAnalysisDatabase(options.analysisScope, name, {
-                ...asRecord(input),
-                ...(scopedConnection && name !== 'dory_search_assets' ? { connectionId: scopedConnection } : {}),
-            }),
-        );
+        const result = await definition.execute(ctx, {
+            ...asRecord(input),
+            ...(scopedConnection && name !== 'dory_search_assets' ? { connectionId: scopedConnection } : {}),
+        });
         // Internal services can return Date/bigint values. Model tool outputs must
         // cross the same JSON boundary as HTTP/MCP before the next model step.
         const output: unknown = JSON.parse(JSON.stringify(result, (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)));
@@ -393,6 +400,7 @@ export function createChatAnalysis(options: {
                         requestId: options.requestId,
                         toolName: 'chartBuilder',
                         toolCallId: call.toolCallId,
+                        retryOf,
                         input,
                     },
                     async () => original(input, call),
@@ -416,6 +424,12 @@ export function createChatAnalysis(options: {
                 return { ...part, state: 'output-error' as const, errorText: error instanceof Error ? error.message : String(error) };
             }
         },
+        prepareRetry(toolCallId?: string) {
+            stepId++;
+            retryOf = toolCallId;
+        },
+        getRetryOf: () => retryOf,
+        getStepId: () => stepId || undefined,
         inspectCheckpoint: async () => (await checkpoint()).inspect(),
         invalidProgress: async () => (await checkpoint()).publish({}),
         recordToolInputError: async (call: { toolName: string; toolCallId: string; input: string }, error: unknown) => {
@@ -429,6 +443,9 @@ export function createChatAnalysis(options: {
                         ...ctx.services.agentTurn!,
                         toolName: call.toolName,
                         toolCallId: call.toolCallId,
+                        retryOf,
+                        invalidInput: true,
+                        stepId: stepId || undefined,
                         input: call.input,
                     },
                     async () => {

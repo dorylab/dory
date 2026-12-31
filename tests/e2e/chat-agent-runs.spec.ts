@@ -24,6 +24,7 @@ async function openAnalysis(
     options: { serverOnly?: boolean; sourceUrl?: string; noMatches?: boolean; replyAfterFailure?: boolean; interleaved?: boolean; reportFailure?: 'legacy' | 'current' } = {},
 ) {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
+    await page.route('**/api/chat/work-writes', route => route.fulfill({ json: { mode: 'read', writable: false, allowFull: false, batches: [], actions: [] } }));
     await page.route('**/api/actions/execute', async route => {
         const body = route.request().postDataJSON() as { actionId: string; input?: { connectionId?: string } };
         if (body.actionId.startsWith('schema.') && body.input?.connectionId === connection.connection.id) {
@@ -246,12 +247,6 @@ async function openAnalysis(
     if (!legacy) await expect(page.getByRole('link', { name: 'View Agent Run' })).toBeVisible();
 }
 
-async function expandActionGroups(page: Page) {
-    for (const group of await page.getByTestId('chat-tool-group').all()) {
-        if ((await group.isVisible()) && !(await group.evaluate(element => (element as HTMLDetailsElement).open))) await group.locator('summary').first().click();
-    }
-}
-
 test('chat loads suggestions only for databases listed by the current connection', async ({ page }) => {
     const duckdb = { ...connection, connection: { ...connection.connection, type: 'duckdb', engine: 'duckdb', database: null } };
     const requested: string[] = [];
@@ -316,7 +311,7 @@ test('a saved chat without run history can send a suggested follow-up', async ({
     await page.reload();
     expect((await activity).status()).toBe(200);
     const process = page.getByTestId('chat-analysis-process');
-    await process.locator('summary').first().click();
+    await process.locator(':scope > button').click();
     await expect(process).not.toContainText('Could not load analysis activity');
     await expect(page.getByRole('link', { name: 'View Agent Run' })).toHaveCount(0);
     await expect(page.getByText('普通列表项', { exact: true })).toBeVisible();
@@ -333,12 +328,72 @@ test('a saved chat without run history can send a suggested follow-up', async ({
     await expect(page.getByText(prompt, { exact: true })).toBeVisible();
 });
 
+test('a saved datasource write shows its receipt once without an empty process or stale notice', async ({ page }) => {
+    await openAnalysis(page);
+    const notice = 'The change was submitted for approval. It had not run at submission. Review the Work card for its current status.';
+    const sql = 'INSERT INTO "main"."approval_check" ("id", "note") VALUES (?, ?)';
+    const batch = {
+        id: 'receipt',
+        requestId: 'turn-1',
+        connection: 'Dory SDK 492',
+        database: 'main',
+        status: 'success',
+        steps: [{ kind: 'insert', table: '"main"."approval_check"', sql, params: [555, 'approved-555'], status: 'success', affected: 1 }],
+    };
+    await page.route('**/api/chat/work-writes', route => route.fulfill({ json: { mode: 'ask', writable: true, allowFull: true, batches: [batch], actions: [] } }));
+    await page.route('**/api/chat/session/*', route =>
+        route.fulfill({
+            json: {
+                code: 0,
+                data: {
+                    session,
+                    messages: [
+                        { id: 'question', role: 'user', parts: [{ type: 'text', text: 'Insert a test row into approval_check' }] },
+                        {
+                            id: 'msg_turn-1',
+                            role: 'assistant',
+                            metadata: { agentRunId: 'run-1', requestId: 'turn-1' },
+                            parts: [
+                                { type: 'tool-workWrite', toolCallId: 'write', state: 'output-available', input: {}, output: { id: batch.id, status: 'pending' } },
+                                { type: 'text', text: notice },
+                            ],
+                        },
+                    ],
+                },
+            },
+        }),
+    );
+    await page.route('**/api/chat/run-activity*', route =>
+        route.fulfill({
+            json: {
+                work: { workId: 'run-1', status: 'completed' },
+                events: [{ eventId: 'write_receipt', toolName: 'workWrite', status: 'success', inputSummary: { batchId: batch.id } }],
+                progress: [{ id: 'final', kind: 'text', phase: 'final', text: notice }],
+                runHref: '/agent-runs/run-1',
+            },
+        }),
+    );
+    const activity = page.waitForResponse(response => response.url().includes('/api/chat/run-activity'));
+    await page.reload();
+    await activity;
+    const trace = page.getByTestId('work-write-batch');
+    await expect(trace).toHaveCount(1);
+    const toggle = trace.getByRole('button', { name: 'Inserted 1 row into main.approval_check' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('chat-analysis-process')).toHaveCount(0);
+    await expect(page.getByTestId('chat-tool-activity')).toHaveCount(0);
+    await expect(page.getByText(notice)).toHaveCount(0);
+    await toggle.click();
+    await expect(trace.getByTestId('trace-sql').locator('code')).toHaveText(sql);
+    await expect(trace.locator('[aria-expanded]')).toHaveCount(1);
+});
+
 test('chat replays Knowledge activities and the saved final answer after refresh', async ({ page, appErrors }, testInfo) => {
     await openAnalysis(page);
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
     const process = page.getByTestId('chat-analysis-process');
     const response = page.getByTestId('chat-response-timeline');
-    await expect(process).toHaveJSProperty('open', false);
+    await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('link', { name: 'View Agent Run' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Continue in SQL workspace' })).toBeVisible();
     await expect(process.getByRole('link')).toHaveCount(0);
@@ -351,18 +406,17 @@ test('chat replays Knowledge activities and the saved final answer after refresh
         .evaluate(element => Boolean(document.querySelector('[data-testid="chat-analysis-process"]')!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING));
     expect(beforeAnswer).toBe(true);
     // Both the persisted activity and the original tool details share this disclosure.
-    await process.locator('summary').first().click();
-    await expandActionGroups(page);
-    await expect(process).toHaveJSProperty('open', true);
+    await process.locator(':scope > button').click();
+    await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByText('Searched Knowledge', { exact: true })).toHaveCount(1);
     await expect(page.getByText('Loaded business definitions', { exact: true })).toHaveCount(1);
     await expect(process.locator('article')).toHaveCount(0);
     await expect(response.locator('[data-tool-name="sqlRunner"]')).toHaveCount(1);
     await expect(response.locator('[data-tool-name="read_asset"]')).toHaveCount(1);
     await expect(response.locator('[data-tool-name="finishAnalysis"]')).toHaveCount(1);
-    const searchBeforeRead = await response.locator('[data-tool-name="search_assets"]').evaluate(element =>
-        Boolean(element.compareDocumentPosition(document.querySelector('[data-tool-name="read_asset"]')!) & Node.DOCUMENT_POSITION_FOLLOWING),
-    );
+    const searchBeforeRead = await response
+        .locator('[data-tool-name="search_assets"]')
+        .evaluate(element => Boolean(element.compareDocumentPosition(document.querySelector('[data-tool-name="read_asset"]')!) & Node.DOCUMENT_POSITION_FOLLOWING));
     expect(searchBeforeRead).toBe(true);
     await response.getByRole('button', { name: /Loaded business definitions/ }).click();
     await expect(response.getByText('Commerce', { exact: true })).toBeVisible();
@@ -378,22 +432,23 @@ test('chat replays Knowledge activities and the saved final answer after refresh
     await expect(page.getByText('Net revenue definition', { exact: true })).toBeVisible();
     await expect(page.getByText('Source revision · revision-1', { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('tool-activity-expanded.png'), fullPage: true });
-    await process.locator('summary').first().click();
-    await expandActionGroups(page);
+    await process.locator(':scope > button').click();
     await expect(page.getByRole('link', { name: 'View Agent Run' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Continue in SQL workspace' })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('chat-analysis.png'), fullPage: true });
     await page.reload();
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
-    await expect(page.getByTestId('chat-analysis-process')).toHaveJSProperty('open', false);
+    await expect(page.getByTestId('chat-analysis-process').locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('link', { name: 'View Agent Run' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Continue in SQL workspace' })).toBeVisible();
     await expect(page.getByText('Read Knowledge source', { exact: true })).not.toBeVisible();
-    await page.getByTestId('chat-analysis-process').locator('summary').first().click();
-    await expandActionGroups(page);
-    expect(await page.getByTestId('chat-response-timeline').locator('[data-tool-name="search_assets"]').evaluate(element =>
-        Boolean(element.compareDocumentPosition(document.querySelector('[data-tool-name="read_asset"]')!) & Node.DOCUMENT_POSITION_FOLLOWING),
-    )).toBe(true);
+    await page.getByTestId('chat-analysis-process').locator(':scope > button').click();
+    expect(
+        await page
+            .getByTestId('chat-response-timeline')
+            .locator('[data-tool-name="search_assets"]')
+            .evaluate(element => Boolean(element.compareDocumentPosition(document.querySelector('[data-tool-name="read_asset"]')!) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    ).toBe(true);
     expect(appErrors.filter(error => !/posthog/i.test(error))).toEqual([]);
 });
 
@@ -402,9 +457,8 @@ test('failed finalization preserves the answer and clearly marks incomplete conc
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
     await expect(page.getByText('Conclusions are not fully saved.', { exact: false })).toBeVisible();
     await expect(page.getByText('No matching Knowledge', { exact: true })).toHaveCount(0);
-    await expect(page.getByTestId('chat-analysis-process')).toHaveJSProperty('open', false);
-    await page.getByTestId('chat-analysis-process').locator('summary').first().click();
-    await expandActionGroups(page);
+    await expect(page.getByTestId('chat-analysis-process').locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
+    await page.getByTestId('chat-analysis-process').locator(':scope > button').click();
     const search = page.getByTestId('chat-response-timeline').locator('[data-tool-name="search_assets"]');
     await expect(search.getByText('Failed', { exact: true })).toBeVisible();
     await search.getByRole('button').click();
@@ -418,10 +472,9 @@ test('historical chats fold tool steps above the final text without requiring a 
     await openAnalysis(page, false, true);
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
     const process = page.getByTestId('chat-analysis-process');
-    await expect(process).toHaveJSProperty('open', false);
+    await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByText('Read Knowledge source', { exact: true })).not.toBeVisible();
-    await process.locator('summary').first().click();
-    await expandActionGroups(page);
+    await process.locator(':scope > button').click();
     await expect(page.getByText('Read Knowledge source', { exact: true })).toBeVisible();
 });
 
@@ -553,15 +606,15 @@ test('running steps remain visible and collapse automatically when the answer fi
     await page.getByRole('textbox').last().fill('Compare the previous two months');
     await page.getByRole('textbox').last().press('Enter');
     const process = page.getByTestId('chat-analysis-process').last();
-    await expect(process).toHaveJSProperty('open', true);
+    await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'true');
     const pending = process.getByTestId('work-response-pending');
     await expect(pending).toContainText('Working for');
-    const spinner = await pending.locator('svg').elementHandle();
+    const spinner = await pending.locator('svg[role=status]').elementHandle();
+    if (!spinner) throw new Error('Missing running indicator');
     await page.evaluate(() => window.dispatchEvent(new Event('start-chat-reply')));
     await expect(page.getByText('Checking the relevant business definitions.', { exact: true })).toBeVisible();
     expect(await spinner.evaluate(node => node.isConnected)).toBe(true);
     await expect(page.getByTestId('work-response-pending')).toHaveCount(1);
-    await expandActionGroups(page);
     const readRow = process.locator('[data-tool-name="read_asset"]');
     await readRow.getByRole('button', { name: /Read Knowledge source/ }).click();
     includeEvent = true;
@@ -571,15 +624,14 @@ test('running steps remain visible and collapse automatically when the answer fi
     finished = true;
     await page.evaluate(() => (window as unknown as { finishControlledAnalysis: () => void }).finishControlledAnalysis());
     await expect(page.getByText('The follow-up analysis is complete.', { exact: true })).toBeVisible();
-    await expect(process).toHaveJSProperty('open', false);
+    await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByText('Checking the relevant business definitions.', { exact: true })).not.toBeVisible();
 });
 
 test('Knowledge no matches and search failure use distinct tool statuses', async ({ page }) => {
     await openAnalysis(page, false, false, { noMatches: true });
     const process = page.getByTestId('chat-analysis-process');
-    await process.locator('summary').first().click();
-    await expandActionGroups(page);
+    await process.locator(':scope > button').click();
     const search = page.getByTestId('chat-response-timeline').locator('[data-tool-name="search_assets"]');
     await expect(search.getByText('No matches', { exact: true })).toBeVisible();
     await search.getByRole('button').click();
@@ -595,13 +647,31 @@ test('local Codex events replay as compact tools and SQL details load on demand'
     await openAnalysis(page, false, false, { serverOnly: true });
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
     const process = page.getByTestId('chat-analysis-process');
-    await process.locator('summary').first().click();
-    await expandActionGroups(page);
-    await expect(process.locator('[data-testid="chat-tool-activity"]')).toHaveCount(6);
+    await process.locator(':scope > button').click();
+    await expect(process.getByTestId('chat-tool-activity')).toHaveCount(6);
+    await expect(process.locator('details, summary')).toHaveCount(0);
+    await expect(process.locator('[data-slot="trace"]').first()).toBeVisible();
+    await page.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: {
+                writeText: async (value: string) => {
+                    document.body.dataset.clipboard = value;
+                },
+            },
+        });
+    });
     expect(snapshotRequests).toBe(0);
     const sql = process.locator('[data-tool-name="sqlRunner"]');
     await sql.getByRole('button', { name: /Query data/ }).click();
     await expect(sql.getByRole('cell', { name: 'January', exact: true })).toBeVisible();
+    const block = sql.getByTestId('trace-sql');
+    const statement = 'SELECT month, revenue FROM monthly';
+    await expect(block.locator('code')).toHaveText(statement);
+    await expect(block.locator('code span[style]').first()).toBeVisible();
+    await block.getByRole('button', { name: 'Copy SQL' }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-clipboard', statement);
+    await expect(block.getByRole('button', { name: 'Copied' })).toBeVisible();
     expect(snapshotRequests).toBeGreaterThan(0);
     const loadedRequests = snapshotRequests;
     await sql.getByRole('button', { name: /Query data/ }).click();
@@ -697,7 +767,7 @@ test('the datasource welcome screen carries attachments into its first turn and 
     await expect(composer.getByText('first.md', { exact: true })).toBeVisible();
 });
 
-async function openSqlCopilot(page: Page, availability: 'ready' | 'missing' | Promise<'ready'> = 'ready') {
+async function openSqlCopilot(page: Page, availability: 'ready' | 'missing' | Promise<'ready'> = 'ready', messages: unknown[] = []) {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
     await page.route('**/api/ai/availability?purpose=default', async route => route.fulfill({ json: { status: await availability, canManage: true } }));
     await page.route('**/api/actions/execute', route => {
@@ -724,7 +794,7 @@ async function openSqlCopilot(page: Page, availability: 'ready' | 'missing' | Pr
     });
     await page.route('**/api/chat/session/copilot*', route => route.fulfill({ json: { code: 0, data: { session: { ...session, id: 'copilot-chat', type: 'copilot' } } } }));
     await page.route('**/api/chat/session/copilot-chat', route =>
-        route.fulfill({ json: { code: 0, data: { session: { ...session, id: 'copilot-chat', type: 'copilot' }, messages: [] } } }),
+        route.fulfill({ json: { code: 0, data: { session: { ...session, id: 'copilot-chat', type: 'copilot' }, messages } } }),
     );
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
@@ -739,6 +809,72 @@ async function openSqlCopilot(page: Page, availability: 'ready' | 'missing' | Pr
     await sessionLoaded;
     return input;
 }
+
+test('SQL Copilot shares the compact schema and query trace with the datasource chat', async ({ page }) => {
+    const sql = 'SELECT COUNT(*) AS orders FROM orders';
+    await openSqlCopilot(page, 'ready', [
+        { id: 'question', role: 'user', parts: [{ type: 'text', text: 'How many orders do we have?' }] },
+        {
+            id: 'reply',
+            role: 'assistant',
+            metadata: { analysisDurationMs: 5300 },
+            parts: [
+                { type: 'tool-exploreSchema', toolCallId: 'schema', state: 'output-available', input: {}, output: { tables: ['orders'] } },
+                {
+                    type: 'tool-sqlRunner',
+                    toolCallId: 'sql',
+                    state: 'output-available',
+                    input: { sql },
+                    output: { type: 'sql-result', ok: true, sql, database: 'main', rowCount: 1, columns: [{ name: 'orders', type: 'number' }], previewRows: [{ orders: 42 }] },
+                },
+                { type: 'text', text: 'There are 42 orders.' },
+            ],
+        },
+    ]);
+    const process = page.getByTestId('chat-analysis-process');
+    const toggle = process.getByRole('button', { name: 'Worked for 5s' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(process.locator('[data-tool-name="exploreSchema"]')).toBeVisible();
+    const query = process.locator('[data-tool-name="sqlRunner"]');
+    await query.getByRole('button', { name: /Query data/ }).click();
+    await expect(query.getByTestId('trace-sql').locator('code')).toHaveText(sql);
+    await expect(query.getByRole('cell', { name: '42', exact: true })).toBeVisible();
+    await expect(query.getByRole('button', { name: 'Replace SQL', exact: true })).toBeVisible();
+    await expect(query.getByRole('button', { name: 'New Tab', exact: true })).toBeVisible();
+    await toggle.click();
+    await expect(page.getByText('There are 42 orders.', { exact: true })).toBeVisible();
+    await expect(query).not.toBeVisible();
+});
+
+test('failed SQL tool parts explain a missing database without exposing raw diagnostics', async ({ page }) => {
+    const sql = 'SELECT id FROM REVINFO';
+    await openSqlCopilot(page, 'ready', [
+        { id: 'q', role: 'user', parts: [{ type: 'text', text: sql }] },
+        {
+            id: 'a',
+            role: 'assistant',
+            metadata: { analysisDurationMs: 2700 },
+            parts: [
+                {
+                    type: 'tool-sqlRunner',
+                    toolCallId: 'db',
+                    state: 'output-error',
+                    input: { sql },
+                    errorText: 'Choose an explicit database from the selected databases, list_databases or the connection default before querying.',
+                },
+                { type: 'text', text: 'The query did not run.' },
+            ],
+        },
+    ]);
+    const process = page.getByTestId('chat-analysis-process');
+    await process.getByRole('button', { name: /Worked for/ }).click();
+    await process.getByRole('button', { name: /Query data/ }).click();
+    await expect(process.getByTestId('trace-sql')).toContainText(sql);
+    await expect(process).toContainText('No database was selected for the query.');
+    await expect(process).not.toContainText('Unknown error');
+    await expect(process.getByText(/list_databases/)).not.toBeVisible();
+});
 
 test('SQL Copilot submits once when Enter is repeated during the AI check', async ({ page }) => {
     let allow!: (status: 'ready') => void;
@@ -886,7 +1022,7 @@ test('a failed conclusion save keeps the later reply visible without repeating t
     const reply = 'The query result is available, but saving the conclusion failed. Please retry in a new turn.';
     await expect(page.getByText(reply, { exact: true })).toBeVisible();
     await expect(page.getByText(answer, { exact: true })).toHaveCount(0);
-    await page.getByTestId('chat-analysis-process').locator('summary').first().click();
+    await page.getByTestId('chat-analysis-process').locator(':scope > button').click();
     await expect(page.locator('[data-tool-name="finishAnalysis"]')).toHaveCount(1);
     await page.getByText(reply, { exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('failed-save-with-answer.png') });
@@ -898,13 +1034,12 @@ test('a failed conclusion save keeps the later reply visible without repeating t
 test('legacy SDK charts stay with the answer when activity collapses and after refresh', async ({ page }, testInfo) => {
     await openAnalysis(page, false, false, { interleaved: true });
     const process = page.getByTestId('chat-analysis-process');
-    await expect(process).toHaveJSProperty('open', false);
-    await process.locator('summary').first().click();
+    await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
+    await process.locator(':scope > button').click();
     const response = page.getByTestId('chat-response-timeline');
     const intro = response.getByText('I will read the business definition before analyzing the results.', { exact: true });
     const update = response.getByText('The definition is confirmed. I will query the data next.', { exact: true });
     await expect(update).toBeVisible();
-    await expandActionGroups(page);
     const order = await response.evaluate(element => {
         const children = [...element.querySelectorAll('[data-testid="chat-tool-group"], p')];
         return children.map(node => node.textContent ?? '');
@@ -921,8 +1056,8 @@ test('legacy SDK charts stay with the answer when activity collapses and after r
         response
             .locator('p, .recharts-wrapper')
             .evaluateAll(nodes => nodes.filter(node => !node.closest('[hidden]')).map(node => (node.matches('.recharts-wrapper') ? 'chart' : (node.textContent ?? ''))));
-    await process.locator('summary').first().click();
-    await expect(process).toHaveJSProperty('open', false);
+    await process.locator(':scope > button').click();
+    await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
     await expect(chart).toBeVisible();
     expect(await chartNode!.evaluate(node => node.isConnected)).toBe(true);
     const collapsedOrder = await visibleOrder();
@@ -930,7 +1065,7 @@ test('legacy SDK charts stay with the answer when activity collapses and after r
     expect(collapsedOrder.findIndex(text => text.includes(answer))).toBeLessThan(collapsedOrder.indexOf('chart'));
     await page.screenshot({ path: testInfo.outputPath('ordered-sdk-process.png'), fullPage: true });
     await page.reload();
-    await expect(page.getByTestId('chat-analysis-process')).toHaveJSProperty('open', false);
+    await expect(page.getByTestId('chat-analysis-process').locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
     await expect(chart).toBeVisible();
     expect(await visibleOrder()).toEqual(collapsedOrder);
@@ -981,37 +1116,37 @@ for (const outcome of ['completed', 'failed', 'aborted'] as const) {
         const organization = new URL(page.url()).pathname.split('/')[1];
         await page.goto(`/${organization}/work?chat=analysis-chat`);
         const process = page.getByTestId('chat-analysis-process');
-        await expect(process).toHaveJSProperty('open', true);
+        await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'true');
         await expect(process.getByText('先读取已有查询结果。', { exact: true })).toBeVisible();
         await expect(process.getByText('结果有 42 条记录，继续检查报告。', { exact: true })).toBeVisible();
-        await expandActionGroups(page);
         await expect(process.locator('[data-tool-name="readArtifact"]')).toHaveCount(1);
         await expect(process.getByTestId('chat-unplaced-activity')).toHaveCount(0);
-        await process.locator('summary').first().click();
+        await process.locator(':scope > button').click();
         const previous = polls;
         await expect.poll(() => polls).toBeGreaterThan(previous);
-        await expect(process).toHaveJSProperty('open', false);
-        await process.locator('summary').first().click();
+        await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
+        await process.locator(':scope > button').click();
         finished = true;
         await expect(page.getByText('已保留分析结果。', { exact: true })).toBeVisible();
-        await expect(process).toHaveJSProperty('open', false);
-        await expect(process.locator('summary').first()).toHaveText('Worked for 1m 21s');
+        // Keep the user's decision to inspect the trace across the final poll.
+        await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'true');
+        await expect(process.locator(':scope > button')).toHaveText('Worked for 1m 21s');
         await expect(page.getByRole('button', { name: /^(Generate report|生成报告)$/i })).toHaveCount(0);
-        await expect(process.getByTestId('chat-tool-group').first().locator('summary').first()).toHaveText(/Read 1 result|阅读 1 个结果/);
+        await expect(process.getByRole('button', { name: /Read query result|读取查询结果/ })).toBeVisible();
         await expect(page.getByText(answer, { exact: true })).toHaveCount(0);
         if (outcome === 'completed') {
-            await process.locator('summary').first().click();
+            await process.locator(':scope > button').click();
             await page.evaluate(() => localStorage.setItem('theme', 'dark'));
             await page.reload();
             await page.setViewportSize({ width: 390, height: 844 });
-            await expect(process).toHaveJSProperty('open', false);
-            await process.locator('summary').first().click();
+            await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
+            await process.locator(':scope > button').click();
             await expect(page.getByText('已保留分析结果。', { exact: true })).toHaveCount(1);
             await page.screenshot({ path: testInfo.outputPath('ordered-local-dark-narrow.png'), fullPage: true });
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         } else {
             await page.reload();
-            await expect(process).toHaveJSProperty('open', false);
+            await expect(process.locator(':scope > button')).toHaveAttribute('aria-expanded', 'false');
             await expect(page.getByText('已保留分析结果。', { exact: true })).toHaveCount(1);
         }
     });
@@ -1034,3 +1169,83 @@ for (const version of ['legacy', 'current'] as const) {
         await expect(page.getByText(answer, { exact: true })).toBeVisible();
     });
 }
+
+test('Copilot resumes in the editor, cancel sends nothing and a legacy database choice starts exactly once', async ({ page }) => {
+    await openSqlCopilot(page, 'ready', [
+        { id: 'q', role: 'user', parts: [{ type: 'text', text: 'Count orders' }] },
+        {
+            id: 'partial',
+            role: 'assistant',
+            parts: [{ type: 'text', text: 'Analysis incomplete' }],
+            metadata: { userMessageId: 'q', completion: { status: 'partial', canContinue: true, completed: [], unfinished: ['RESPONSE_TRUNCATED'] } },
+        },
+    ]);
+    const calls: Array<{ tabId: string; chatId: string; resumeMessageId: string; copilotEnvelope: { meta: { tabId: string } }; messages: unknown[]; restartDatabase?: unknown }> =
+        [];
+    await page.route('**/api/chat', route => {
+        const body = route.request().postDataJSON();
+        calls.push(body);
+        if (!body.restartDatabase)
+            return route.fulfill({
+                status: 409,
+                json: { error: 'CHAT_DATABASE_REQUIRED', choices: [{ name: 'MySQL', connectionId: connection.connection.id, databases: ['sales', 'production'] }] },
+            });
+        return route.fulfill({ contentType: 'text/event-stream', body: 'data: [DONE]\n\n' });
+    });
+    const card = page.getByTestId('chat-completion');
+    await card.getByRole('button', { name: 'View unfinished steps' }).click();
+    await expect(card).toContainText('The model reached its output limit.');
+    const retry = card.getByRole('button', { name: 'Continue unfinished steps' });
+    await retry.click();
+    const dialog = page.getByRole('dialog', { name: 'Choose a database' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Start new analysis' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(calls).toHaveLength(1);
+    await retry.click();
+    await dialog.getByRole('combobox').click();
+    await page.getByRole('option', { name: 'MySQL / sales' }).click();
+    await dialog.getByRole('button', { name: 'Start new analysis' }).click();
+    await expect.poll(() => calls.length).toBe(3);
+    for (const call of calls) {
+        expect(call.tabId).toBe('copilot-editor');
+        expect(call.copilotEnvelope.meta.tabId).toBe(call.tabId);
+        expect(call.chatId).toBe('copilot-chat');
+        expect(call.resumeMessageId).toBe('partial');
+        expect(call.messages).toHaveLength(1);
+    }
+    expect(calls[2].messages[0]).toMatchObject({ role: 'user', parts: [{ type: 'text', text: 'Count orders' }] });
+    expect(calls[2]).toMatchObject({ database: 'sales', mode: 'copilot' });
+    expect(calls[2].restartDatabase).toEqual({ connectionId: connection.connection.id, database: 'sales' });
+});
+
+test('switching sessions hides the previous history immediately and only submits the active question', async ({ page }) => {
+    await openAnalysis(page);
+    const next = { ...session, id: 'chat-b', title: 'Second analysis' };
+    const loaded = Promise.withResolvers<void>();
+    await page.route('**/api/chat/sessions*', route => route.fulfill({ json: { code: 0, data: { sessions: [session, next] } } }));
+    await page.route('**/api/chat/session/chat-b', async route => {
+        await loaded.promise;
+        await route.fulfill({ json: { code: 0, data: { session: next, messages: [{ id: 'history-b', role: 'user', parts: [{ type: 'text', text: 'Original B question' }] }] } } });
+    });
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'View Agent Run' })).toBeVisible();
+    await page.getByText('Second analysis', { exact: true }).click();
+    await expect(page.getByRole('link', { name: 'View Agent Run' })).toHaveCount(0);
+    const composer = page.getByTestId('agent-composer');
+    await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+    loaded.resolve();
+    await expect(page.getByText('Original B question', { exact: true })).toBeVisible();
+    const calls: Array<{ chatId: string; messages: Array<{ parts: Array<{ text: string }> }> }> = [];
+    await page.route('**/api/chat', route => {
+        calls.push(route.request().postDataJSON());
+        return route.fulfill({ contentType: 'text/event-stream', body: 'data: [DONE]\n\n' });
+    });
+    await composer.getByRole('textbox').fill('Question for B');
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(() => calls.length).toBe(1);
+    expect(calls[0].chatId).toBe(next.id);
+    expect(calls[0].messages).toHaveLength(1);
+    expect(calls[0].messages[0].parts[0].text).toBe('Question for B');
+});

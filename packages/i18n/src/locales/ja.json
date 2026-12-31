@@ -35,6 +35,30 @@
         }
     },
     "WorkWrites": {
+        "Trace": {
+            "approveRun": "承認して実行",
+            "statements": "{count} 件のステートメント",
+            "insert": "{table} に挿入",
+            "update": "{table} を更新",
+            "delete": "{table} から削除",
+            "insertSuccess": "{table} に {count} 行を挿入しました",
+            "updateSuccess": "{table} の {count} 行を更新しました",
+            "deleteSuccess": "{table} から {count} 行を削除しました",
+            "insertFailed": "{table} への挿入に失敗しました",
+            "updateFailed": "{table} の更新に失敗しました",
+            "deleteFailed": "{table} からの削除に失敗しました",
+            "insertRejected": "{table} への挿入を拒否しました",
+            "updateRejected": "{table} の更新を拒否しました",
+            "deleteRejected": "{table} からの削除を拒否しました",
+            "partialSuccess": "一部完了",
+            "unknown": "書き込み結果が不明です",
+            "viewSql": "SQL を表示",
+            "hideSql": "SQL を隠す",
+            "edit": "元のリクエストを編集",
+            "once": "今回のみ承認が必要です",
+            "cancel": "編集をキャンセル",
+            "expires": "承認の有効期限は 15 分です。"
+        },
         "why": "理由を確認",
         "workspaceActions": "完全アクセスでは、許可されたワークスペース操作に承認は不要です。データベースへの書き込みには、対象の書き込み権限の確認が必要です。",
         "studioChange": "データソースの変更",
@@ -3619,7 +3643,11 @@
             }
         },
         "Chat": {
+            "ApprovalSubmitted": "承認を申請しました。申請時点では書き込まれていません。Work のカードで状態を確認してください。",
             "Errors": {
+                "WriteRetryUnavailable": "このリクエストは再送できません。書き込み権限とデータソースを確認してください。",
+                "ApprovalNotSubmitted": "このターンの承認申請を確認できませんでした。再申請の前にデータソース、書き込み権限、実際のデータを確認してください。",
+                "TextToolCall": "モデルがツール呼び出しをテキストで返したため、Dory はこの呼び出しを実行しませんでした。完了した手順を確認してから続けてください。",
                 "Gateway": {
                     "quota": "ゲートウェイの利用枠を使い切りました。",
                     "access-denied": "ゲートウェイの認証情報とモデルのアクセス権を確認してください。",
@@ -6102,10 +6130,12 @@
                 "SearchFiles": "ファイルを {count} 回検索"
             },
             "ToolErrors": {
+                "InvalidQuery": "SQL の構文と、選択したデータベースのテーブル名・列名を確認してください。",
                 "ACCESS_DENIED": "選択したリソースは利用できないか、アクセス権がありません。利用可能なデータを選択してください。",
                 "SOURCE_UNAVAILABLE": "元のデータを再読み込みするか、再アップロードしてください。",
                 "EVIDENCE_REQUIRED": "関連するクエリ結果を選択するか、元のデータを再照会してください。",
                 "REPORT_CONFLICT": "最新のレポートを読み込み、変更を反映してください。",
+                "DATABASE_REQUIRED": "クエリのデータベースが指定されていません。データベースを指定するか、テーブル名にデータベース名を付けてください。",
                 "INVALID_FIELDS": "グラフのフィールドや数値を修正してください。",
                 "EMPTY_RESULT": "クエリ結果にグラフ化できるデータがありません。",
                 "TRANSIENT": "一時的なエラーです。現在の状態を確認してから再試行してください。",
@@ -6124,17 +6154,27 @@
                 "details": "未完了の手順を確認",
                 "viewReport": "レポートを見る",
                 "continue": "未完了の手順を再開",
+                "historyOmitted": "確認できない過去のツール記録を今回の分析から除外しました。",
                 "reasons": {
                     "ACCESS_DENIED": "選択したリソースは利用できないか、アクセス権がありません。利用可能なデータを選択してください。",
                     "SOURCE_UNAVAILABLE": "元のデータを再読み込みするか、再アップロードしてください。",
                     "EVIDENCE_REQUIRED": "関連するクエリ結果を選択するか、元のデータを再照会してください。",
                     "REPORT_CONFLICT": "最新のレポートを読み込み、変更を反映してください。",
+                    "DATABASE_REQUIRED": "クエリのデータベースが指定されていません。データベースを指定するか、テーブル名にデータベース名を付けてください。",
                     "INVALID_FIELDS": "グラフのフィールドや数値を修正してください。",
                     "EMPTY_RESULT": "クエリ結果にグラフ化できるデータがありません。",
                     "TRANSIENT": "一時的なエラーです。現在の状態を確認してから再試行してください。",
                     "TOOL_FAILED": "一部の手順が失敗しました。完了した結果は保持されています。",
                     "REPORT_NOT_SAVED": "今回のレポート変更は保存されていません。",
                     "CHART_NOT_CREATED": "依頼されたグラフは作成されていません。",
+                    "RESPONSE_TRUNCATED": "モデルの出力上限に達しました。",
+                    "CONTENT_FILTERED": "プロバイダーが回答をフィルタリングしました。",
+                    "TEXT_TOOL_CALL": "ツール呼び出しの代わりにテキストが返されました。このテキストは実行されていません。",
+                    "APPROVAL_NOT_SUBMITTED": "承認申請を確認できませんでした。再申請の前にデータを確認してください。",
+                    "APPROVAL_REJECTED": "変更は拒否されました。",
+                    "APPROVAL_EXPIRED": "承認期限が切れました。変更内容を再確認してください。",
+                    "APPROVAL_PENDING": "このターンで承認を申請しました。最新の状態は Work のカードで確認してください。",
+                    "WRITE_UNCONFIRMED": "先に Work で書き込みの状態を確認してください。",
                     "EXECUTION_INTERRUPTED": "未完了の手順を残して処理が停止しました。"
                 }
             },
@@ -6314,6 +6354,18 @@
             "Description": "このチームの SQL クエリ監査レコード。"
         },
         "Ai": {
+            "Capabilities": {
+                "Notice": "合成データでモデルを最大5回呼び出します。プロバイダーの料金が発生する場合があります。",
+                "Connectivity": "接続",
+                "Text": "テキスト",
+                "Stream": "ストリーミング",
+                "Tools": "ツールの呼び出しと応答",
+                "Structured": "構造化出力",
+                "Passed": "成功",
+                "Failed": "失敗",
+                "Unknown": "未確認",
+                "Partial": "一部の機能が未確認か、テストに失敗しました。このまま設定を保存できます。"
+            },
             "Retrieval": {
                 "Title": "検索モデル",
                 "Hint": "ここに追加するモデルは同じエンドポイントと API キーを使用します。次元数を空欄にすると、モデルの既定値が使用されます。",
@@ -7395,6 +7447,13 @@
                 "result": "結果 {count} 件"
             },
             "ChartNotReady": "グラフを読み込み中か、書き出せる保存済みデータがありません。"
+        },
+        "RestartDatabase": {
+            "Title": "データベースを選び直す",
+            "Description": "元のデータベースを確認できません。選択すると、以前の結果や書き込み承認を使わずに元の質問を再分析します。",
+            "Empty": "利用可能なデータベースがありません。接続と権限を確認してください。",
+            "Cancel": "キャンセル",
+            "Restart": "再分析する"
         },
         "ContinueUnfinished": "未完了の手順を再開",
         "Export": "エクスポート",

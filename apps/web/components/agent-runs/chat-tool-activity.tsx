@@ -11,12 +11,15 @@ import { AppliedKnowledgeList } from '@/components/knowledge-citations';
 import { querySnapshotOptions } from '@/lib/agent-runs/query-snapshot';
 import { getAgentActivityTitleKey, type AgentRunEventLike } from '@/lib/agent-runs/summary';
 import { DelayedLoader } from '@/components/ui/delayed-loader';
-import { SqlResultBody, SqlStatementBlock } from '@/components/@dory/ui/ai/sql-result';
+import { SqlResultBody } from '@/components/@dory/ui/ai/sql-result';
 import type { SqlResultBodyProps } from '@/components/@dory/ui/ai/sql-result/type';
 import { Tool, ToolContent, ToolHeader } from '@/components/ai-elements/tool';
 
 import { EditWorkQuery } from '@/components/work-documents/sql-handoff';
+import { isChatWriteTool } from '@dory/shared/types/chat-checkpoints';
+import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceLine, TraceTitle } from '@/registry/new-york-v4/ui/trace';
 import { ChatToolError } from './chat-tool-error';
+import { TraceSql } from './trace-sql';
 
 export type ChatMessageToolRow = ChatMessageTool & {
     title?: string;
@@ -33,7 +36,7 @@ type SqlActions = {
     onManualExecute?: SqlResultBodyProps['onManualExecute'];
 };
 
-export function SavedSqlDetail({ workId, sessionId, open, onCopySql, onManualExecute }: SqlActions & { workId: string; sessionId: string; open: boolean }) {
+export function SavedSqlDetail({ workId, sessionId, open, onManualExecute }: SqlActions & { workId: string; sessionId: string; open: boolean }) {
     const t = useTranslations('AgentRuns');
     const { organization } = useParams<{ organization: string }>();
     const {
@@ -60,7 +63,7 @@ export function SavedSqlDetail({ workId, sessionId, open, onCopySql, onManualExe
     const rows = (data.results[0] ?? []).filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object' && !Array.isArray(row)));
     return (
         <div className="space-y-3">
-            <SqlStatementBlock sql={data.session.sqlText} onCopy={onCopySql} />
+            <TraceSql sql={data.session.sqlText} />
             <AppliedKnowledgeList
                 citations={snapshot?.appliedKnowledge?.filter(
                     item => item.sessionId === sessionId && data.queryResultSets.some(set => set.setIndex === item.setIndex && set.resultSetId === item.resultSetId),
@@ -221,6 +224,29 @@ export function getChatToolActivityTitle(activity: ChatToolActivity<ChatMessageT
             : (activity.message?.title ?? (key ? t(`Timeline.Titles.${key}`) : t('Chat.Tools.RunTool', { name: activity.toolName.replace(/^dory_/, '').replaceAll('_', ' ') })));
 }
 
+function RawToolDetails({ activity }: { activity: ChatToolActivity<ChatMessageToolRow> }) {
+    const t = useTranslations('AgentRuns');
+    const [open, setOpen] = useState(false);
+    const { events, message } = activity;
+    if (isChatWriteTool(activity.toolName) || (!events.length && message?.input == null && message?.output == null && !message?.errorText)) return null;
+    return (
+        <TraceCollapsible open={open} onOpenChange={setOpen}>
+            <TraceCollapsibleTrigger>
+                <TraceLine className="text-xs">
+                    <TraceTitle>{t('Timeline.ShowRawDetails')}</TraceTitle>
+                </TraceLine>
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+                {open && (
+                    <pre className="max-h-56 overflow-auto whitespace-pre-wrap text-xs">
+                        {JSON.stringify(events.length ? events : { input: message?.input, output: message?.output, error: message?.errorText }, null, 2)}
+                    </pre>
+                )}
+            </TraceCollapsibleContent>
+        </TraceCollapsible>
+    );
+}
+
 function ChatToolActivityRow({ activity, workId, ended, ...actions }: SqlActions & { activity: ChatToolActivity<ChatMessageToolRow>; workId?: string; ended: boolean }) {
     const t = useTranslations('AgentRuns');
     const [open, setOpen] = useState(false);
@@ -241,15 +267,15 @@ function ChatToolActivityRow({ activity, workId, ended, ...actions }: SqlActions
               ? 'Completed'
               : 'Running';
     return (
-        <Tool
-            open={open}
-            onOpenChange={setOpen}
-            className="mb-0 border-0 shadow-none"
-            data-testid="chat-tool-activity"
-            data-tool-name={activity.toolName}
-            data-activity-id={activity.id}
-        >
-            <ToolHeader type="dynamic-tool" toolName={activity.toolName} title={title} state={interrupted ? 'output-error' : state} statusLabel={t(`Chat.ToolStatus.${label}`)} />
+        <Tool open={open} onOpenChange={setOpen} className="mb-0" data-testid="chat-tool-activity" data-tool-name={activity.toolName} data-activity-id={activity.id}>
+            <ToolHeader
+                type="dynamic-tool"
+                toolName={activity.toolName}
+                title={title}
+                state={interrupted ? 'output-error' : state}
+                statusLabel={t(`Chat.ToolStatus.${label}`)}
+                hideStatusLabel={label === 'Completed' || label === 'Running'}
+            />
             <ToolContent>
                 <div className="space-y-3 pb-2 text-sm">
                     {interrupted ? (
@@ -262,12 +288,7 @@ function ChatToolActivityRow({ activity, workId, ended, ...actions }: SqlActions
                     {messageHasDetails && !interrupted && activity.toolName === 'sqlRunner' && workId && typeof querySession === 'string' && (
                         <EditWorkQuery workId={workId} sessionId={querySession} open={open} />
                     )}
-                    <details className="text-xs text-muted-foreground">
-                        <summary className="cursor-pointer">{t('Timeline.ShowRawDetails')}</summary>
-                        <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-md bg-muted/50 p-2">
-                            {JSON.stringify(activity.events.length ? activity.events : { input: message?.input, output: message?.output, error: message?.errorText }, null, 2)}
-                        </pre>
-                    </details>
+                    <RawToolDetails activity={activity} />
                 </div>
             </ToolContent>
         </Tool>
@@ -284,10 +305,10 @@ export function ChatToolActivityList({
 }: SqlActions & { activities?: ChatToolActivity<ChatMessageToolRow>[]; events?: AgentRunEventLike[]; tools: ChatMessageToolRow[]; workId?: string; ended?: boolean }) {
     const rows = activities ?? mergeChatToolActivities(events, tools);
     return (
-        <div className="space-y-1">
+        <Trace className="gap-1" data-testid="chat-tool-group">
             {rows.map(activity => (
                 <ChatToolActivityRow key={activity.id} activity={activity} workId={workId} ended={ended} {...actions} />
             ))}
-        </div>
+        </Trace>
     );
 }

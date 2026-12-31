@@ -31,3 +31,13 @@ buildSync({
     external: ['electron'],
     banner: { js: "import {createRequire as __createRequire} from 'node:module'; import {fileURLToPath as __fileURLToPath} from 'node:url'; import {dirname as __pathDirname} from 'node:path'; const require = __createRequire(import.meta.url); const __filename = __fileURLToPath(import.meta.url); const __dirname = __pathDirname(__filename);" },
 });
+
+// The runtime owner runs before the Next server and must not require the monorepo.
+buildSync({
+    entryPoints: [join(__dirname, '../main/local-runtime.ts')],
+    outfile: join(__dirname, '../dist-electron/main/local-runtime.js'),
+    platform: 'node',
+    format: 'esm',
+    target: 'node22',
+    bundle: true,
+});

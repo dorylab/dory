@@ -1,9 +1,8 @@
-import { generateText } from '@/lib/ai/gateway';
+import { generateStructuredJson } from '@/lib/ai/structured-output';
 
 import type { NextRequest } from 'next/server';
-import { cleanJson } from '../../core/clean-json';
-import { buildColumnTaggingPrompt, normalizeAIResult } from '../../core/column-tagging';
-import { ColumnInput, SchemaTag, SchemaTagResponse } from '@dory/shared';
+import { buildColumnTaggingPrompt, normalizeAIResult, schemaTagSchema } from '../../core/column-tagging';
+import { ColumnInput, SchemaTag } from '@dory/shared';
 import { resolveAiLanguageModel } from '@/lib/ai/execution/resolver';
 import { compileSystemPrompt } from '@/lib/ai/model/compile-system';
 
@@ -25,20 +24,7 @@ type GetColumnTagsOptions = {
 };
 
 export async function getColumnTags(options: GetColumnTagsOptions) {
-    const {
-        organizationId,
-        userId,
-        req,
-        columns,
-        dbType,
-        database,
-        table,
-        locale,
-        model,
-        feature = 'column_tagging',
-        promptVersion = 1,
-        algoVersion,
-    } = options;
+    const { organizationId, userId, req, columns, dbType, database, table, locale, model, feature = 'column_tagging', promptVersion = 1, algoVersion } = options;
 
     if (!columns.length) {
         return {
@@ -64,7 +50,9 @@ export async function getColumnTags(options: GetColumnTagsOptions) {
 
     const prompt = buildColumnTaggingPrompt({ columns, dbType, database, table, locale });
 
-    const { text } = await generateText({
+    const parsed = await generateStructuredJson({
+        schema: schemaTagSchema,
+        abortSignal: req?.signal,
         model: chatModel,
         instructions: systemPrompt,
         prompt,
@@ -82,17 +70,9 @@ export async function getColumnTags(options: GetColumnTagsOptions) {
         },
     });
 
-    const cleaned = cleanJson(text);
-    let parsed: SchemaTagResponse | null = null;
-    try {
-        parsed = JSON.parse(cleaned) as SchemaTagResponse;
-    } catch {
-        console.error('[getColumnTags] parse failed.');
-    }
-
     return {
         columns: normalizeAIResult(columns, parsed, locale),
-        raw: parsed?.raw ?? cleaned,
+        raw: JSON.stringify(parsed),
         fromCache: false,
     };
 }

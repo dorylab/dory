@@ -1,10 +1,11 @@
 import type { GuestAuthorization } from '../desktop-guest-store';
 import 'server-only';
 
+import { APICallError } from '@ai-sdk/provider';
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4GenerateResult, LanguageModelV4StreamPart, LanguageModelV4StreamResult } from '@ai-sdk/provider';
 import { cloudRequestSignal } from '../execution/cloud-route-proxy';
 import { guestToolPreview } from '../guest-tool-preview';
-import { modelErrorDetails } from '../model-errors';
+import { modelCallError } from '../model-errors';
 import { cloudflareProxyOptions } from '../model/cloudflare-compat';
 import type { ModelRole } from '@/lib/ai/model/types';
 
@@ -32,24 +33,19 @@ function withoutAbortSignal(options: LanguageModelV4CallOptions): Omit<LanguageM
     return rest;
 }
 
-function cloudError(value: unknown) {
-    const details = modelErrorDetails(value);
-    return Object.assign(new Error(details.message), details);
-}
-
-function parsePart(data: string): LanguageModelV4StreamPart {
+function parsePart(data: string, allowRetry: boolean): LanguageModelV4StreamPart {
     const part = JSON.parse(data) as LanguageModelV4StreamPart;
-    return part.type === 'error' ? { ...part, error: cloudError(part.error) } : part;
+    return part.type === 'error' ? { ...part, error: modelCallError(part.error, '/api/ai/model/stream', allowRetry) } : part;
 }
 
-function parseSseJsonStream(stream: ReadableStream<Uint8Array>) {
+function parseSseJsonStream(stream: ReadableStream<Uint8Array>, allowRetry: boolean) {
     const decoder = new TextDecoder();
     let buffer = '';
 
     return stream.pipeThrough(
         new TransformStream<Uint8Array, LanguageModelV4StreamPart>({
             transform(chunk, controller) {
-                buffer += decoder.decode(chunk, { stream: true });
+                buffer = (buffer + decoder.decode(chunk, { stream: true })).replace(/\r\n/g, '\n');
 
                 while (true) {
                     const index = buffer.indexOf('\n\n');
@@ -62,7 +58,7 @@ function parseSseJsonStream(stream: ReadableStream<Uint8Array>) {
                         if (!line.startsWith('data:')) continue;
                         const data = line.slice(5).trim();
                         if (!data || data === '[DONE]') continue;
-                        controller.enqueue(parsePart(data));
+                        controller.enqueue(parsePart(data, allowRetry));
                     }
                 }
             },
@@ -75,24 +71,28 @@ function parseSseJsonStream(stream: ReadableStream<Uint8Array>) {
                     .filter(data => data && data !== '[DONE]');
 
                 for (const data of dataLines) {
-                    controller.enqueue(parsePart(data));
+                    controller.enqueue(parsePart(data, allowRetry));
                 }
             },
         }),
     );
 }
 
-async function assertOk(response: Response) {
+async function assertOk(response: Response, path: string, allowRetry: boolean) {
     if (response.ok) return;
 
     const text = await response.text().catch(() => '');
-    throw cloudError({
-        message: text || `Cloud model request failed with ${response.status}`,
-        responseBody: text,
-        statusCode: response.status,
-        code: response.headers.get('x-dory-model-error-code'),
-        responseHeaders: response.headers,
-    });
+    throw modelCallError(
+        {
+            message: text || `Cloud model request failed with ${response.status}`,
+            responseBody: text,
+            statusCode: response.status,
+            code: response.headers.get('x-dory-model-error-code'),
+            responseHeaders: response.headers,
+        },
+        path,
+        allowRetry,
+    );
 }
 
 export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguageModelOptions): LanguageModelV4 {
@@ -109,6 +109,7 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
         headers.set('content-type', 'application/json');
 
         const forwarded = withoutAbortSignal(callOptions);
+        const requestSignal = cloudRequestSignal(options.consentSignal, signal);
         return fetch(path, {
             method: 'POST',
             redirect: 'error',
@@ -123,7 +124,15 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
                         ? cloudflareProxyOptions(options.model, forwarded)
                         : forwarded,
             }),
-            signal: cloudRequestSignal(options.consentSignal, signal),
+            signal: requestSignal,
+        }).catch((error: unknown) => {
+            // A disconnected POST may have already reached the deployment. Only replay connection setup failures.
+            requestSignal?.throwIfAborted();
+            const cause = error instanceof TypeError ? error.cause : undefined;
+            if (cause && typeof cause === 'object' && 'code' in cause && ['EAI_AGAIN', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT'].includes(String(cause.code))) {
+                throw new APICallError({ message: 'Cloud model connection failed', url: new URL(path).pathname, requestBodyValues: undefined, isRetryable: true });
+            }
+            throw error;
         });
     }
 
@@ -134,16 +143,16 @@ export function createDoryCloudProxyLanguageModel(options: DoryCloudProxyLanguag
         supportedUrls: {},
         async doGenerate(callOptions): Promise<LanguageModelV4GenerateResult> {
             const response = await post(generateUrl, callOptions, callOptions.abortSignal);
-            await assertOk(response);
+            await assertOk(response, '/api/ai/model/generate', !options.guestAuth);
             return (await response.json()) as LanguageModelV4GenerateResult;
         },
         async doStream(callOptions): Promise<LanguageModelV4StreamResult> {
             const response = await post(streamUrl, callOptions, callOptions.abortSignal);
-            await assertOk(response);
+            await assertOk(response, '/api/ai/model/stream', !options.guestAuth);
 
             if (!response.body) throw new Error('Empty cloud model stream.');
             return {
-                stream: parseSseJsonStream(response.body),
+                stream: parseSseJsonStream(response.body, !options.guestAuth),
                 response: {
                     headers: headersToObject(response.headers),
                 },

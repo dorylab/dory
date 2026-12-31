@@ -3,6 +3,7 @@
 import { DelayedLoader } from '@/components/ui/delayed-loader';
 import { useSettingsModal } from '../settings-viewport';
 import type { RetrievalProviderModel } from '@dory/database/postgres/schemas/organization-ai-providers';
+import type { ProviderCapabilities } from '@/lib/server/organization-ai-providers/test-provider';
 import { RetrievalModelSettings, newRetrievalModel, type RetrievalTestResult } from './retrieval-model-settings';
 import { Switch } from '@/registry/new-york-v4/ui/switch';
 import { useGuestAi } from '@/components/guest-ai';
@@ -180,7 +181,9 @@ async function createOrganizationProvider(input: ProviderFormInput): Promise<AiP
     return parseAppResponse<AiProvidersPayload>(response);
 }
 
-async function testOrganizationProvider(input: ProviderFormInput & { providerId?: string; retrieval?: RetrievalProviderModel }): Promise<RetrievalTestResult & { ok: true }> {
+type ProviderTestResult = RetrievalTestResult & { ok: boolean; capabilities?: ProviderCapabilities };
+
+async function testOrganizationProvider(input: ProviderFormInput & { providerId?: string; retrieval?: RetrievalProviderModel }): Promise<ProviderTestResult> {
     const response = await fetch('/api/organization/ai-providers/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -194,7 +197,7 @@ async function testOrganizationProvider(input: ProviderFormInput & { providerId?
             apiKey: input.apiKey || null,
         }),
     });
-    return parseAppResponse<RetrievalTestResult & { ok: true }>(response);
+    return parseAppResponse<ProviderTestResult>(response);
 }
 
 async function patchProvider(providerId: string, body: Record<string, unknown>): Promise<AiProvidersPayload> {
@@ -1019,8 +1022,9 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
 
     const testMutation = useMutation({
         mutationFn: testOrganizationProvider,
-        onSuccess: () => {
-            toast.success(t('Toasts.TestSucceeded'));
+        onSuccess: ({ capabilities }) => {
+            if (capabilities && Object.values(capabilities).every(status => status === 'Passed')) toast.success(t('Toasts.TestSucceeded'));
+            else if (!capabilities) toast.warning(t('Capabilities.Partial'));
         },
         onError: error => {
             toast.error(error instanceof Error ? error.message : t('Toasts.TestFailed'));
@@ -1097,6 +1101,16 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
     });
 
     const isSaving = createMutation.isPending || patchMutation.isPending || deleteMutation.isPending || Boolean(localAgentActionId) || formIsSaving;
+    const tested = testMutation.variables;
+    const capabilities =
+        tested &&
+        tested.providerId === editingProvider?.id &&
+        tested.model === form.model.trim() &&
+        tested.provider === form.provider &&
+        tested.baseUrl === form.baseUrl.trim() &&
+        tested.apiKey === form.apiKey.trim()
+            ? testMutation.data?.capabilities
+            : undefined;
     const isTestingProvider = testMutation.isPending;
     const isFormBusy = isSaving || isTestingProvider;
 
@@ -1156,6 +1170,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
     }
 
     function openAddForm(input?: Partial<ProviderFormInput>) {
+        testMutation.reset();
         setFormMode({ type: 'add' });
         setForm({
             ...createDefaultForm(),
@@ -1173,6 +1188,7 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
     }
 
     function openEditForm(row: AiProviderRow) {
+        testMutation.reset();
         const provider = normalizeProvider(row.provider);
         setFormMode({ type: 'edit', providerId: row.id });
         setForm({
@@ -1583,6 +1599,24 @@ export default function AISettingsPageClient({ initialRuntime = null }: AISettin
                             onChange={models => setForm(current => ({ ...current, retrievalModels: models }))}
                             onTest={retrieval => testOrganizationProvider({ ...form, providerId: editingProvider?.id, retrieval })}
                         />
+                    ) : null}
+                    {!form.chatDisabled ? (
+                        <div className="space-y-2 text-xs text-muted-foreground" aria-live="polite">
+                            <p>{t('Capabilities.Notice')}</p>
+                            {capabilities && Object.values(capabilities).some(status => status !== 'Passed') ? (
+                                <p className="text-foreground">{t('Capabilities.Partial')}</p>
+                            ) : null}
+                            {capabilities ? (
+                                <dl className="grid gap-1 sm:grid-cols-2">
+                                    {(['Connectivity', 'Text', 'Stream', 'Tools', 'Structured'] as const).map(key => (
+                                        <div key={key} className="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5">
+                                            <dt>{t(`Capabilities.${key}`)}</dt>
+                                            <dd className={capabilities[key] === 'Failed' ? 'text-destructive' : 'text-foreground'}>{t(`Capabilities.${capabilities[key]}`)}</dd>
+                                        </div>
+                                    ))}
+                                </dl>
+                            ) : null}
+                        </div>
                     ) : null}
                     <DialogFooter className="sm:justify-between">
                         {form.chatDisabled ? (

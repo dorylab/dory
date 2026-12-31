@@ -16,7 +16,7 @@ export async function generateAgentWorkTitle(db: DBService, owner: WorkTitleOwne
         const execution = await resolveModel();
         const result = await generateText({
             model: execution.model,
-            instructions: `Name the work requested by the user. ${workLanguageInstruction(locale)} Return only a concise task title. Do not answer the request. No quotes, Markdown, data source details or explanation. Maximum 40 characters.`,
+            instructions: `Name the work requested by the user. ${workLanguageInstruction(locale)} Return only a concise task title. Do not answer the request. Omit approval and execution status, quotes, Markdown, data source details and explanations. Maximum 40 characters.`,
             prompt: prompt.slice(0, 2000),
             maxOutputTokens: 512,
             abortSignal: AbortSignal.timeout(60_000),

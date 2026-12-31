@@ -9,6 +9,7 @@ import { resolveAgentWorkspaceTarget } from '@/lib/agent-runs/workspace-url';
 import { resolveCurrentOrganizationId } from '@/lib/auth/current-organization';
 import { getSessionFromRequest } from '@/lib/auth/session';
 import { canReadWork, resolveOrganizationAccess } from '@/lib/server/authz';
+import { displayWorkTitle } from '@/lib/work-documents/work-title';
 import { parseWorkRevision } from '@/lib/work-documents/revision';
 import { getApiLocale } from '@/app/api/utils/i18n';
 import { workDraftSchema } from '@/lib/work-documents/schema';
@@ -139,7 +140,7 @@ export async function dataAgentHttp(req: NextRequest) {
                 .map(model => ({ id: model.id, name: model.name, connectionIds: model.dataSources.map(source => source.connectionId) })),
             sessions: sessions.map(item => ({
                 id: item.id,
-                title: item.title,
+                title: displayWorkTitle(item),
                 type: item.type,
                 connectionId: item.connectionId,
                 activeDatabase: item.activeDatabase,

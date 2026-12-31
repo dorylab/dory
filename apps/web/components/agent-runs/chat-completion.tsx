@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
 import { workRequest } from '@/lib/work-documents/client';
+import { TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from '@/registry/new-york-v4/ui/trace';
 import { Button } from '@/registry/new-york-v4/ui/button';
 
 export function ChatCompletionCard({
@@ -52,14 +53,16 @@ export function ChatCompletionCard({
                 </p>
             )}
             {completion.unfinished.length > 0 && (
-                <details>
-                    <summary className="cursor-pointer rounded-sm text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring">{t('details')}</summary>
-                    <ul className="mt-2 list-inside list-disc space-y-1">
-                        {completion.unfinished.map(code => (
-                            <li key={code}>{t(`reasons.${code}`)}</li>
-                        ))}
-                    </ul>
-                </details>
+                <TraceCollapsible>
+                    <TraceCollapsibleTrigger>{t('details')}</TraceCollapsibleTrigger>
+                    <TraceCollapsibleContent>
+                        <ul className="mt-2 list-inside list-disc space-y-1">
+                            {completion.unfinished.map(code => (
+                                <li key={code}>{t(`reasons.${code}`)}</li>
+                            ))}
+                        </ul>
+                    </TraceCollapsibleContent>
+                </TraceCollapsible>
             )}
             <div className="flex flex-wrap gap-2">
                 {completion.report?.documentId && onOpenReport && (

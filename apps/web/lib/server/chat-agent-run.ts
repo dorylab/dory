@@ -1,4 +1,5 @@
 import type { DBService } from '@dory/database';
+import { interruptionCode } from '@/lib/ai/chat-response-state';
 import type { ChatCompletion } from '@dory/shared/types/chat-completion';
 import type { AnalysisScope } from '@dory/shared/types/work-document';
 
@@ -40,10 +41,23 @@ export function createChatAgentRunLifecycle(options: {
         if (finishPromise) return finishPromise;
         if (!workPromise) return Promise.resolve();
 
+        // A successful handoff to the approval UI ends the model turn. Marking
+        // the run as failed would invalidate its one-time approval immediately.
+        const awaitingApproval =
+            completion?.status === 'partial' &&
+            completion.unfinished.includes('APPROVAL_PENDING') &&
+            !completion.unfinished.some(code =>
+                ['EXECUTION_INTERRUPTED', 'RESPONSE_TRUNCATED', 'CONTENT_FILTERED', 'TEXT_TOOL_CALL', 'WRITE_UNCONFIRMED', 'ACCESS_DENIED'].includes(code),
+            );
         const outcome =
             event.isAborted || options.signal.aborted || event.outcome?.status === 'aborted' || completion?.status === 'aborted'
                 ? 'aborted'
-                : hasError || completion?.status === 'failed' || event.outcome?.status === 'failed' || event.finishReason === 'error'
+                : hasError ||
+                    interruptionCode(event.finishReason) ||
+                    (completion?.status === 'partial' && !awaitingApproval) ||
+                    completion?.status === 'failed' ||
+                    event.outcome?.status === 'failed' ||
+                    event.finishReason === 'error'
                   ? 'failed'
                   : event.outcome?.status === 'completed' || (event.finishReason && event.finishReason !== 'unknown' && event.finishReason !== 'other')
                     ? 'completed'

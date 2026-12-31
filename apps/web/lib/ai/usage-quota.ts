@@ -86,8 +86,8 @@ async function resolveUserEmail(userId?: string | null): Promise<string | null> 
         const db = await getClient();
         const [row] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId)).limit(1);
         return row?.email ?? null;
-    } catch (error) {
-        console.error('[ai][quota] failed to resolve user email', error);
+    } catch {
+        console.error('[ai][quota] failed to resolve user email');
         return null;
     }
 }

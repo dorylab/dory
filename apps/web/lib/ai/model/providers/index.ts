@@ -1,4 +1,6 @@
-import type { LanguageModelV4 } from '@ai-sdk/provider';
+import { APICallError, type LanguageModelV4, type LanguageModelV4StreamPart } from '@ai-sdk/provider';
+import { wrapLanguageModel } from 'ai';
+import { modelCallError, modelErrorKind } from '../../model-errors';
 import { getDefaultAiProviderBaseUrl, isAiProviderModelAllowed } from '@dory/ee/ai/provider-options';
 import { createAnthropicProvider } from './anthropic';
 import { createQwenProvider } from './qwen';
@@ -49,6 +51,44 @@ const providerFactories: Record<string, (options?: ProviderFactoryOptions) => Ch
     'cloudflare-gateway': options => createCloudflareGatewayProvider(withRequiredKeyOptions(options)),
 };
 
+// SDK adapters normally mark every 429 retryable, including hard billing limits.
+function classifyProviderError(error: unknown) {
+    if (!APICallError.isInstance(error) || !error.isRetryable) return error;
+    const kind = modelErrorKind(error);
+    return kind && kind !== 'rate-limit' ? modelCallError(error, 'provider', false) : error;
+}
+
+function withRetryPolicy(model: LanguageModelV4) {
+    return wrapLanguageModel({
+        model,
+        middleware: {
+            specificationVersion: 'v4',
+            async wrapGenerate({ doGenerate }) {
+                try {
+                    return await doGenerate();
+                } catch (error) {
+                    throw classifyProviderError(error);
+                }
+            },
+            async wrapStream({ doStream }) {
+                try {
+                    const result = await doStream();
+                    const stream = result.stream.pipeThrough(
+                        new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
+                            transform(part, controller) {
+                                controller.enqueue(part.type === 'error' ? { ...part, error: classifyProviderError(part.error) } : part);
+                            },
+                        }),
+                    );
+                    return { ...result, stream };
+                } catch (error) {
+                    throw classifyProviderError(error);
+                }
+            },
+        },
+    });
+}
+
 const providerCache = new Map<string, ChatProvider>();
 
 function getProvider(providerKey: string): ChatProvider {
@@ -93,13 +133,13 @@ function resolveProviderAndModel(modelName: string) {
  * Create chatModel in one place
  */
 export function getDeploymentChatModel(provider: string, modelId: string) {
-    return getProvider(provider).chatModel(modelId);
+    return withRetryPolicy(getProvider(provider).chatModel(modelId));
 }
 
 export function getChatModel(modelName: string) {
     const { providerKey, model } = resolveProviderAndModel(modelName);
     const provider = getProvider(providerKey);
-    return provider.chatModel(model);
+    return withRetryPolicy(provider.chatModel(model));
 }
 
 export function getChatModelForProviderConfig(options: {
@@ -125,5 +165,5 @@ export function getChatModelForProviderConfig(options: {
         organizationId: options.organizationId,
     });
 
-    return provider.chatModel(model);
+    return withRetryPolicy(provider.chatModel(model));
 }

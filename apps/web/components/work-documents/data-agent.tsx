@@ -7,6 +7,8 @@ import { useParams } from 'next/navigation';
 import { Button } from '@/registry/new-york-v4/ui/button';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/registry/new-york-v4/ui/alert-dialog';
 import { Popover, PopoverTrigger } from '@/registry/new-york-v4/ui/popover';
+import { createChatTransport, reconcileFinish, syncHistory } from '@/lib/chat-context/transport';
+import { useResumeDatabase, type RestartDatabase } from '@/components/work-documents/resume-database';
 import { Chat, useChat } from '@ai-sdk/react';
 import type { WorkReasoningEffort } from '@dory/shared/types/chat';
 import type { SqlHandoffPreview } from '@dory/shared/types/sql-handoff';
@@ -758,13 +760,24 @@ function AgentConversation({
     const lastPrompt = useRef<string | null>(null);
     const sendLock = useRef(false);
     const acceptSubmission = useRef<((accepted: boolean) => void) | null>(null);
+    const { handle: chooseDatabase, dialog: databaseDialog } = useResumeDatabase();
     if (!chats.has(chatId)) {
         chats.set(
             chatId,
             new Chat({
                 id: chatId,
                 messages: initialMessages,
-                onFinish: () => {
+                transport: createChatTransport(),
+                onFinish: event => {
+                    const chat = chats.get(chatId);
+                    if (chat)
+                        void reconcileFinish(
+                            event,
+                            update => {
+                                chat.messages = update(chat.messages);
+                            },
+                            () => apiFetchSessionDetail(chatId),
+                        );
                     void client.invalidateQueries({ queryKey: ['data-agent', organization] });
                     void client.invalidateQueries({ queryKey: ['agent-resource-run', organization] });
                     void client.invalidateQueries({ queryKey: ['agent-history', organization, chatId] });
@@ -775,11 +788,11 @@ function AgentConversation({
         );
     }
     const { messages, sendMessage, status, error, stop, setMessages, clearError } = useChat({ chat: chats.get(chatId)! });
+    useEffect(() => {
+        if (initialMessages.length && status === 'ready') setMessages(previous => syncHistory(previous, initialMessages));
+    }, [initialMessages, setMessages, status]);
     const [pendingSql, setPendingSql] = useState<PendingSqlHandoff | null>(null);
     const sqlChanges = useSqlHandoffHistory(messages, chatId, viewer?.user.id, project, pendingSql);
-    useEffect(() => {
-        onMessages(messages);
-    }, [messages, onMessages]);
     useEffect(() => {
         const latest = messages.at(-1);
         if (status === 'streaming' && latest?.role === 'assistant' && latest.parts.some(part => part.type === 'text' && part.text.length > 0)) {
@@ -794,7 +807,7 @@ function AgentConversation({
     }, [busy, onBusy]);
     const { message: aiMessage } = useGuestAi();
     const submitConfirmed = useCallback(
-        async (message: ChatSubmission, resumeMessageId?: string) => {
+        async (message: ChatSubmission, resumeMessageId?: string, restartDatabase?: RestartDatabase) => {
             if (busy || blocked || !ready || sendLock.current) return false;
             sendLock.current = true;
             onBusy(true);
@@ -802,7 +815,7 @@ function AgentConversation({
                 const metadata = {
                     references: message.references?.length
                         ? message.references
-                        : documentId && reportRevision
+                        : !message.retryWriteRequestId && documentId && reportRevision
                           ? [{ kind: 'report' as const, id: documentId, title: reports.find(item => item.id === documentId)?.title ?? 'Report', revision: reportRevision }]
                           : [],
                     mentionSpans: message.mentionSpans,
@@ -834,12 +847,14 @@ function AgentConversation({
                             chatId,
                             analysisScope: selection,
                             writeChoice: message.writeChoice,
+                            retryWriteRequestId: message.retryWriteRequestId,
                             projectId: project?.id ?? null,
                             projectRevision: project?.revision,
-                            documentId,
+                            documentId: message.retryWriteRequestId ? undefined : documentId,
                             ...workSelectionFields(modelId),
                             workReasoningEffort: effort,
                             resumeMessageId,
+                            restartDatabase,
                             ...metadata,
                         },
                     },
@@ -856,6 +871,10 @@ function AgentConversation({
                         }
                         setPendingSql(null);
                         if (failure) void client.invalidateQueries({ queryKey: ['data-agent', organization] });
+                        if (failure && chooseDatabase(failure, resumeMessageId)) {
+                            setMessages(previous => discardRejectedChatTurn(previous, messageId));
+                            clearError();
+                        }
                         const consentError = isAiConsentError(failure);
                         if (failure && (consentError || isAiSetupError(failure))) {
                             // A retired selection does not imply that the workspace has no default model.
@@ -879,6 +898,7 @@ function AgentConversation({
         },
         [
             canSwitch,
+            chooseDatabase,
             clearError,
             handleError,
             busy,
@@ -905,9 +925,9 @@ function AgentConversation({
         ],
     );
     const submit = useCallback(
-        async (message: ChatSubmission, resumeMessageId?: string) => {
+        async (message: ChatSubmission, resumeMessageId?: string, restartDatabase?: RestartDatabase) => {
             if (busy || blocked || !ready || sendLock.current || !(await confirmModel())) return false;
-            return submitConfirmed(message, resumeMessageId);
+            return submitConfirmed(message, resumeMessageId, restartDatabase);
         },
         [busy, blocked, ready, confirmModel, submitConfirmed],
     );
@@ -929,14 +949,18 @@ function AgentConversation({
     ];
     // Preview the turn during availability checks and uploads without adding it to SDK history.
     const [preparing, setPreparing] = useState<ChatSubmission | null>(null);
+    const writes = useWorkWrites(chatId, scope, busy, messages);
+    useEffect(() => {
+        onMessages(writes.messages);
+    }, [writes.messages, onMessages]);
     const visibleMessages: UIMessage[] =
-        preparing?.id && !messages.some(message => message.id === preparing.id)
-            ? [...messages, { id: preparing.id, role: 'user', parts: [{ type: 'text', text: preparing.text }], metadata: preparing }]
-            : messages;
-    const writes = useWorkWrites(chatId, scope, busy, visibleMessages);
+        preparing?.id && !writes.messages.some(message => message.id === preparing.id)
+            ? [...writes.messages, { id: preparing.id, role: 'user', parts: [{ type: 'text', text: preparing.text }], metadata: preparing }]
+            : writes.messages;
     const empty = !visibleMessages.length && !writes.unmatchedCards;
     return (
         <div className={`flex min-h-0 flex-1 flex-col p-4 ${empty ? 'justify-center overflow-y-auto' : ''}`}>
+            {databaseDialog(messages, (id, choice, question) => void submit({ text: question || t('ContinueUnfinished'), files: [] }, id, choice))}
             {empty ? (
                 <div className="mx-auto mb-8 flex w-full max-w-2xl flex-col items-center gap-8">
                     <div className="flex flex-col items-center gap-2 text-center">
@@ -957,7 +981,7 @@ function AgentConversation({
             ) : (
                 <Conversation className="min-h-0 flex-1">
                     <ConversationContent className="mx-auto w-full max-w-5xl gap-2 px-2 pb-6 pt-2 lg:px-4 lg:pt-4">
-                        {chatMessageRows(visibleMessages, busy || Boolean(preparing)).map(({ key, message, thread }, index) => (
+                        {chatMessageRows(visibleMessages, busy || Boolean(preparing)).map(({ key, message, thread, tools }, index) => (
                             <div key={key}>
                                 {message.role === 'user' &&
                                     (resetsProjectContext(message) || (messages[index + 1]?.role === 'assistant' && resetsProjectContext(messages[index + 1]))) && (
@@ -970,6 +994,8 @@ function AgentConversation({
                                     )}
                                 <WorkSqlMessage.Provider value={message.id}>
                                     <MessageRenderer
+                                        approval={writes.approvalFor(message.id)}
+                                        tools={tools}
                                         sessionId={chatId}
                                         onChartUpdated={(toolCallId, entry) =>
                                             setMessages(previous =>
@@ -1002,7 +1028,6 @@ function AgentConversation({
                                         onCopySql={sql => navigator.clipboard.writeText(sql)}
                                     />
                                 </WorkSqlMessage.Provider>
-                                {writes.cardsFor(message.id)}
                                 {message.role === 'assistant' && index < messages.length && (!busy || index < messages.length - 1) && (
                                     <MessageProposal message={message} previous={messages[index - 1]} chatId={chatId} />
                                 )}

@@ -5,12 +5,11 @@ import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import type { LanguageModelV4, LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { generateText } from 'ai';
-import { traceInput, traceOutput } from '../../lib/ai/langfuse-content';
 import { desktopTraceIdentity, withHostedAiTracing } from '../../lib/ai/langfuse';
 
 const finish = {
-    finishReason: { unified: 'stop', raw: 'stop' },
-    usage: { inputTokens: { total: 5, noCache: 5, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 2, text: 2, reasoning: 0 } },
+    finishReason: { unified: 'stop', raw: 'private-reason' },
+    usage: { raw: { text: 'private-payload' }, inputTokens: { total: 5, noCache: 5, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 2, text: 2, reasoning: 0 } },
 } as const;
 const model: LanguageModelV4 = {
     specificationVersion: 'v4',
@@ -35,43 +34,13 @@ const model: LanguageModelV4 = {
     },
 };
 
-test('capture keeps visible messages and omits tool data, reasoning and attachment contents', () => {
-    const input = traceInput([
-        { role: 'system', content: 'Instructions' },
-        {
-            role: 'user',
-            content: [
-                { type: 'file', mediaType: 'text/plain', data: { type: 'text', text: 'private-file' } },
-                { type: 'text', text: 'Question' },
-            ],
-        },
-        {
-            role: 'assistant',
-            content: [
-                { type: 'reasoning', text: 'private-thought' },
-                { type: 'tool-call', toolCallId: 'call', toolName: 'lookup', input: { key: 'private-args' } },
-            ],
-        },
-        { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'call', toolName: 'lookup', output: { type: 'json', value: { row: 'private-row' } } }] },
-    ]);
-    assert.doesNotMatch(input, /private-/);
-    assert.match(input, /Instructions/);
-    assert.match(input, /Question/);
-    assert.match(input, /lookup/);
-    const output = traceOutput();
-    output.record({ type: 'reasoning', text: 'private-thought' });
-    output.record({ type: 'tool-call', toolCallId: 'call', toolName: 'lookup', input: 'private-args' });
-    assert.doesNotMatch(output.serialize(), /private-/);
-    assert.match(output.serialize(), /lookup/);
-});
-
 test('Desktop conversation hints are scoped to the authenticated user', () => {
     assert.deepEqual(desktopTraceIdentity('user-1', 'chat_1', 'login'), { userId: 'user-1', sessionId: 'desktop:user-1:chat_1' });
     assert.equal(desktopTraceIdentity('user-2', 'chat_1').sessionId, 'desktop:user-2:chat_1');
     assert.equal(desktopTraceIdentity('user-1', 'invalid id', 'login').sessionId, 'login');
 });
 
-test('only hosted Web model calls export Langfuse generations with sanitized messages and verified identity', async t => {
+test('only hosted Web model calls export Langfuse generations without content even when the legacy capture flag is set', async t => {
     const env = process.env;
     process.env = { ...env, LANGFUSE_PUBLIC_KEY: 'pk-test', LANGFUSE_SECRET_KEY: 'sk-test', LANGFUSE_FLUSH_AT: '1', LANGFUSE_CAPTURE_CONTENT: 'true', VERCEL: '' };
     t.after(() => {
@@ -115,7 +84,25 @@ test('only hosted Web model calls export Langfuse generations with sanitized mes
     };
     await hosted.doGenerate({ ...options, headers: { Authorization: 'Bearer private-key' } });
     await hosted.doGenerate({ ...options, headers: { 'X-API-Key': 'private-key' } });
-    await hosted.doGenerate(options);
+    const toolModel = withHostedAiTracing(
+        {
+            ...model,
+            async doGenerate() {
+                return {
+                    ...finish,
+                    warnings: [],
+                    content: [
+                        { type: 'tool-call', toolCallId: 'private-id', toolName: 'sqlRunner', input: 'private-sql' },
+                        { type: 'tool-call', toolCallId: 'private-id', toolName: 'private-tool', input: 'private-sql' },
+                        { type: 'reasoning', text: 'private-reasoning' },
+                    ],
+                };
+            },
+        },
+        'global',
+        'action',
+    );
+    await toolModel.doGenerate(options);
     await generateText({ model: byok, prompt: 'private-byok' });
     const reader = (await hosted.doStream(options)).stream.getReader();
     assert.deepEqual((await reader.read()).value, { type: 'text-delta', id: '1', delta: 'answer' });
@@ -128,11 +115,11 @@ test('only hosted Web model calls export Langfuse generations with sanitized mes
         {
             ...model,
             async doGenerate() {
-                throw new Error('private-error');
+                throw Object.assign(new Error('private-error'), { code: 'private-code', statusCode: 429 });
             },
         },
         'global',
-        'action',
+        'private-user-role',
     );
     await assert.rejects(async () => failed.doGenerate(options), /private-error/);
     await (await hosted.doStream(options)).stream.cancel();
@@ -147,12 +134,10 @@ test('only hosted Web model calls export Langfuse generations with sanitized mes
     assert.match(payload, /conversation-7/);
     assert.match(payload, /user\.id/);
     assert.match(payload, /session\.id/);
-    assert.match(payload, /question password=\[redacted\]/);
-    assert.match(payload, /answer \[redacted\]/);
-    assert.equal(payload.match(/langfuse\.trace\.input/g)?.length, 4);
-    assert.equal(payload.match(/langfuse\.trace\.output/g)?.length, 4);
-    assert.equal(payload.match(/langfuse\.observation\.input/g)?.length, 4);
-    assert.equal(payload.match(/langfuse\.observation\.output/g)?.length, 4);
+    assert.doesNotMatch(payload, /question|answer|password|langfuse\.(?:trace|observation)\.(?:input|output)/);
+    assert.match(payload, /sqlRunner/);
+    assert.match(payload, /langfuse\.observation\.metadata\.errorCode/);
+    assert.match(payload, /429/);
     assert.match(payload, /langfuse.observation.type/);
     assert.match(payload, /generation/);
     assert.equal(payload.match(/langfuse.observation.usage_details/g)?.length, 3);

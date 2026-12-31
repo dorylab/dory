@@ -61,7 +61,7 @@ export async function planRandomImport(driver: BaseConnection, database: string,
     return { ...step, append: { table, columns, schemaHash: fingerprint(schema) } };
 }
 
-export async function executeWorkImport(driver: BaseConnection, database: string, step: WorkWriteStep, signal: AbortSignal) {
+export async function executeWorkImport(driver: BaseConnection, database: string, step: WorkWriteStep, signal: AbortSignal, onSubmit?: () => void) {
     const spec = step.append;
     if (!spec || !step.estimate || !spec.columns.length || step.params.length !== spec.columns.length * step.estimate) throw new Error('WORK_METADATA_CHANGED');
     const target: ImportTarget = { mode: 'existing', table: spec.table, database };
@@ -83,6 +83,7 @@ export async function executeWorkImport(driver: BaseConnection, database: string
     };
     const batchSize = Math.min(100, rows.length);
     return auditWorkImport(driver, step.sql, async () => {
+        onSubmit?.();
         const result = await writer.write({
             signal,
             batchSize,

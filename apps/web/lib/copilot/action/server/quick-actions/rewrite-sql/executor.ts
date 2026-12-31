@@ -16,6 +16,7 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.RewriteSql.MissingSqlTitle'),
             explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.RewriteSql.MissingSqlDescription'),
             fixedSql: ctx.sql,
+            failed: true,
             risk: 'high',
         };
     }
@@ -49,6 +50,7 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
             risk: changed ? out.risk : 'high',
         };
     } catch (e) {
+        ctx.req?.signal.throwIfAborted();
         if (isAiSetupError(e)) {
             throw e;
         }
@@ -56,6 +58,7 @@ export async function executeRewriteSql(ctx: ActionContext): Promise<ActionResul
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.RewriteSql.FailedTitle'),
             explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.RewriteSql.FailedDescription', { message: copilotErrorMessage(e, locale) }),
             fixedSql: ctx.sql,
+            failed: true,
             risk: 'high',
         };
     }

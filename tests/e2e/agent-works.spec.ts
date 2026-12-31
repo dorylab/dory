@@ -598,9 +598,9 @@ test('chart and report recovery errors show readable guidance with raw diagnosti
     );
     await page.reload();
     const group = page.getByTestId('chat-tool-group').first();
-    await page.getByTestId('chat-analysis-process').locator('summary').first().click();
-    await expect(group.locator('summary').first()).toContainText('Chart attempts: 1');
-    await group.locator('summary').first().click();
+    await page.getByTestId('chat-analysis-process').locator(':scope > button').click();
+    await expect(group).toBeVisible();
+    await expect(group.locator('summary')).toHaveCount(0);
     const chart = page.locator('[data-testid="chat-tool-activity"][data-tool-name="chartBuilder"]');
     const report = page.locator('[data-testid="chat-tool-activity"][data-tool-name="updateWorkReport"]');
     await chart.getByRole('button').first().click();

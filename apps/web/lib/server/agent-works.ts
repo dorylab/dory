@@ -4,6 +4,7 @@ import type { DBService } from '@dory/database';
 import type { ChatSessionRecord } from '@dory/shared';
 import type { AgentWorkOutput, AgentWorkSummary } from '@dory/shared/types/agent-work';
 
+import { displayWorkTitle } from '@/lib/work-documents/work-title';
 import { workCounts, workStatus } from '@/lib/work-documents/work-summary';
 
 export async function listAgentWorks(
@@ -78,7 +79,7 @@ export async function listAgentWorks(
                 id: session.id,
                 projectId: session.projectId ?? null,
                 pinnedAt: session.pinnedAt?.toISOString() ?? null,
-                title: session.title,
+                title: displayWorkTitle(session),
                 titlePending: ['pending', 'generating'].includes(String(session.metadata?.workTitleSource)),
                 status: workStatus(runs[0]?.status, runs[0]?.metadata ?? null),
                 updatedAt: new Date(Math.max(...times.map(time => time.getTime()))).toISOString(),

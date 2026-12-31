@@ -1,5 +1,6 @@
 import type { TablePropertiesRow } from '@dory/shared/types/table-info';
-import { cleanJson } from './clean-json';
+import { z } from 'zod';
+import { parseJsonFromModelText } from './clean-json';
 export { buildColumnLinesForPrompt, buildTableSummaryPrompt } from '@/lib/ai/prompts/tasks/schema.summary';
 import { translate } from '@dory/i18n/translate';
 import { Locale, routing } from '@dory/i18n/routing';
@@ -13,13 +14,17 @@ export type ColumnInput = {
     semanticTags?: string[];
 };
 
-export type TableSummaryResponse = {
-    summary: string;
-    detail?: string | null;
-    highlights?: { field: string; description: string }[];
-    snippets?: { title?: string | null; sql: string }[];
-    raw?: string;
-};
+export const tableSummarySchema = z
+    .object({
+        summary: z.string().default(''),
+        detail: z.string().nullish(),
+        highlights: z.array(z.object({ field: z.string(), description: z.string() })).optional(),
+        snippets: z.array(z.object({ title: z.string().nullish(), sql: z.string() })).optional(),
+        raw: z.string().optional(),
+    })
+    .refine(value => Boolean(value.summary.trim() || value.raw?.trim()));
+
+export type TableSummaryResponse = z.infer<typeof tableSummarySchema>;
 
 function resolveLocale(locale?: string | null): Locale {
     if (locale && routing.locales.includes(locale as Locale)) {
@@ -99,9 +104,7 @@ export function buildFallbackSummary({
         pieces.push(t('Fallback comment', { comment: properties.comment.trim() }));
     }
 
-    return (
-        pieces.join(t('Fallback summary separator')).slice(0, 160) || t('Fallback no summary')
-    );
+    return pieces.join(t('Fallback summary separator')).slice(0, 160) || t('Fallback no summary');
 }
 
 export function buildFallbackDetail({
@@ -128,10 +131,7 @@ export function buildFallbackDetail({
     const partition = properties?.partitionKey ? t('Fallback detail partition', { partition: properties.partitionKey }) : '';
     const sorting = properties?.sortingKey ? t('Fallback detail sorting', { sorting: properties.sortingKey }) : '';
     const engine = properties?.engine ? t('Fallback detail engine', { engine: properties.engine }) : '';
-    const commonUses =
-        numericCols.length && timeCols.length
-            ? t('Fallback detail common queries metrics')
-            : t('Fallback detail common queries generic');
+    const commonUses = numericCols.length && timeCols.length ? t('Fallback detail common queries metrics') : t('Fallback detail common queries generic');
     return `${summary}${t('Fallback detail separator')}${engine}${partition}${sorting}${commonUses}`.slice(0, 260);
 }
 
@@ -160,9 +160,7 @@ export function buildFallbackSnippets(table?: string | null, columns?: ColumnInp
     const dimensionTags = buildTagSet(['Dimension']);
     const metricTags = buildTagSet(['Metric', 'Amount']);
     const firstDim = list.find(col => (col.semanticTags || []).some(tag => dimensionTags.has(tag)))?.name || list[0]?.name;
-    const firstMeasure =
-        list.find(col => (col.semanticTags || []).some(tag => metricTags.has(tag)))
-            ?.name || list[1]?.name;
+    const firstMeasure = list.find(col => (col.semanticTags || []).some(tag => metricTags.has(tag)))?.name || list[1]?.name;
 
     const snippets: { title: string; sql: string }[] = [];
     snippets.push({
@@ -188,7 +186,6 @@ export function buildFallbackSnippets(table?: string | null, columns?: ColumnInp
     return snippets;
 }
 
-
 export function normalizeTableSummary(input: {
     payload?: TableSummaryResponse | null;
     columns: ColumnInput[];
@@ -200,27 +197,15 @@ export function normalizeTableSummary(input: {
     const { payload, columns, properties, database, table, locale } = input;
     const colList = columns ?? [];
 
-    const summary =
-        payload?.summary?.trim() ||
-        buildFallbackSummary({ database, table, columns: colList, properties, locale });
+    const summary = payload?.summary?.trim() || buildFallbackSummary({ database, table, columns: colList, properties, locale });
 
-    const detail =
-        payload?.detail?.trim() ||
-        buildFallbackDetail({ database, table, columns: colList, properties, locale });
+    const detail = payload?.detail?.trim() || buildFallbackDetail({ database, table, columns: colList, properties, locale });
 
-    const parsedHighlights =
-        (payload?.highlights ?? []).filter(item => item?.field && item?.description).slice(0, 6);
-    const highlights =
-        parsedHighlights.length > 0
-            ? parsedHighlights
-            : buildFallbackHighlights(colList, locale);
+    const parsedHighlights = (payload?.highlights ?? []).filter(item => item?.field && item?.description).slice(0, 6);
+    const highlights = parsedHighlights.length > 0 ? parsedHighlights : buildFallbackHighlights(colList, locale);
 
-    const parsedSnippets =
-        (payload?.snippets ?? []).filter(item => item?.sql).slice(0, 5);
-    const snippets =
-        parsedSnippets.length > 0
-            ? parsedSnippets
-            : buildFallbackSnippets(table, colList, locale);
+    const parsedSnippets = (payload?.snippets ?? []).filter(item => item?.sql).slice(0, 5);
+    const snippets = parsedSnippets.length > 0 ? parsedSnippets : buildFallbackSnippets(table, colList, locale);
 
     return {
         summary,
@@ -232,13 +217,6 @@ export function normalizeTableSummary(input: {
 }
 
 export function parseTableSummaryResponse(text: string) {
-    const cleaned = cleanJson(text);
-    let parsed: TableSummaryResponse | null = null;
-    try {
-        parsed = JSON.parse(cleaned) as TableSummaryResponse;
-    } catch (error) {
-        console.error(error);
-        console.error('[table-summary] parse failed, raw:', text);
-    }
-    return { parsed, cleaned };
+    const parsed = tableSummarySchema.parse(parseJsonFromModelText(text));
+    return { parsed, cleaned: JSON.stringify(parsed) };
 }

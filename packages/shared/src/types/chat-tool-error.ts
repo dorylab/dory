@@ -1,5 +1,20 @@
+const failureCodes = [
+    'ACCESS_DENIED',
+    'SOURCE_UNAVAILABLE',
+    'EVIDENCE_REQUIRED',
+    'REPORT_CONFLICT',
+    'DATABASE_REQUIRED',
+    'INVALID_FIELDS',
+    'EMPTY_RESULT',
+    'TRANSIENT',
+    'TOOL_FAILED',
+] as const;
+
+export const SQL_DATABASE_RECOVERY =
+    'Retry the read-only query on the same connection. Pass the selected database in the database argument or qualify table names with that database. If the tool requires an explicit database, supply the database argument even for qualified SQL. Use the verified selection or database inspection result. Never guess or issue USE.';
+
 export type ChatToolFailure = {
-    code: 'ACCESS_DENIED' | 'SOURCE_UNAVAILABLE' | 'EVIDENCE_REQUIRED' | 'REPORT_CONFLICT' | 'INVALID_FIELDS' | 'EMPTY_RESULT' | 'TRANSIENT' | 'TOOL_FAILED';
+    code: (typeof failureCodes)[number];
     message: string;
     retryable: boolean;
     recovery: string;
@@ -20,9 +35,7 @@ export function readChatToolFailure(error: unknown): ChatToolFailure | null {
         if (!value || typeof value !== 'object') return null;
         const entry = value as Record<string, unknown>;
         if (
-            ['ACCESS_DENIED', 'SOURCE_UNAVAILABLE', 'EVIDENCE_REQUIRED', 'REPORT_CONFLICT', 'INVALID_FIELDS', 'EMPTY_RESULT', 'TRANSIENT', 'TOOL_FAILED'].includes(
-                String(entry.code),
-            ) &&
+            failureCodes.some(code => code === entry.code) &&
             typeof entry.message === 'string' &&
             typeof entry.retryable === 'boolean' &&
             typeof entry.recovery === 'string' &&
@@ -41,7 +54,9 @@ export function chatToolFailure(error: unknown, toolName: string): ChatToolFailu
     const value = error && typeof error === 'object' ? (error as { message?: string; code?: unknown; status?: number; retryable?: boolean }) : {};
     const raw = typeof value.message === 'string' ? value.message : String(error);
     const anchorConflict = /(?:edit|empty) anchor|anchor (?:not found|matches)/i.test(raw);
-    const query = ['sqlRunner', 'dory_run_readonly_sql', 'queryAttachment', 'dory_query_attachment'].includes(toolName);
+    const databaseQuery = toolName === 'sqlRunner' || toolName === 'dory_run_readonly_sql';
+    const databaseRequired = databaseQuery && (value.code === 'ER_NO_DB_ERROR' || /\b(?:ER_NO_DB_ERROR|No database selected|Choose an explicit database)\b/i.test(raw));
+    const query = databaseQuery || toolName === 'queryAttachment' || toolName === 'dory_query_attachment';
     const queryInput =
         query &&
         (['42601', '42703', '42702', '42P01', 'ER_BAD_FIELD_ERROR', 'ER_NO_SUCH_TABLE', 'ER_PARSE_ERROR'].includes(String(value.code)) ||
@@ -63,27 +78,30 @@ export function chatToolFailure(error: unknown, toolName: string): ChatToolFailu
         (!anchorConflict && !queryInput && /not found/i.test(raw));
     const code: ChatToolFailure['code'] = denied
         ? 'ACCESS_DENIED'
-        : invalidInput || queryInput || /WORK_REFERENCE_INVALID|Chart columns do not match its evidence|Repeated X values/i.test(raw)
-          ? 'INVALID_FIELDS'
-          : /changed|version|revision|anchor/i.test(raw)
-            ? 'REPORT_CONFLICT'
-            : /expired|no longer available|checksum|upload.*again|attachment unavailable/i.test(raw)
-              ? 'SOURCE_UNAVAILABLE'
-              : /no unique|no successful|no.*query result|evidence.*required/i.test(raw)
-                ? 'EVIDENCE_REQUIRED'
-                : /column|field|pie requires|numeric|positive total/i.test(raw)
-                  ? 'INVALID_FIELDS'
-                  : /no rows|no data to chart/i.test(raw)
-                    ? 'EMPTY_RESULT'
-                    : /timeout|timed out|temporar|ECONNRESET|429|503/i.test(raw)
-                      ? 'TRANSIENT'
-                      : 'TOOL_FAILED';
+        : databaseRequired
+          ? 'DATABASE_REQUIRED'
+          : invalidInput || queryInput || /WORK_REFERENCE_INVALID|Chart columns do not match its evidence|Repeated X values/i.test(raw)
+            ? 'INVALID_FIELDS'
+            : /changed|version|revision|anchor/i.test(raw)
+              ? 'REPORT_CONFLICT'
+              : /expired|no longer available|checksum|upload.*again|attachment unavailable/i.test(raw)
+                ? 'SOURCE_UNAVAILABLE'
+                : /no unique|no successful|no.*query result|evidence.*required/i.test(raw)
+                  ? 'EVIDENCE_REQUIRED'
+                  : /column|field|pie requires|numeric|positive total/i.test(raw)
+                    ? 'INVALID_FIELDS'
+                    : /no rows|no data to chart/i.test(raw)
+                      ? 'EMPTY_RESULT'
+                      : /timeout|timed out|temporar|ECONNRESET|429|503/i.test(raw)
+                        ? 'TRANSIENT'
+                        : 'TOOL_FAILED';
     const recovery = {
         ACCESS_DENIED: 'Ask the user to select an accessible source. Do not bypass permissions or search unrelated sources.',
         SOURCE_UNAVAILABLE:
             'If the original attachment is still accessible, inspect it and rerun the relevant queryAttachment query. Otherwise ask the user to restore the source.',
         EVIDENCE_REQUIRED: 'Select the relevant returned artifactId. Use queryAttachment for attachment data, sqlRunner only for database data. Ask if several sources match.',
         REPORT_CONFLICT: 'Read the latest report and its saved receipt before retrying. Reconcile the requested change; preserve human edits.',
+        DATABASE_REQUIRED: SQL_DATABASE_RECOVERY,
         INVALID_FIELDS: /Repeated X values/i.test(raw)
             ? 'Rerun the selected source query with one row per X value and a separate column per metric. Inspect the reported varying dimensions; filter to comparable periods and pivot long-form metrics in SQL. Then call chartBuilder with the NEW artifactId. Do not repeat the failed chart on the same result or silently sum/discard rows.'
             : /WORK_REFERENCE_INVALID/.test(raw)

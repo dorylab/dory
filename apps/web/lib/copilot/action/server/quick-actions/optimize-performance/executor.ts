@@ -15,6 +15,7 @@ export async function executeOptimizePerformance(ctx: ActionContext): Promise<Ac
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.OptimizePerformance.MissingSqlTitle'),
             explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.OptimizePerformance.MissingSqlDescription'),
             fixedSql: ctx.sql,
+            failed: true,
             risk: 'high',
         };
     }
@@ -46,6 +47,7 @@ export async function executeOptimizePerformance(ctx: ActionContext): Promise<Ac
             risk: changed ? out.risk : 'high',
         };
     } catch (e) {
+        ctx.req?.signal.throwIfAborted();
         if (isAiSetupError(e)) {
             throw e;
         }
@@ -53,6 +55,7 @@ export async function executeOptimizePerformance(ctx: ActionContext): Promise<Ac
             title: translate(locale, 'SqlConsole.Copilot.ActionResults.OptimizePerformance.FailedTitle'),
             explanation: translate(locale, 'SqlConsole.Copilot.ActionResults.OptimizePerformance.FailedDescription', { message: copilotErrorMessage(e, locale) }),
             fixedSql: ctx.sql,
+            failed: true,
             risk: 'high',
         };
     }

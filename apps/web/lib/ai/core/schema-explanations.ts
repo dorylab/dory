@@ -1,4 +1,4 @@
-import { cleanJson } from './clean-json';
+import { z } from 'zod';
 export { buildSchemaExplanationPrompt } from '@/lib/ai/prompts/tasks/schema.explain';
 import { generateColumnInsightColumns } from '@/lib/schema/column-insights';
 
@@ -10,15 +10,17 @@ export type ColumnInput = {
     nullable?: boolean;
 };
 
-export type ColumnExplanation = {
-    name: string;
-    semanticSummary: string | null;
-};
+export const columnExplanationSchema = z.object({
+    name: z.string().min(1),
+    semanticSummary: z.string().trim().min(1).nullable(),
+});
 
-export type SchemaExplanationResponse = {
-    columns: ColumnExplanation[];
-    raw?: string;
-};
+export const schemaExplanationSchema = z.object({
+    columns: z.array(columnExplanationSchema),
+});
+
+export type ColumnExplanation = z.infer<typeof columnExplanationSchema>;
+export type SchemaExplanationResponse = z.infer<typeof schemaExplanationSchema> & { raw?: string };
 
 export function fallbackSummaries(columns: ColumnInput[], locale?: string | null): ColumnExplanation[] {
     return generateColumnInsightColumns(columns, locale).map(col => ({
@@ -49,15 +51,4 @@ export function normalizeSchemaExplanationPayload(columns: ColumnInput[], payloa
         columns: normalized,
         raw: payload?.raw,
     };
-}
-
-export function parseExplanationResponse(text: string) {
-    const cleaned = cleanJson(text);
-    let parsed: SchemaExplanationResponse | null = null;
-    try {
-        parsed = JSON.parse(cleaned) as SchemaExplanationResponse;
-    } catch (error) {
-        console.error('[schema-explanations] parse failed, raw:', text);
-    }
-    return { parsed, cleaned };
 }

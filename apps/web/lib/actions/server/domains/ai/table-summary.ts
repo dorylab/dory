@@ -61,9 +61,10 @@ async function runTableSummaryAction(ctx: AiActionContext, input: TableSummaryIn
             source: 'ai' as const,
         };
     } catch (error) {
+        ctx.services.req?.signal?.throwIfAborted();
         rethrowAiSetupError(error);
         if (error instanceof ActionError) throw error;
-        console.error('[action/ai.tableSummary] failed:', error);
+        console.error('[action/ai.tableSummary] failed.');
         return fallback;
     }
 }

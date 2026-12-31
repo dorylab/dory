@@ -1,7 +1,7 @@
 import { canonicalChatToolName } from '@/lib/agent-runs/chat-tool-activity';
 import { chatToolFailure } from '@dory/shared/types/chat-tool-error';
 import type { ChatCompletion } from '@dory/shared/types/chat-completion';
-import type { CheckpointAction } from '@dory/shared/types/chat-checkpoints';
+import { chatWriteOutcome, isChatWriteTool, type CheckpointAction } from '@dory/shared/types/chat-checkpoints';
 import type { UIMessage } from 'ai';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -37,23 +37,54 @@ export function buildChatResponseMetadata(metadata: unknown, finishReason: strin
     };
 }
 
+export function interruptionCode(reason?: string, blockedToolCall = false) {
+    if (blockedToolCall) return 'TEXT_TOOL_CALL';
+    if (reason === 'length') return 'RESPONSE_TRUNCATED';
+    if (reason === 'content-filter') return 'CONTENT_FILTERED';
+    if (reason === 'interrupted' || reason === 'unknown' || reason === 'other') return 'EXECUTION_INTERRUPTED';
+    return undefined;
+}
+
+export function applyChatInterruption(completion: ChatCompletion, code?: string): ChatCompletion {
+    if (!code || completion.status === 'aborted') return completion;
+    return {
+        ...completion,
+        status: completion.status === 'completed' ? 'partial' : completion.status,
+        unfinished: [...new Set([...completion.unfinished, code])],
+        canContinue: code !== 'CONTENT_FILTERED' && (completion.status === 'completed' || completion.canContinue) && !completion.completed.some(isChatWriteTool),
+    };
+}
+
 export function buildChatCompletionMetadata(options: {
     message: UIMessage;
     finishReason?: string;
     responseError: string | null;
     progressError: string | null;
     isAborted: boolean;
+    blockedToolCall?: boolean;
 }) {
     const { message, finishReason, isAborted } = options;
     // A text fallback does not recover a turn whose tools were forcibly stopped.
+    const interruption = isAborted ? undefined : interruptionCode(finishReason, options.blockedToolCall);
     const error = options.progressError ?? (finishReason !== 'error' && hasUsableAssistantResponse(message) ? null : options.responseError);
     return {
         ...buildChatResponseMetadata(message.metadata, finishReason, error),
-        responseStatus: isAborted ? 'aborted' : finishReason === 'error' || error ? 'failed' : 'completed',
+        ...(interruption && { interruption }),
+        responseStatus: isAborted
+            ? 'aborted'
+            : interruption
+              ? hasUsableAssistantResponse(message)
+                  ? 'partial'
+                  : 'failed'
+              : finishReason === 'error' || error
+                ? 'failed'
+                : 'completed',
     };
 }
 
 export function hasUsableAssistantResponse(message: UIMessage): boolean {
+    const metadata = asRecord(message.metadata);
+    if (metadata?.interruption || interruptionCode(String(metadata?.finishReason)) || ['aborted', 'failed', 'partial'].includes(String(metadata?.responseStatus))) return false;
     if (message.role !== 'assistant' || getAssistantResponseError(message) || asRecord(message.metadata)?.finishReason === 'error') return false;
     return (message.parts ?? []).some(part => {
         const value = asRecord(part);
@@ -73,7 +104,7 @@ export function hasLaterAssistantResponse(messages: UIMessage[], messageIndex: n
     });
 }
 
-export function getChatCompletion(message: UIMessage): ChatCompletion | undefined {
+export function getChatCompletion(message: { metadata?: unknown }): ChatCompletion | undefined {
     const value = asRecord(asRecord(message.metadata)?.completion);
     if (!value || !['completed', 'partial', 'failed', 'aborted'].includes(String(value.status)) || !Array.isArray(value.completed) || !Array.isArray(value.unfinished))
         return undefined;
@@ -89,48 +120,83 @@ export function summarizeChatCompletion(input: {
     report?: ChatCompletion['report'];
     chartRequired?: boolean;
 }): ChatCompletion {
-    const actions = input.actions.map(action => ({ ...action, toolName: canonicalChatToolName(action.toolName) }));
-    const recordedNames = new Set(actions.map(action => action.toolName));
-    // Include preflight/schema failures that happened before a server action was reserved.
+    const actions: CheckpointAction[] = input.actions.map(action => {
+        const toolName = canonicalChatToolName(action.toolName);
+        if (!isChatWriteTool(toolName) || action.writeOutcome) return { ...action, toolName };
+        // Legacy pending/duplicate writes were recorded as completed. Never infer success without a receipt.
+        let result: unknown;
+        try {
+            result = JSON.parse(action.result ?? 'null');
+        } catch {
+            // Older summaries may have been truncated.
+        }
+        const writeOutcome = chatWriteOutcome(toolName, result);
+        return { ...action, toolName, writeOutcome, state: writeOutcome === 'success' ? action.state : 'failed' };
+    });
+    const recordedCalls = new Set(actions.map(action => action.toolCallId).filter(Boolean));
+    const recordedEvents = new Set(actions.map(action => action.id));
+    // Include failures before reservation. A different call to the same tool is not evidence of a repair.
     for (const part of input.message.parts) {
         const value = asRecord(part);
         if (!value || typeof value.type !== 'string' || !(value.type.startsWith('tool-') || value.type === 'dynamic-tool')) continue;
         const name = canonicalChatToolName(String(value.toolName ?? value.type.slice(5)));
-        if (name === 'publishProgress' || recordedNames.has(name)) continue;
-        if (value.state === 'output-error' || value.state === 'output-denied' || asRecord(value.output)?.ok === false)
+        const toolCallId = String(value.toolCallId);
+        const output = asRecord(value.output);
+        if (name === 'publishProgress' || recordedCalls.has(toolCallId) || recordedEvents.has(String(output?.activityEventId)) || output?.control) continue;
+        if (name === 'dory_write' && ['list', 'catalog', 'describe'].includes(String(asRecord(value.input)?.operation))) continue;
+        const writeOutcome = chatWriteOutcome(name, output);
+        const failed = value.state === 'output-error' || value.state === 'output-denied' || output?.ok === false || Boolean(writeOutcome && writeOutcome !== 'success');
+        if (failed || value.state === 'output-available')
             actions.push({
-                id: String(value.toolCallId),
+                id: toolCallId,
                 toolName: name,
-                state: 'failed',
-                failure: chatToolFailure(value.state === 'output-denied' ? 'Access denied' : (value.errorText ?? asRecord(value.output)?.error), name),
+                state: failed ? 'failed' : 'completed',
+                writeOutcome,
+                failure: failed ? chatToolFailure(value.state === 'output-denied' ? 'Access denied' : (value.errorText ?? output?.error), name) : undefined,
             });
-        else if (value.state === 'output-available' && asRecord(value.output)?.ok !== false && !asRecord(value.output)?.control)
-            actions.push({ id: String(value.toolCallId), toolName: name, state: 'completed' });
     }
     const completed = [...new Set(actions.filter(action => action.state === 'completed').map(action => action.toolName))];
+    const byId = new Map(actions.map(action => [action.id, action]));
+    const repaired = new Set<string>();
+    for (const success of actions) {
+        const submitted = success.writeOutcome === 'pending' && !!success.receiptId;
+        if (success.state !== 'completed' && !submitted) continue;
+        let prior = success.retryOf && byId.get(success.retryOf);
+        while (prior && prior.state === 'failed' && !repaired.has(prior.id)) {
+            // A confirmed submission resolves only its linked argument validation failures.
+            // The pending operation itself still needs the user's decision.
+            if (submitted && prior.writeOutcome !== 'preflight') break;
+            const correctedDraft = prior.toolName === 'createWorkReport' && success.toolName === 'updateWorkReport' && input.report?.saved;
+            if (prior.toolName !== success.toolName && !correctedDraft) break;
+            if (success.operationId && success.operationId !== (prior.operationId ?? prior.id)) break;
+            repaired.add(prior.id);
+            prior = prior.retryOf && byId.get(prior.retryOf);
+        }
+    }
     const unfinished: string[] = actions
-        .filter(
-            (action, index) =>
-                action.state !== 'completed' &&
-                !(
-                    input.report?.saved &&
-                    (['createWorkReport', 'updateWorkReport', 'finishAnalysis'].includes(action.toolName) || (input.chartRequired && action.toolName === 'chartBuilder'))
-                ) &&
-                !actions.slice(index + 1).some(next => next.toolName === action.toolName && next.state === 'completed'),
-        )
-        .map(action => action.failure?.code ?? 'TOOL_FAILED');
+        .filter(action => action.state !== 'completed' && !repaired.has(action.id))
+        .map(action =>
+            action.writeOutcome === 'pending' ? 'APPROVAL_PENDING' : action.writeOutcome === 'unknown' ? 'WRITE_UNCONFIRMED' : (action.failure?.code ?? 'TOOL_FAILED'),
+        );
     if (input.report && !input.report.saved) unfinished.push('REPORT_NOT_SAVED');
     if (input.chartRequired && !input.report?.saved && !completed.includes('chartBuilder')) unfinished.push('CHART_NOT_CREATED');
     if (input.failed || input.error) unfinished.push('EXECUTION_INTERRUPTED');
-    const hasContent = input.message.parts.some(part => part.type === 'text' && part.text.trim()) || completed.length > 0 || input.report?.saved;
+    const hasContent =
+        input.message.parts.some(part => part.type === 'text' && part.text.trim()) || completed.length > 0 || input.report?.saved || unfinished.includes('APPROVAL_PENDING');
     const status = input.aborted ? 'aborted' : unfinished.length ? (hasContent ? 'partial' : 'failed') : hasContent ? 'completed' : 'failed';
-    return { status, completed, unfinished: [...new Set(unfinished)], report: input.report, canContinue: status !== 'completed' && !unfinished.includes('ACCESS_DENIED') };
+    return {
+        status,
+        completed,
+        unfinished: [...new Set(unfinished)],
+        report: input.report,
+        canContinue: status !== 'completed' && !unfinished.includes('ACCESS_DENIED') && !actions.some(action => isChatWriteTool(action.toolName)),
+    };
 }
 
 /** Resume the root user request even after multiple interrupted continuation turns. */
 export function getChatResumeRequest<T extends { id: string; role: string; metadata?: unknown }>(messages: T[], responseId: string) {
     const response = messages.find(message => message.id === responseId && message.role === 'assistant');
-    if (!response || !getChatCompletion({ ...response, role: 'assistant', parts: [] })?.canContinue) return null;
+    if (!response || !getChatCompletion(response)?.canContinue) return null;
     const metadata = asRecord(response.metadata);
     const userMessageId = metadata?.resumeUserMessageId ?? metadata?.userMessageId;
     return messages.find(message => message.role === 'user' && message.id === userMessageId) ?? null;

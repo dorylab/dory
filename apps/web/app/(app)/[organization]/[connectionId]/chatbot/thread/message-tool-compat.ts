@@ -1,4 +1,4 @@
-import type { UIMessage } from 'ai';
+import { getToolName as sdkToolName, isToolUIPart, type UIMessage } from 'ai';
 
 export type ToolCompatibilityIndex = {
     toolResultById: Map<string, any>;
@@ -21,7 +21,7 @@ export function isLegacyToolResultPart(part: any) {
 }
 
 export function isTypedToolPart(part: any) {
-    return typeof part?.type === 'string' && part.type.startsWith('tool-') && !isLegacyToolCallPart(part) && !isLegacyToolResultPart(part);
+    return typeof part?.type === 'string' && isToolUIPart(part) && !isLegacyToolCallPart(part) && !isLegacyToolResultPart(part);
 }
 
 export function isFinalToolState(part: any) {
@@ -37,11 +37,9 @@ export function getToolErrorText(part: any) {
 }
 
 export function getToolName(part: any) {
+    if (isTypedToolPart(part)) return sdkToolName(part);
     if (typeof part?.toolName === 'string') return part.toolName;
-    if (typeof part?.type === 'string' && part.type.startsWith('tool-')) {
-        return part.type.replace(/^tool-/, '');
-    }
-
+    if (typeof part?.tool === 'string') return part.tool;
     const result = getToolOutput(part);
     if (result?.type === 'sql-result') return 'sqlRunner';
     if (result?.type === 'chart') return 'chartBuilder';

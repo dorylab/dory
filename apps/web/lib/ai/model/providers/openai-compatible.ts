@@ -22,6 +22,7 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleProvider
         baseURL,
         name: options.name ?? 'openai-compatible',
         includeUsage: true,
+        supportsStructuredOutputs: true,
         transformRequestBody: normalizeReasoningRequest,
     });
 

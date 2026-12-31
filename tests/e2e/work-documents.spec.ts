@@ -895,8 +895,7 @@ test('global SQL tools show saved rows and Queries restore the exact source and 
     await page.goto('/');
     const organization = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
     await page.goto(`/${organization}/work?chat=query-chat`);
-    await page.getByTestId('chat-analysis-process').locator('summary').first().click();
-    await page.getByTestId('chat-tool-group').locator('summary').first().click();
+    await page.getByTestId('chat-analysis-process').locator(':scope > button').click();
     const tool = page.getByTestId('chat-tool-activity');
     await tool.getByRole('button', { name: /Query data/ }).click();
     await expect(tool.getByRole('cell', { name: '42', exact: true })).toBeVisible();
@@ -959,7 +958,9 @@ async function selectReportVersion(page: Page, revision: number | 'latest') {
     const history = page.getByRole('button', { name: 'Version history', exact: true });
     await history.click();
     await page.getByRole('menuitemradio', { name: revision === 'latest' ? / · Current$/ : new RegExp(`· v${revision}(?: · Current)?$`) }).click();
-    await expect(history).toHaveAttribute('aria-expanded', 'false');
+    // A dirty draft opens an alertdialog and hides the toolbar from the accessibility tree.
+    await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+    if (!(await page.getByRole('alertdialog').isVisible())) await expect(history).toHaveAttribute('aria-expanded', 'false');
 }
 
 test('report versions keep exact snapshots for viewing, export, restore and reload', async ({ page, appErrors }, testInfo) => {
@@ -1599,7 +1600,7 @@ test('Knowledge selection preserves explicit sources, databases and table refere
     await page.keyboard.press('Escape');
     await expect(composer.getByRole('button', { name: 'Remove 订单' })).toBeVisible();
     await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-    await expect(composer.getByRole('alert')).toContainText('outside the selected data sources');
+    await expect(composer.getByRole('alert').filter({ hasText: 'outside the selected data sources' })).toBeVisible();
     await composer.getByRole('button', { name: 'Remove 订单' }).click();
     await composer.getByRole('textbox').fill('@订单');
     await expect(page.getByRole('option')).toHaveCount(1);
@@ -1688,7 +1689,7 @@ test('an existing Artifact can be analyzed in chat without saving conclusions, i
     await composer.getByRole('textbox').pressSequentially('帮我分析这个查询结果');
     await composer.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
-    await page.getByTestId('chat-analysis-process').locator('summary').first().click();
+    await page.getByTestId('chat-analysis-process').locator(':scope > button').click();
     await expect(page.locator('[data-tool-name="readArtifact"]')).toHaveCount(1);
     await expect(page.locator('[data-tool-name="finishAnalysis"]')).toHaveCount(0);
     await expect(page.getByText('Conclusions are not fully saved.', { exact: false })).toHaveCount(0);
@@ -1833,11 +1834,13 @@ test('failed Work status wins over stale completion in both the header and sideb
     await page.route('**/api/data-agent?view=ai-models', route =>
         route.fulfill({ json: { userId: 'user', organizationId: 'org', aiModelOptions: [{ id: 'gateway', label: 'GPT-6.1 Sol' }] } }),
     );
-    await page.route('**/api/chat', route => route.fulfill({
-        contentType: 'text/event-stream',
-        headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
-        body: 'data: {"type":"start","messageId":"failed"}\n\ndata: {"type":"error","errorText":"Gateway rejected tools"}\n\ndata: [DONE]\n\n',
-    }));
+    await page.route('**/api/chat', route =>
+        route.fulfill({
+            contentType: 'text/event-stream',
+            headers: { 'x-vercel-ai-ui-message-stream': 'v1' },
+            body: 'data: {"type":"start","messageId":"failed"}\n\ndata: {"type":"error","errorText":"Gateway rejected tools"}\n\ndata: [DONE]\n\n',
+        }),
+    );
     await page.route('**/api/chat/session/failed-chat', route => route.fulfill({ json: { code: 0, data: { session, messages } } }));
     await page.route('**/api/work-documents?*', route => route.fulfill({ json: { documents: [] } }));
     await page.goto('/');
@@ -1899,7 +1902,7 @@ test('partial completion preserves the answer, resumes a new request and survive
         await expect(card.getByRole('button', { name: 'View report', exact: true })).toBeVisible();
         if (i === 0) await page.reload();
     }
-    await card.locator('summary').click();
+    await card.getByRole('button', { name: 'View unfinished steps' }).click();
     await expect(card).toContainText('has not been saved');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: testInfo.outputPath('partial-completion-mobile.png'), fullPage: true });
@@ -2275,6 +2278,7 @@ test('unified Data Sources enforces source limits and preserves unavailable data
 
 test('Resource Mention Picker keeps inline identity, ranked results, pinned versions and local recents', async ({ page, appErrors }, testInfo) => {
     await mockWorkbenchApis(page, { initialConnections: [connection] });
+    await page.route('**/api/chat/work-writes', route => route.fulfill({ json: { mode: 'read', writable: false, allowFull: false, batches: [], actions: [] } }));
     const session = {
         id: 'mention-picker',
         title: 'Mentions',
@@ -2489,7 +2493,9 @@ test('Reports library filters, renames, archives and returns with its filters in
     await page.getByRole('option', { name: 'Active', exact: true }).click();
     await expect(page.getByTestId('report-row')).toHaveCount(1);
     await expect(page.getByTestId('report-row')).toContainText('Orders +1');
-    await page.getByText('Orders +1', { exact: true }).focus();
+    await page.getByRole('link', { name: 'Revenue analysis', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByText('Orders +1', { exact: true })).toBeFocused();
     await expect(page.getByRole('tooltip')).toContainText('sales.csv');
     await page.keyboard.press('Escape');
     await page.getByRole('textbox', { name: 'Search reports…' }).fill('Revenue');

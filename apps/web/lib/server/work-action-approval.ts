@@ -6,6 +6,7 @@ import { decrypt, encrypt } from '@dory/shared/utils/crypto';
 import { z } from 'zod';
 import type { WebActionServices } from '@/lib/actions/server/types';
 import type { WriteContext } from './work-write-access';
+import { workTurnMode } from './work-write-mode';
 
 // Do not put credentials into a human review card, even if storage is encrypted.
 // For credential-bearing changes, direct the user to the existing settings form.
@@ -47,7 +48,7 @@ export async function queueWorkAction(ctx: ActionContext<WebActionServices>, act
     const id = newEntityId();
     const grant = ctx.services.workGrant;
     const session = await db.chat.writes.session(owner);
-    if (!grant || !session || session.mode !== grant.mode || session.revision !== grant.revision || session.requestId !== requestId)
+    if (!grant || !session || workTurnMode(session, requestId) !== grant.mode || session.revision !== grant.revision || session.requestId !== requestId)
         throw new Error('Work write permission unavailable or changed.');
     const automatic = grant.mode === 'full';
     const payload = JSON.stringify({ id, actionId, input, writeRevision: grant.revision });
@@ -57,8 +58,17 @@ export async function queueWorkAction(ctx: ActionContext<WebActionServices>, act
     ctx.signal?.throwIfAborted();
     // Reserve automatic work as running so polling can never expose a second, manual approval.
     const row = { ...owner, id, workId, requestId, actionId, encryptedInput, fingerprint };
-    const proposal = await db.chat.actions.propose({ ...row, status: automatic ? 'running' : 'pending' });
-    if (!proposal) return { status: 'duplicate', actionId, instruction: 'Already submitted in this turn. Do not repeat. Check the Work result.' };
+    const proposal = await db.chat.actions.propose({ ...row, status: automatic ? 'running' : 'pending' }, grant.revision);
+    if (!proposal) {
+        const prior = (await db.chat.actions.list(owner)).find(row => row.requestId === requestId && row.actionId === actionId && row.fingerprint === fingerprint);
+        return {
+            status: 'duplicate',
+            actionId,
+            id: prior?.id,
+            originalStatus: prior?.status ?? 'unknown',
+            instruction: 'Already submitted in this turn. Do not repeat. Check the Work result.',
+        };
+    }
     if (automatic) return runWorkAction({ ...owner, db, req: grant.req }, row, true);
     return { status: 'pending', id, actionId, instruction: 'Waiting for the user to approve the action in Work. Nothing has executed. End this turn.' };
 }
@@ -136,7 +146,11 @@ export async function workActionStatus(ctx: WriteContext, sources: StudioSource[
             if (actionId === 'query.studioChange' && status === 'pending') return { id, requestId, actionId, status: 'expired' as const };
             if (status === 'pending') {
                 const input = await readInput(row)
-                    .then(payload => (session?.mode === 'ask' && payload.writeRevision === session.revision ? payload.input : null))
+                    .then(payload =>
+                        session && session.requestId === requestId && workTurnMode(session, requestId) === 'ask' && payload.writeRevision === session.revision
+                            ? payload.input
+                            : null,
+                    )
                     .catch(() => null);
                 if (!input) return { id, requestId, actionId, status: 'expired' as const, reason: 'invalid' as const };
                 return { id, requestId, actionId, status, input };

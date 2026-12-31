@@ -4,11 +4,11 @@ import type { DBService } from '@dory/database';
 import { NextRequest } from 'next/server';
 import { getChatResponseText } from '@/lib/agent-runs/chat-response';
 import { resolveAiLanguageModel } from '@/lib/ai/execution/resolver';
-import { generateText } from '@/lib/ai/gateway';
+import { generateStructuredJson } from '@/lib/ai/structured-output';
 import { isAiSetupError } from '@/lib/ai/errors';
 import { refreshMaintenance } from './maintenance';
 import { taskAccess } from './knowledge-document-generation-worker';
-import { changesForProposal, extractKnowledgeProposals, safeBusinessText, type ProposalCandidate } from './knowledge-proposal';
+import { proposalAnswerSchema, changesForProposal, extractKnowledgeProposals, safeBusinessText, type ProposalCandidate } from './knowledge-proposal';
 import { proposalAccess, taskContext } from './knowledge-writeback-access';
 
 // Credentials never enter the queue. When a cloud session is lost after a restart,
@@ -116,15 +116,17 @@ async function drain(db: DBService) {
                         workModelId: ctx.workModelId,
                     });
                     if ((ctx.model && ai.modelName !== ctx.model) || (ctx.provider && ai.providerKey !== ctx.provider)) throw new Error('WORK_MODEL_UNAVAILABLE');
-                    const response = await generateText({
+                    const response = await generateStructuredJson({
+                        schema: proposalAnswerSchema,
+                        strictText: true,
                         model: ai.model,
                         instructions,
                         prompt,
-                        abortSignal: AbortSignal.timeout(120000),
+                        timeoutMs: 120_000,
                         maxOutputTokens: 4000,
                         context: { organizationId, userId, feature: 'knowledge_proposal', model: ai.modelName, provider: ai.providerKey, gateway: ai.gateway },
                     });
-                    return response.text;
+                    return JSON.stringify(response);
                 },
             });
             await store.complete({ id, leaseToken, proposals });

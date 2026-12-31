@@ -23,7 +23,11 @@ export function buildAutoChartFromSql(sqlResult: SqlResultPart, options?: AutoCh
         description: options?.description ?? translate(getClientLocale(), 'DoryUI.SqlResult.AutoChart.Description'),
     });
 
-    if (!result || !sqlResult.plugin) return result;
+    if (!result) return null;
+    if (!sqlResult.plugin) {
+        if (sqlResult.truncated && result.chartType === 'pie') return null;
+        return { ...result, source: { artifactId: sqlResult.artifactId, rowCount: sqlResult.rowCount, truncated: sqlResult.truncated } };
+    }
     if (result.chartType === 'pie' && sqlResult.plugin.source.scope === 'topK') return null;
     return { ...result, source: { artifactId: sqlResult.plugin.artifactId, pluginSource: sqlResult.plugin.source, rowCount: sqlResult.rowCount } };
 }

@@ -68,7 +68,15 @@ export function workDatabaseAllowed(type: DriverType, database: string) {
 }
 
 type Scalar = z.infer<typeof value>;
-type Statement = { kind: string; table: string; sql: string; params: Scalar[]; estimate?: number; check?: { sql: string; params: string[]; expected: string } };
+type Statement = {
+    kind: string;
+    table: string;
+    sql: string;
+    params: Scalar[];
+    paramLabels?: string[];
+    estimate?: number;
+    check?: { sql: string; params: string[]; expected: string };
+};
 function requireSupported(ok: unknown): asserts ok {
     if (!ok) throw new Error('Unsupported or unverifiable Work write. No SQL submitted.');
 }
@@ -93,9 +101,11 @@ export async function compileWorkWrites(driver: BaseConnection, raw: unknown): P
         requireSupported((pg || duck || !op.schema || op.schema === database) && !/^(pg_|information_schema$|sqlite_)/i.test(schema) && !/^sqlite_/i.test(op.table));
         const target = [...(pg ? [] : [database]), ...(pg || duck ? [schema] : []), op.table].map(q).join('.');
         const params: Scalar[] = [];
-        const bind = (v: Scalar) => {
+        const paramLabels: string[] = [];
+        const bind = (v: Scalar, column: string) => {
+            if (click && v === null) return 'NULL';
+            paramLabels.push(column);
             if (click) {
-                if (v === null) return 'NULL';
                 const kind = typeof v === 'number' ? (Number.isSafeInteger(v) ? 'Int64' : 'Float64') : typeof v === 'boolean' ? 'Bool' : 'String';
                 return '{p' + params.push(v) + ':' + kind + '}';
             }
@@ -112,7 +122,7 @@ export async function compileWorkWrites(driver: BaseConnection, raw: unknown): P
             return q(c.name) + ' ' + c.type.toUpperCase() + (c.length ? '(' + c.length + ')' : '');
         };
         const condition = (filters: z.infer<typeof cells>) =>
-            filters.map(c => (click ? '' : q(op.table) + '.') + q(c.column) + (c.value === null ? ' IS NULL' : ' = ' + bind(c.value))).join(' AND ');
+            filters.map(c => (click ? '' : q(op.table) + '.') + q(c.column) + (c.value === null ? ' IS NULL' : ' = ' + bind(c.value, 'WHERE ' + c.column))).join(' AND ');
         const step: Statement = { kind: op.kind, table: target, params, sql: '' };
         const check = async (sql: string, values: string[]) => {
             const { rows } = await driver.queryWithContext<{ current_value: string | number }>(sql, { database, params: values, prepared: true });
@@ -130,7 +140,8 @@ export async function compileWorkWrites(driver: BaseConnection, raw: unknown): P
             case 'insert': {
                 const rows = op.rows.map(row => {
                     requireSupported(row.length === op.columns.length);
-                    return click ? 'SELECT ' + row.map(bind).join(', ') : '(' + row.map(bind).join(', ') + ')';
+                    const values = row.map((value, i) => bind(value, op.columns[i])).join(', ');
+                    return click ? 'SELECT ' + values : '(' + values + ')';
                 });
                 step.sql = `INSERT INTO ${target} (${op.columns.map(q).join(', ')}) ${click ? rows.join(' UNION ALL ') : 'VALUES ' + rows.join(', ')}`;
                 step.estimate = rows.length;
@@ -138,7 +149,7 @@ export async function compileWorkWrites(driver: BaseConnection, raw: unknown): P
             }
             case 'update':
             case 'delete': {
-                const assignments = op.kind === 'update' ? op.set.map(c => q(c.column) + ' = ' + bind(c.value)).join(', ') : null;
+                const assignments = op.kind === 'update' ? op.set.map(c => q(c.column) + ' = ' + bind(c.value, c.column)).join(', ') : null;
                 const offset = params.length;
                 const where = condition(op.where);
                 const command = click
@@ -191,6 +202,7 @@ export async function compileWorkWrites(driver: BaseConnection, raw: unknown): P
                 break;
         }
         if (click) requireSupported(JSON.stringify(params).length <= 8000);
+        if (paramLabels.length) step.paramLabels = paramLabels;
         output.push(step);
     }
     return output;
@@ -199,7 +211,7 @@ export async function compileWorkWrites(driver: BaseConnection, raw: unknown): P
 function clickParams(params: Scalar[]) {
     return Object.fromEntries(params.map((v, i) => ['p' + (i + 1), v]));
 }
-export async function executeWorkStep(driver: BaseConnection, database: string, step: Statement, queryId: string) {
+export async function executeWorkStep(driver: BaseConnection, database: string, step: Statement, queryId: string, onSubmit?: () => void) {
     const click = driver.config.type === 'clickhouse';
     const { check } = step;
     if (check) {
@@ -210,6 +222,7 @@ export async function executeWorkStep(driver: BaseConnection, database: string, 
         });
         if (rows.length !== 1 || String(rows[0].current_value) !== check.expected) throw new Error('WORK_METADATA_CHANGED');
     }
+    onSubmit?.();
     const result = await driver.queryWithContext<{ Count?: number | string }>(step.sql, {
         database,
         params: click ? clickParams(step.params) : step.params.length ? step.params : undefined,

@@ -120,7 +120,8 @@ export const POST = withOrganizationPermission('aiSettings.manage', async ({ req
             const test = await testRetrievalModel({ provider: parsed.data.provider, baseUrl: parsed.data.baseUrl, apiKey }, parsed.data.retrieval, req.signal);
             return NextResponse.json(ResponseUtil.success({ ok: true, ...test }));
         }
-        await testOrganizationAiProviderConfig({
+        const capabilities = await testOrganizationAiProviderConfig({
+            signal: req.signal,
             provider: parsed.data.provider,
             model: parsed.data.model,
             baseUrl: parsed.data.baseUrl,
@@ -128,7 +129,7 @@ export const POST = withOrganizationPermission('aiSettings.manage', async ({ req
             organizationId,
         });
 
-        return NextResponse.json(ResponseUtil.success({ ok: true }));
+        return NextResponse.json(ResponseUtil.success({ ok: capabilities.Text === 'Passed', capabilities }));
     } catch (error) {
         return NextResponse.json(
             ResponseUtil.error({

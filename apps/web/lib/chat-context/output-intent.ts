@@ -79,7 +79,7 @@ export function isNewReportRequest(text: string): boolean {
 /** Resolve capabilities and target together, before constructing tools or completion guards. */
 export function resolveReportWorkflow(context: ChatContext, text: string, documentId: string | null, candidates: string[], resume = false) {
     const references = context.references.filter(ref => ref.kind === 'report').map(ref => ref.id);
-    const create = context.outputIntent === 'report' || isNewReportRequest(text);
+    const create = !(resume && documentId) && (context.outputIntent === 'report' || isNewReportRequest(text));
     const editing = !create && (isReportEditRequest(text) || resume);
     const target = create ? { documentId: null, ambiguous: false } : selectReportTarget(documentId, references, editing ? candidates : []);
     const outputIntent =
@@ -94,7 +94,13 @@ export function resolveReportWorkflow(context: ChatContext, text: string, docume
 }
 
 export function requestsReportChart(text: string): boolean {
-    return actionableReportClauses(text).some(clause => /(?:饼图|饼状|面积图|折线图|柱状图|条形图|图表|可视化|补图)|\b(?:chart|visualization|visualisation)\b/i.test(clause));
+    return actionableReportClauses(text).some(
+        clause =>
+            !/(?:不画|不绘|不加|不做|不用|不要|なし|不要|作らない|描かない)|\b(?:no|without|sin|omit|skip|don’t)\b/i.test(clause) &&
+            /(?:饼图|饼状|面积图|折线图|柱状图|条形图|图表|可视化|补图|画.{0,6}图|绘制.{0,6}图|グラフ|可視化)|\b(?:charts?|graphs?|visuali[zs]ations?|gráfic[oa]s?|visualización)\b/i.test(
+                clause,
+            ),
+    );
 }
 
 export function isReportEditRequest(text: string): boolean {

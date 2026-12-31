@@ -123,6 +123,7 @@ export default function ChatBotPageContent({ variant = 'sidebar', mode = 'global
                         key={mode === 'copilot' ? (copilotEnvelope?.meta?.tabId ?? 'copilot') : chat.selectedSessionId}
                         sessionId={chat.selectedSessionId}
                         initialMessages={chat.initialMessages}
+                        historyReady={chat.historyReady}
                         initialPrompt={pendingPrompt}
                         onInitialPromptConsumed={() => setPendingPrompt(null)}
                         onConversationActivity={chat.handleConversationActivity}

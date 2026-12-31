@@ -277,19 +277,15 @@ export function SqlMode({
                                     />
                                 }
                                 primaryActions={
-                                    snapshot
-                                        ? inline.toolbar.primaryActions
-                                        : canExplain && (
-                                              <Button
-                                                  variant="outline"
-                                                  size="sm"
-                                                  disabled={!workspaceActive || isRunning || planState?.status === 'running'}
-                                                  onClick={handleExplain}
-                                              >
-                                                  <GitFork className="size-4" />
-                                                  {planText('Title')}
-                                              </Button>
-                                          )
+                                    <>
+                                        {inline.toolbar.primaryActions}
+                                        {!snapshot && canExplain && (
+                                            <Button variant="outline" size="sm" disabled={!workspaceActive || isRunning || planState?.status === 'running'} onClick={handleExplain}>
+                                                <GitFork className="size-4" />
+                                                {planText('Title')}
+                                            </Button>
+                                        )}
+                                    </>
                                 }
                                 actions={
                                     snapshot ? (

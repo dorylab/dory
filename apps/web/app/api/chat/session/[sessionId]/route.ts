@@ -2,6 +2,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ResponseUtil } from '@/lib/result';
 import { canReadWork, resolveOrganizationAccess } from '@/lib/server/authz';
+import { displayWorkTitle } from '@/lib/work-documents/work-title';
+import { verifyHistoricalApprovals } from '@/lib/server/approval-request';
 import { retryAgentWorkTitle } from '@/lib/server/agent-work-title';
 import { saveWorkModel } from '@/lib/server/work-model-selection';
 import { ErrorCodes } from '@dory/shared/errors';
@@ -20,7 +22,7 @@ function serializeSession(session: ChatSessionRecord) {
     return {
         id: session.id,
         projectId: session.projectId ?? null,
-        title: session.title ?? null,
+        title: displayWorkTitle(session),
         type: session.type,
         tabId: session.tabId ?? null,
 
@@ -55,7 +57,7 @@ function serializeMessage(message: ChatMessageRecord) {
  * => { session, messages }
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
-    return withOrganizationPermission('work.read', async ({ db, session, userId, organizationId }) => {
+    return withOrganizationPermission('work.read', async ({ db, userId, organizationId }) => {
         const locale = await getApiLocale();
         const { sessionId } = await params;
         console.log('Fetching chat session detail for sessionId:', sessionId);
@@ -97,7 +99,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ sess
             return NextResponse.json(
                 ResponseUtil.success({
                     session: serializeSession(sessionRecord),
-                    messages: messages.map(serializeMessage),
+                    messages: (await verifyHistoricalApprovals(db.chat.actions, { organizationId, userId, sessionId }, messages, locale)).map(serializeMessage),
                 }),
                 { status: 200 },
             );
@@ -126,7 +128,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ sess
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
-    return withOrganizationPermission('work.write', async ({ db, session, userId, organizationId }) => {
+    return withOrganizationPermission('work.write', async ({ db, userId, organizationId }) => {
         const locale = await getApiLocale();
         const { sessionId } = await params;
         if (!sessionId) {
@@ -265,7 +267,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ se
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ sessionId: string }> }) {
-    return withOrganizationPermission('work.write', async ({ db, session, userId, organizationId }) => {
+    return withOrganizationPermission('work.write', async ({ db, userId, organizationId }) => {
         const locale = await getApiLocale();
         const { sessionId } = await params;
         if (!sessionId) {

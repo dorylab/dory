@@ -29,7 +29,13 @@ export const chatContextSchema = z.object({
 export type ChatReference = z.infer<typeof chatReferenceSchema>;
 export type ChatContext = z.infer<typeof chatContextSchema>;
 export type MentionSpan = NonNullable<ChatContext['mentionSpans']>[number];
-export type ChatSubmission = Partial<ChatContext> & { writeChoice?: import('@dory/shared/types/work-write').WorkWriteChoice; text: string; files: FileUIPart[]; id?: string };
+export type ChatSubmission = Partial<ChatContext> & {
+    retryWriteRequestId?: string;
+    writeChoice?: import('@dory/shared/types/work-write').WorkWriteChoice;
+    text: string;
+    files: FileUIPart[];
+    id?: string;
+};
 export type ChatMetadata = Partial<ChatContext> & {
     userMessageId?: string;
     reportDocumentId?: string;
