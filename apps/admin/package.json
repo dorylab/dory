@@ -1,6 +1,6 @@
 {
     "name": "admin",
-    "version": "0.47.1",
+    "version": "0.47.2",
     "private": true,
     "type": "module",
     "scripts": {
