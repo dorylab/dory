@@ -186,7 +186,7 @@ test('Work action approvals are private, turn-bound and single use even with no 
     assert.equal(completed.requestId, 'request');
     assert.equal(completed.input, undefined);
     assert.equal((await sidebarActivity()).needsInput, undefined);
-    assert.ok(completed.result && completed.result.kind !== 'studio');
+    assert.ok(completed.result && 'rowCount' in completed.result);
     assert.equal(completed.result.rowCount, 10);
     assert.equal(completed.result?.table, 'samples');
     const [saved] = await connections.list('org');
@@ -208,7 +208,7 @@ test('Work action approvals are private, turn-bound and single use even with no 
     await decideWorkAction(user, duplicate, true);
     const renamed = (await workActionStatus(user)).find(item => item.id === duplicate);
     assert.equal(renamed?.status, 'success', JSON.stringify(renamed));
-    assert.ok(renamed.result && renamed.result.kind !== 'studio');
+    assert.ok(renamed.result && 'rowCount' in renamed.result);
     assert.equal(renamed.result.name, 'Approve this (2)');
     assert.equal(renamed.result.renamed, true);
     assert.equal(renamed.result.rowCount, 10);

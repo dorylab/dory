@@ -35,6 +35,9 @@
         }
     },
     "WorkWrites": {
+        "copyFileHint": "La copia incluye un archivo de base de datos independiente con acceso de escritura.",
+        "copySettingsHint": "Solo se copia la configuración. Ambas conexiones apuntan a la misma base de datos.",
+        "copyDuckDb": "Crear una copia de DuckDB con acceso de escritura",
         "workspaceAction": "Acción del espacio de trabajo",
         "actions": {
             "artifact": {
@@ -1062,6 +1065,14 @@
         "about": "Ir a la página Acerca de"
     },
     "Connections": {
+        "DuplicateDuckDb": "Duplicar «{name}»",
+        "CopyMode": "Modo de copia",
+        "CopySettings": "Solo configuración de la conexión",
+        "CopyFile": "Conexión y archivo de base de datos",
+        "CopySettingsHint": "Ambas conexiones usan el mismo archivo y modo de acceso.",
+        "CopyFileHint": "Crea un archivo DuckDB independiente y editable en este espacio, con las tablas y los datos originales. Los cambios en la copia no afectan al original.",
+        "Copying": "Copiando…",
+        "DuckDbCopyFailed": "No se pudo crear la copia. Comprueba los permisos y el espacio libre y vuelve a intentarlo cuando terminen las escrituras.",
         "Import": {
             "menu": "Importar",
             "connections": "Importar conexiones",
@@ -6800,7 +6811,16 @@
         "FullScan": "Escaneo completo",
         "Yes": "Sí",
         "No": "No",
-        "Kinds": { "query": "Bloque de consulta", "table": "Acceso a tabla", "join": "Bucle anidado", "sort": "Ordenación", "group": "Agrupación", "distinct": "Eliminar duplicados", "union": "Unión", "subquery": "Subconsulta" },
+        "Kinds": {
+            "query": "Bloque de consulta",
+            "table": "Acceso a tabla",
+            "join": "Bucle anidado",
+            "sort": "Ordenación",
+            "group": "Agrupación",
+            "distinct": "Eliminar duplicados",
+            "union": "Unión",
+            "subquery": "Subconsulta"
+        },
         "Errors": {
             "InvalidSql": "No se pudo analizar el SQL. Selecciona una consulta válida.",
             "SelectOne": "Selecciona una consulta de solo lectura o coloca el cursor en ella.",

@@ -35,6 +35,9 @@
         }
     },
     "WorkWrites": {
+        "copyFileHint": "副本包含独立的数据库文件，可在其中写入数据。",
+        "copySettingsHint": "仅复制连接配置，两个连接指向同一个数据库。",
+        "copyDuckDb": "创建独立可写的 DuckDB 副本",
         "workspaceAction": "工作区操作",
         "actions": {
             "artifact": {
@@ -1066,6 +1069,14 @@
         "about": "关于"
     },
     "Connections": {
+        "DuplicateDuckDb": "复制「{name}」",
+        "CopyMode": "复制方式",
+        "CopySettings": "仅复制连接配置",
+        "CopyFile": "复制连接和数据库文件",
+        "CopySettingsHint": "两个连接共用同一个文件，读写权限与原连接相同。",
+        "CopyFileHint": "在当前工作区创建独立可写的 DuckDB 文件，包含原库的表和数据。修改副本不会影响原库。",
+        "Copying": "复制中…",
+        "DuckDbCopyFailed": "无法创建可写副本。请检查权限和磁盘空间，等源库写入完成后再试。",
         "Import": {
             "menu": "导入",
             "connections": "导入连接",

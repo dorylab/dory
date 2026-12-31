@@ -45,6 +45,7 @@ export type StudioActionResult = {
 };
 export type WorkActionResult =
     | StudioActionResult
+    | { kind: 'duckdbCopy'; connectionId: string; name: string; database: string; table: null }
     | { kind?: 'sqlite'; connectionId: string; name: string; database: string; table: string | null; rowCount: number; renamed?: boolean };
 export type WorkActionApproval = {
     id: string;

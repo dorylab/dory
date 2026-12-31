@@ -1,5 +1,8 @@
 'use client';
 
+import { useState } from 'react';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/registry/new-york-v4/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/registry/new-york-v4/ui/select';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -46,7 +49,9 @@ export default function ConnectionsPage() {
 
     const items = useAtomValue(searchResultAtom);
     const deleteConnectionMutation = useDeleteConnection();
-    const duplicateConnectionMutation = useDuplicateConnection();
+    const [duplicateSource, setDuplicateSource] = useState<ConnectionListItem['connection'] | null>(null);
+    const [copyDatabase, setCopyDatabase] = useState(false);
+    const duplicateConnectionMutation = useDuplicateConnection({ onSuccess: () => setDuplicateSource(null) });
     const connectMutation = useConnectConnection();
     const searchQuery = useAtomValue(connectionSearchQueryAtom);
     const environmentFilters = useAtomValue(connectionEnvironmentFilterAtom);
@@ -118,7 +123,12 @@ export default function ConnectionsPage() {
             toast.error(t('Missing connection id'));
             return;
         }
-        duplicateConnectionMutation.mutate(targetId);
+        if (connection.connection.type === 'duckdb' && connection.connection.path) {
+            setCopyDatabase(false);
+            setDuplicateSource(connection.connection);
+            return;
+        }
+        duplicateConnectionMutation.mutate({ id: targetId });
     }
 
     return (
@@ -176,6 +186,35 @@ export default function ConnectionsPage() {
                     )
                 )}
             </div>
+
+            <Dialog open={Boolean(duplicateSource)} onOpenChange={open => !open && !duplicateConnectionMutation.isPending && setDuplicateSource(null)}>
+                <DialogContent showCloseButton={!duplicateConnectionMutation.isPending}>
+                    <DialogHeader>
+                        <DialogTitle className="wrap-anywhere">{t('DuplicateDuckDb', { name: duplicateSource?.name ?? '' })}</DialogTitle>
+                        <DialogDescription>{t(copyDatabase ? 'CopyFileHint' : 'CopySettingsHint')}</DialogDescription>
+                    </DialogHeader>
+                    <Select value={copyDatabase ? 'file' : 'settings'} onValueChange={value => setCopyDatabase(value === 'file')} disabled={duplicateConnectionMutation.isPending}>
+                        <SelectTrigger className="w-full" aria-label={t('CopyMode')}>
+                            <SelectValue>{t(copyDatabase ? 'CopyFile' : 'CopySettings')}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="settings">{t('CopySettings')}</SelectItem>
+                            <SelectItem value="file">{t('CopyFile')}</SelectItem>
+                        </SelectContent>
+                    </Select>
+                    <DialogFooter>
+                        <Button variant="outline" disabled={duplicateConnectionMutation.isPending} onClick={() => setDuplicateSource(null)}>
+                            {t('Cancel')}
+                        </Button>
+                        <Button
+                            disabled={duplicateConnectionMutation.isPending || !duplicateSource}
+                            onClick={() => duplicateSource && duplicateConnectionMutation.mutate({ id: duplicateSource.id, copyDatabase })}
+                        >
+                            {t(duplicateConnectionMutation.isPending ? 'Copying' : 'Duplicate')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             <DeleteDialog
                 open={deleteOpen}

@@ -204,6 +204,9 @@ async function runWorkAction(ctx: WriteContext, row: { id: string; actionId: str
             const { connectionCreateLocalSampleAction } = await import('@/lib/actions/server/domains/connection/create-local-sample');
             result = connectionCreateLocalSampleAction.outputSchema.parse(data);
             if (result.name !== input.name) result.renamed = true;
+        } else if (action.id === 'connection.duplicate' && input.copyDatabase === true) {
+            const { connection } = z.object({ connection: z.object({ id: z.string(), name: z.string(), database: z.string() }) }).parse(data);
+            result = { kind: 'duckdbCopy', connectionId: connection.id, name: connection.name, database: connection.database, table: null };
         }
     } catch (error) {
         // Lost responses can indicate a commit. Never retry an already claimed action.

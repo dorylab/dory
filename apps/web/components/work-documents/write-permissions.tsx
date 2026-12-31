@@ -38,7 +38,7 @@ async function request<T>(path: string, organizationId: string, method: string, 
 
 type Action = { action: 'mode'; choice: WorkWriteChoice; revision?: string } | { action: 'decide' | 'decideAction'; id: string; approve: boolean };
 
-export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy: boolean, messages: UIMessage[], enabled = true) {
+export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy: boolean, messages: UIMessage[], enabled = true, sourceNames?: Record<string, string>) {
     const t = useTranslations('WorkWrites');
     const { organization } = useParams<{ organization: string }>();
     const organizationId = useOrganizationId();
@@ -204,7 +204,13 @@ export function useWorkWrites(chatId: string | null, scope: AnalysisScope, busy:
         add(
             item.requestId,
             item,
-            <ActionCard key={item.id} item={item} disabled={busy || deciding} decide={approve => mutation.mutate({ action: 'decideAction', id: item.id, approve })} />,
+            <ActionCard
+                key={item.id}
+                item={item}
+                sourceName={typeof item.input?.id === 'string' ? sourceNames?.[item.input.id] : undefined}
+                disabled={busy || deciding}
+                decide={approve => mutation.mutate({ action: 'decideAction', id: item.id, approve })}
+            />,
         );
     }
     for (const batch of state?.batches ?? []) {
@@ -309,7 +315,7 @@ function ApprovalFooter({ action, sqlite, disabled, decide, count }: Decision & 
     );
 }
 
-function ActionCard({ item, disabled, decide }: { item: WorkActionApproval } & Decision) {
+function ActionCard({ item, disabled, decide, sourceName }: { item: WorkActionApproval; sourceName?: string } & Decision) {
     const t = useTranslations('WorkWrites');
     const { organization } = useParams<{ organization: string }>();
     const { input, actionId, status, reason } = item;
@@ -335,16 +341,19 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval } & D
     const operation = actionId === 'query.studioChange' ? input?.operation : undefined;
     const studio = operation === 'insert' || operation === 'update' || operation === 'delete';
     const actionTitleKey = `actions.${actionId}Label`;
-    const title = sqlite
-        ? t('newSqlite')
-        : studio
-          ? [t(`operations.${operation}`), item.connectionName, input?.table].filter(Boolean).join(' · ')
-          : actionId === 'query.studioChange'
-            ? t('studioChange')
-            : t.has(actionTitleKey)
-              ? t(actionTitleKey)
-              : t('workspaceAction');
-    const Icon = sqlite || studio ? Database : ShieldCheck;
+    const fileCopy = result?.kind === 'duckdbCopy' || (actionId === 'connection.duplicate' && input?.copyDatabase === true);
+    const title = fileCopy
+        ? t('copyDuckDb')
+        : sqlite
+          ? t('newSqlite')
+          : studio
+            ? [t(`operations.${operation}`), item.connectionName, input?.table].filter(Boolean).join(' · ')
+            : actionId === 'query.studioChange'
+              ? t('studioChange')
+              : t.has(actionTitleKey)
+                ? t(actionTitleKey)
+                : t('workspaceAction');
+    const Icon = sqlite || studio || fileCopy ? Database : ShieldCheck;
     if (status === 'pending' && input) {
         return (
             <Confirmation approval={{ id: item.id }} state="approval-requested" data-testid="work-action-approval" className="@container gap-0 rounded-xl p-0 shadow-xs">
@@ -359,6 +368,12 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval } & D
                         </div>
                         {sqlite ? (
                             <SqliteReview input={input} />
+                        ) : actionId === 'connection.duplicate' && typeof input.id === 'string' ? (
+                            <div className="space-y-1 rounded-md bg-muted p-3 text-sm wrap-anywhere">
+                                {sourceName && <p className="font-medium">{sourceName}</p>}
+                                <p className="font-mono text-xs text-muted-foreground">{input.id}</p>
+                                <p>{t(fileCopy ? 'copyFileHint' : 'copySettingsHint')}</p>
+                            </div>
                         ) : (
                             <pre dir="ltr" className="max-h-48 w-full overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
                                 {JSON.stringify(input, null, 2)}
@@ -396,7 +411,7 @@ function ActionCard({ item, disabled, decide }: { item: WorkActionApproval } & D
                                 </Link>
                                 {result.table && <span className="text-xs tabular-nums">{t('verifiedRows', { count: result.rowCount })}</span>}
                             </div>
-                            {result.renamed && <p className="text-xs">{t('sqliteRenamed')}</p>}
+                            {result.kind !== 'duckdbCopy' && result.renamed && <p className="text-xs">{t('sqliteRenamed')}</p>}
                         </>
                     )}
                 </div>

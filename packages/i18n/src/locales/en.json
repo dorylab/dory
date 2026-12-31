@@ -35,6 +35,9 @@
         }
     },
     "WorkWrites": {
+        "copyFileHint": "The copy includes an independent writable database file.",
+        "copySettingsHint": "Only connection settings are copied. Both connections point to the same database.",
+        "copyDuckDb": "Create a writable DuckDB copy",
         "workspaceAction": "Workspace action",
         "actions": {
             "artifact": {
@@ -1062,6 +1065,14 @@
         "about": "Go to the about page"
     },
     "Connections": {
+        "DuplicateDuckDb": "Duplicate “{name}”",
+        "CopyMode": "Copy mode",
+        "CopySettings": "Connection settings only",
+        "CopyFile": "Connection and database file",
+        "CopySettingsHint": "Both connections use the same file with the same access mode.",
+        "CopyFileHint": "Create a separate writable DuckDB file in this workspace with the original tables and data. Changes to the copy leave the original untouched.",
+        "Copying": "Copying…",
+        "DuckDbCopyFailed": "Could not create a writable copy. Check permissions and free space, then retry after writes finish.",
         "Import": {
             "menu": "Import",
             "connections": "Import connections",
@@ -6808,7 +6819,16 @@
         "FullScan": "Full table scan",
         "Yes": "Yes",
         "No": "No",
-        "Kinds": { "query": "Query block", "table": "Table access", "join": "Nested loop", "sort": "Sort", "group": "Group", "distinct": "Deduplicate", "union": "Union", "subquery": "Subquery" },
+        "Kinds": {
+            "query": "Query block",
+            "table": "Table access",
+            "join": "Nested loop",
+            "sort": "Sort",
+            "group": "Group",
+            "distinct": "Deduplicate",
+            "union": "Union",
+            "subquery": "Subquery"
+        },
         "Errors": {
             "InvalidSql": "The SQL could not be parsed. Select a valid query and try again.",
             "SelectOne": "Select one read-only query or place the cursor in it.",

@@ -69,3 +69,7 @@ export function checkLocalFileSource(organizationId: string, source: LocalFileSo
     if (source.backend !== 'serverPath') throw new Error('Expected a server file.');
     scopedFile(organizationId, 'files', source.filePath.trim());
 }
+
+export function duckDbCopyPath(organizationId: string, id: string) {
+    return scopedFile(organizationId, 'databases', path.join(storageRoot(), pathId(organizationId), 'databases', pathId(id), 'workspace.duckdb'));
+}

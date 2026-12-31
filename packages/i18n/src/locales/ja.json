@@ -35,6 +35,9 @@
         }
     },
     "WorkWrites": {
+        "copyFileHint": "独立した書き込み可能なデータベースファイルを複製します。",
+        "copySettingsHint": "接続設定のみを複製します。両方の接続が同じデータベースを参照します。",
+        "copyDuckDb": "書き込み可能な DuckDB のコピーを作成",
         "workspaceAction": "ワークスペースの操作",
         "actions": {
             "artifact": {
@@ -1062,6 +1065,14 @@
         "about": "情報ページへ移動"
     },
     "Connections": {
+        "DuplicateDuckDb": "「{name}」を複製",
+        "CopyMode": "複製方法",
+        "CopySettings": "接続設定のみ",
+        "CopyFile": "接続設定とデータベースファイル",
+        "CopySettingsHint": "両方の接続で同じファイルとアクセスモードを使用します。",
+        "CopyFileHint": "元のテーブルとデータを含む、書き込み可能な独立した DuckDB ファイルをワークスペースに作成します。コピーの変更は元のデータに影響しません。",
+        "Copying": "複製中…",
+        "DuckDbCopyFailed": "コピーを作成できませんでした。権限と空き容量を確認し、書き込み完了後に再試行してください。",
         "Import": {
             "menu": "インポート",
             "connections": "接続をインポート",
@@ -6806,7 +6817,16 @@
         "FullScan": "全表スキャン",
         "Yes": "はい",
         "No": "いいえ",
-        "Kinds": { "query": "クエリブロック", "table": "テーブルアクセス", "join": "ネストループ", "sort": "ソート", "group": "グループ化", "distinct": "重複除去", "union": "結合", "subquery": "サブクエリ" },
+        "Kinds": {
+            "query": "クエリブロック",
+            "table": "テーブルアクセス",
+            "join": "ネストループ",
+            "sort": "ソート",
+            "group": "グループ化",
+            "distinct": "重複除去",
+            "union": "結合",
+            "subquery": "サブクエリ"
+        },
         "Errors": {
             "InvalidSql": "SQL を解析できません。有効なクエリを選択してください。",
             "SelectOne": "読み取り専用クエリを 1 つ選択するか、カーソルをその中に置いてください。",

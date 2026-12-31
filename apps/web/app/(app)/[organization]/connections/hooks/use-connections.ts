@@ -171,9 +171,10 @@ export function useDuplicateConnection(callback?: MutationCallbacks<ConnectionRe
     const { setAll, getSnapshot, invalidate } = useConnectionsCache();
     const t = useTranslations('Connections');
 
-    return useMutation<ConnectionResponse, unknown, string>({
-        mutationFn: (connectionId: string) => duplicateConnection(connectionId),
-        onSuccess: (res, sourceConnectionId) => {
+    return useMutation({
+        mutationFn: duplicateConnection,
+        retry: false,
+        onSuccess: (res, { id: sourceConnectionId }) => {
             if (isSuccess(res)) {
                 toast.success(t('Connection duplicated'));
                 const duplicated = res?.data;
@@ -197,9 +198,8 @@ export function useDuplicateConnection(callback?: MutationCallbacks<ConnectionRe
                 toast.error(res?.message ?? t('Duplicate connection failed'));
             }
         },
-        onError: err => {
-            console.error(err);
-            toast.error((err as Error)?.message ?? t('Request error'));
+        onError: (err, { copyDatabase }) => {
+            toast.error(copyDatabase ? t('DuckDbCopyFailed') : err.message || t('Request error'));
             callback?.onError?.(err);
         },
     });

@@ -989,7 +989,7 @@ function AgentConversation({
     ];
     // Preview the turn during availability checks and uploads without adding it to SDK history.
     const [preparing, setPreparing] = useState<ChatSubmission | null>(null);
-    const writes = useWorkWrites(chatId, scope, busy, messages);
+    const writes = useWorkWrites(chatId, scope, busy, messages, true, sourceNames);
     useEffect(() => {
         onMessages(writes.messages);
     }, [writes.messages, onMessages]);
